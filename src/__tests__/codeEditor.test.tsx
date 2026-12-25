@@ -5,7 +5,7 @@ import { undo, undoDepth } from "@codemirror/commands";
 import { syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
 import { jsonLanguage } from "@codemirror/lang-json";
 import { highlightTree } from "@lezer/highlight";
-import { CodeEditor, editorColours } from "../components/CodeEditor";
+import { CodeEditor, editorColours } from "../components/workspace/files/CodeEditor";
 
 const viewOf = (container: HTMLElement) => EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
 

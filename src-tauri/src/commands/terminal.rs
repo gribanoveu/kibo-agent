@@ -115,7 +115,7 @@ mod tests {
     use std::time::Duration;
     use tauri::Listener;
 
-    /// `src/lib/terminal.ts` listens on this name.
+    /// `src/lib/agents/terminal.ts` listens on this name.
     #[test]
     fn the_channel_name_is_pinned() {
         assert_eq!(TERMINAL_EVENT, "terminals:changed");

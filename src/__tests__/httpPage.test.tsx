@@ -2,8 +2,8 @@ import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:t
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { closeCompletion, currentCompletions } from "@codemirror/autocomplete";
-import type { HttpHistoryEntry, HttpResponseView, HttpScriptDraft, HttpScriptState } from "../lib/httpCommands";
-import type { Environment } from "../lib/httpClient";
+import type { HttpHistoryEntry, HttpResponseView, HttpScriptDraft, HttpScriptState } from "../lib/pages/http/httpCommands";
+import type { Environment } from "../lib/pages/http/httpClient";
 
 // The API page on its stores: a collection, its requests and an environment
 // with a secret the page has only ever seen masked.
@@ -269,7 +269,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { HttpPage } = await import("../components/HttpPage");
+const { HttpPage } = await import("../components/pages/http/HttpPage");
 const { IS_MAC } = await import("../lib/shortcuts");
 
 const MOD = IS_MAC ? { metaKey: true } : { ctrlKey: true };

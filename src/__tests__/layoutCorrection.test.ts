@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { countLayoutCorrection, detectLayoutCorrection, dominantLayout, layoutCorrectionMetrics, swapLayout } from "../lib/layoutCorrection";
+import { countLayoutCorrection, detectLayoutCorrection, dominantLayout, layoutCorrectionMetrics, swapLayout } from "../lib/chat/layoutCorrection";
 import { LAYOUT_MODELS } from "../lib/layoutModel";
 
 const offered = (text: string) => {

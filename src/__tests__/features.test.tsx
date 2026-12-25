@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { FeatureView } from "../lib/features";
+import type { FeatureView } from "../lib/pages/catalog/features";
 
 // The app's own features on the Catalog page (docs/33-features.md): a card
 // beside the catalog's entries, turned on and off, its data deleted only
@@ -58,8 +58,8 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { CatalogPage } = await import("../components/CatalogPage");
-const { useFeatures } = await import("../hooks/useFeatures");
+const { CatalogPage } = await import("../components/pages/catalog/CatalogPage");
+const { useFeatures } = await import("../hooks/pages/catalog/useFeatures");
 const { renderHook } = await import("@testing-library/react");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 

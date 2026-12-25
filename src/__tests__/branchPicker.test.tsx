@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { CheckoutOutcome } from "../lib/git";
+import type { CheckoutOutcome } from "../lib/workspace/git";
 
 // A chat not yet started picks its branch. The app switches only when git
 // can do it without overwriting anything; otherwise it says which files are
@@ -35,9 +35,9 @@ afterEach(() => {
   calls.length = 0;
 });
 
-const { useBranchPicker } = await import("../hooks/useBranchPicker");
-const { FolderTab } = await import("../components/FolderTab");
-const { BranchConflictDialog } = await import("../components/BranchConflictDialog");
+const { useBranchPicker } = await import("../hooks/workspace/useBranchPicker");
+const { FolderTab } = await import("../components/workspace/folder/FolderTab");
+const { BranchConflictDialog } = await import("../components/workspace/git/BranchConflictDialog");
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 const commands = () => calls.map((call) => call.command);

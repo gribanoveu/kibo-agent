@@ -36,9 +36,9 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { PlainChat } = await import("../components/PlainChat");
-const { chatDraftKey, readChatDraft } = await import("../hooks/useChatDraft");
-const { forgetKeptPictures } = await import("../hooks/useAttachments");
+const { PlainChat } = await import("../components/chat/PlainChat");
+const { chatDraftKey, readChatDraft } = await import("../hooks/chat/useChatDraft");
+const { forgetKeptPictures } = await import("../hooks/chat/useAttachments");
 const { useState } = await import("react");
 
 afterEach(() => {

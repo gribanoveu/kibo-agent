@@ -9,17 +9,17 @@ import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "./styles/tokens.css";
 import "./viewer.css";
-import { Markdown } from "./components/Markdown";
-import { Titlebar } from "./components/Titlebar";
-import { useTheme } from "./hooks/useTheme";
+import { Markdown } from "./components/ui/Markdown";
+import { Titlebar } from "./components/window/Titlebar";
+import { useTheme } from "./hooks/settings/useTheme";
 import { AArrowDown, AArrowUp } from "lucide-react";
-import { useShortcuts } from "./hooks/useShortcuts";
-import { useViewerTextSize } from "./hooks/useViewerTextSize";
+import { useShortcuts } from "./hooks/ui/useShortcuts";
+import { useViewerTextSize } from "./hooks/settings/useViewerTextSize";
 import { shortcutText } from "./lib/shortcuts";
-import { nativeFrame, nativeMenu, viewerFile, viewerUiLanguage, windowsFrame } from "./lib/window";
-import { startLanguage, errorText, t, useT } from "./lib/i18n";
-import { watchFrontendErrors } from "./lib/frontendLog";
-import { ErrorBoundary } from "./components/ErrorBoundary";
+import { nativeFrame, nativeMenu, viewerFile, viewerUiLanguage, windowsFrame } from "./lib/window/window";
+import { startLanguage, errorText, t, useT } from "./lib/ui/i18n";
+import { watchFrontendErrors } from "./lib/window/frontendLog";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 
 document.addEventListener("contextmenu", (e) => nativeMenu(e) || e.preventDefault());
 // Before the first render, as the main window does: a failure this window

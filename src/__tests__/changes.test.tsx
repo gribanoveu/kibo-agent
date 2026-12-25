@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { GitHistory, WorkingChanges } from "../lib/git";
+import type { GitHistory, WorkingChanges } from "../lib/workspace/git";
 
 // The Changes tab: the repository's unstaged and staged files with their line
 // counts, moved between the two by the row's button, and committed.
@@ -48,8 +48,8 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { ChangesPanel } = await import("../components/ChangesPanel");
-const { ago } = await import("../components/HistoryView");
+const { ChangesPanel } = await import("../components/workspace/git/ChangesPanel");
+const { ago } = await import("../components/workspace/git/HistoryView");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {

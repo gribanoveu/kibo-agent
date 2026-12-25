@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { WorktreeCheck } from "../lib/git";
+import type { WorktreeCheck } from "../lib/workspace/git";
 
 // Removing the open worktree: shown first, then the window goes back to the
 // main folder, and only then is the worktree deleted with its chats. Work
@@ -35,9 +35,9 @@ afterEach(() => {
   calls.length = 0;
 });
 
-const { useWorktreeRemoval, describeRemoval } = await import("../hooks/useWorktreeRemoval");
-const { WorktreeRemoveDialog } = await import("../components/WorktreeRemoveDialog");
-const { FolderTab } = await import("../components/FolderTab");
+const { useWorktreeRemoval, describeRemoval } = await import("../hooks/workspace/useWorktreeRemoval");
+const { WorktreeRemoveDialog } = await import("../components/workspace/git/WorktreeRemoveDialog");
+const { FolderTab } = await import("../components/workspace/folder/FolderTab");
 
 const WORKTREE = "/home/.kibo/worktrees/kibo/main-0925-2214";
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));

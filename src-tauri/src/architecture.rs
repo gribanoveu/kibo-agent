@@ -478,7 +478,7 @@ fn code_ts(text: &str) -> impl Iterator<Item = &str> {
 
 /// The version the About box shows and the one a gateway reads in
 /// `User-Agent: Kibo-Agent/{version}` come from two files: the first is the
-/// bundle's, which the window reads with `getVersion()` (`src/lib/window.ts`);
+/// bundle's, which the window reads with `getVersion()` (`src/lib/window/window.ts`);
 /// the second is `env!("CARGO_PKG_VERSION")`, the crate's. One release commit
 /// bumps both (`release: 0.10.0`), and nothing else ties them — a bump that
 /// touches only the first leaves an app telling every gateway it is older than

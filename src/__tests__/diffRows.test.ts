@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { diffRows, fileRows, paintRows, type DiffRow, type Painted } from "../lib/diffRows";
-import { languageOf } from "../lib/highlight";
+import { diffRows, fileRows, paintRows, type DiffRow, type Painted } from "../lib/workspace/diffRows";
+import { languageOf } from "../lib/ui/highlight";
 
 // How a unified diff becomes the rows the approval card draws: which line is
 // which on both sides, and which words of an edited line actually changed.

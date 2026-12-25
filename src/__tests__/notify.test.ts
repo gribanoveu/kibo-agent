@@ -26,7 +26,7 @@ let focused = true;
 const wasFocused = document.hasFocus;
 document.hasFocus = () => focused;
 
-const { notify, notifyInBackground } = await import("../lib/attention");
+const { notify, notifyInBackground } = await import("../lib/window/attention");
 
 afterEach(() => {
   shown.length = 0;

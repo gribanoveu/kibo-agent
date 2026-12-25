@@ -1819,7 +1819,7 @@ mod tests {
         assert!(printed.contains("•••"), "{printed}");
     }
 
-    /// The window sends what `src/lib/kafka.ts` declares: camelCase keys and a
+    /// The window sends what `src/lib/pages/kafka/kafka.ts` declares: camelCase keys and a
     /// login with no password when it is an edit that keeps the saved one.
     #[test]
     fn a_connection_is_read_from_the_json_the_window_sends() {

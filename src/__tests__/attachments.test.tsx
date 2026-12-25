@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import type { ImagePart } from "../lib/images";
+import type { ImagePart } from "../lib/chat/images";
 
 // Pictures pasted or dropped into the box: each goes to the backend to be
 // sanitized and only what comes back is attached, sent, and drawn — and a
@@ -71,9 +71,9 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { Composer } = await import("../components/Composer");
-const { MAX_IMAGES, forgetKeptPictures, useAttachments } = await import("../hooks/useAttachments");
-const { readChatDraft } = await import("../hooks/useChatDraft");
+const { Composer } = await import("../components/chat/composer/Composer");
+const { MAX_IMAGES, forgetKeptPictures, useAttachments } = await import("../hooks/chat/useAttachments");
+const { readChatDraft } = await import("../hooks/chat/useChatDraft");
 
 afterEach(() => {
   prepared.length = 0;

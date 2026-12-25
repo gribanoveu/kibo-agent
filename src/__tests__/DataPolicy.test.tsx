@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
-import { DataPolicy } from "../components/DataPolicy";
-import type { HookItem } from "../lib/agentHooks";
-import type { McpServerItem } from "../lib/mcp";
-import type { ProviderView } from "../lib/settings";
+import { DataPolicy } from "../components/settings/DataPolicy";
+import type { HookItem } from "../lib/config/agentHooks";
+import type { McpServerItem } from "../lib/config/mcp";
+import type { ProviderView } from "../lib/settings/settings";
 
 // "Where your data goes" says what is configured now, not what could be.
 

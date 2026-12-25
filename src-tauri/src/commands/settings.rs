@@ -463,7 +463,7 @@ mod tests {
         });
     }
 
-    /// `src/lib/settings.ts` listens on this name.
+    /// `src/lib/settings/settings.ts` listens on this name.
     #[test]
     fn the_ui_language_channel_name_is_pinned() {
         assert_eq!(UI_LANGUAGE_EVENT, "ui-language:changed");

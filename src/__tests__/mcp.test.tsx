@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { McpView } from "../lib/mcp";
+import type { McpView } from "../lib/config/mcp";
 
 // The MCP file is the user's: the tab re-reads it, a switch is settled by
 // what was saved, and a config that does not parse leaves the file alone and
@@ -67,9 +67,9 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useMcp } = await import("../hooks/useMcp");
+const { useMcp } = await import("../hooks/config/useMcp");
 const { McpList } = await import("../components/panes");
-const { ConfigFileEditor } = await import("../components/ConfigFileEditor");
+const { ConfigFileEditor } = await import("../components/config/ConfigFileEditor");
 const McpConfig = (props: { view: McpView; error: string | null; onSave: (text: string) => Promise<boolean>; onClose: () => void }) => (
   <ConfigFileEditor label="MCP configuration" text={props.view.text} note="" error={props.error} onSave={props.onSave} onClose={props.onClose} />
 );

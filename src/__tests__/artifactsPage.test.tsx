@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ArtifactFile, Collection } from "../lib/artifacts";
+import type { ArtifactFile, Collection } from "../lib/pages/artifacts/artifacts";
 
 // The Artifacts page: kinds, then collections, then
 // files, as a file manager lists them; read on opening and again on the
@@ -51,7 +51,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { ArtifactsPage } = await import("../components/ArtifactsPage");
+const { ArtifactsPage } = await import("../components/pages/artifacts/ArtifactsPage");
 
 const file = (path: string, view: ArtifactFile["view"], bytes = 2048): ArtifactFile => ({ path, view, bytes });
 

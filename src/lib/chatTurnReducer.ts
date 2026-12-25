@@ -1,8 +1,8 @@
-import { t, type MessageKey, type PluralBase } from "./i18n";
-import type { ApprovalMode, ChatUsage, Checkpoint, ContextUsage, FileChange, MissCause, Outcome, PendingToolCall, TurnEvent } from "./chat";
-import type { ImagePart } from "./images";
-import type { McpAnswer, McpQuestion } from "./mcp";
-import type { ProcessInfo } from "./processes";
+import { t, type MessageKey, type PluralBase } from "./ui/i18n";
+import type { ApprovalMode, ChatUsage, Checkpoint, ContextUsage, FileChange, MissCause, Outcome, PendingToolCall, TurnEvent } from "./chat/chat";
+import type { ImagePart } from "./chat/images";
+import type { McpAnswer, McpQuestion } from "./config/mcp";
+import type { ProcessInfo } from "./agents/processes";
 
 // The transcript, assembled from one ordered stream of events.
 //

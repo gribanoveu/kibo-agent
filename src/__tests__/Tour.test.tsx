@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Tour } from "../components/Tour";
-import { placeCard, placeCentred, TOUR_STEPS } from "../lib/tour";
+import { Tour } from "../components/onboarding/Tour";
+import { placeCard, placeCentred, TOUR_STEPS } from "../lib/window/tour";
 import { IS_MAC } from "../lib/shortcuts";
-import { useShortcuts } from "../hooks/useShortcuts";
-import { applyLanguage } from "../lib/i18n";
+import { useShortcuts } from "../hooks/ui/useShortcuts";
+import { applyLanguage } from "../lib/ui/i18n";
 
 const rect = (top: number, left: number, width: number, height: number) =>
   ({ top, left, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;

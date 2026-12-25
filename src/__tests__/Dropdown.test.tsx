@@ -4,7 +4,7 @@
 // the menu is open — easy to break silently, since the menu still opens.
 import { test, expect } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { Dropdown } from "../components/Dropdown";
+import { Dropdown } from "../components/ui/Dropdown";
 
 const OPTIONS = [{ value: "main" }, { value: "fix/npe-tax-calc", hint: "current" }];
 

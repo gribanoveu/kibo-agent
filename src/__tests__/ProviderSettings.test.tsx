@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, fireEvent, act, cleanup, within } from "@testing-library/react";
-import { ProviderSettings } from "../components/ProviderSettings";
-import type { LlmSettings, ProviderConfig } from "../lib/settings";
-import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS } from "../lib/builtinProviders";
+import { ProviderSettings } from "../components/settings/providers/ProviderSettings";
+import type { LlmSettings, ProviderConfig } from "../lib/settings/settings";
+import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS } from "../lib/settings/builtinProviders";
 
 // The form's one real rule: an untouched key field must leave the stored key
 // alone. Everything else here is about not editing a provider that is no

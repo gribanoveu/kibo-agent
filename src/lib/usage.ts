@@ -1,6 +1,6 @@
-import { t, locale } from "./i18n";
+import { t, locale } from "./ui/i18n";
 import { invoke } from "@tauri-apps/api/core";
-import { inTauri } from "./backend";
+import { inTauri } from "./ui/backend";
 
 /** A counter the backend keeps per local day — `domain::metrics::Metric`. */
 export type Metric =

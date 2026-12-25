@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { ToolLogFilter, ToolLogRow } from "../lib/toolLog";
+import type { ToolLogFilter, ToolLogRow } from "../lib/chat/toolLog";
 
 // The log window asks again on every opening and every filter change — the
 // log grows while a turn runs — and pages by offset.
@@ -38,8 +38,8 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useToolLog, PAGE } = await import("../hooks/useToolLog");
-const { ToolLog } = await import("../components/ToolLog");
+const { useToolLog, PAGE } = await import("../hooks/chat/useToolLog");
+const { ToolLog } = await import("../components/chat/cards/ToolLog");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 function row(id: number, extra: Partial<ToolLogRow> = {}): ToolLogRow {

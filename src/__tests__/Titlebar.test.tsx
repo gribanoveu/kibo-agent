@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { render } from "@testing-library/react";
-import { Titlebar } from "../components/Titlebar";
+import { Titlebar } from "../components/window/Titlebar";
 
 const slot = { current: null };
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo.svg" width="300" alt="Kibo">
+  <img src="docs/logo.svg" width="300" alt="Kibo">
 </p>
 
 <h1 align="center">Kibo Agent</h1>

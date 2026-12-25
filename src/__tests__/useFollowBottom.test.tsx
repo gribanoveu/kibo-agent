@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent, render } from "@testing-library/react";
-import { FollowThread } from "../components/FollowThread";
+import { FollowThread } from "../components/chat/thread/FollowThread";
 
 // The chat thread stays at its end while the answer grows, and lets go of it
 // the moment the user scrolls up to read. The hook delegates to

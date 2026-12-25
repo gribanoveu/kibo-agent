@@ -15,7 +15,7 @@ import {
   type Block,
   type TurnState,
 } from "../lib/chatTurnReducer";
-import type { Checkpoint, MissCause, TurnEvent } from "../lib/chat";
+import type { Checkpoint, MissCause, TurnEvent } from "../lib/chat/chat";
 
 // The reducer is where a stream that crossed a process boundary becomes a
 // transcript. Everything that can go wrong with such a stream — a repeat, an
@@ -924,7 +924,7 @@ describe("cache misses", () => {
   /// the event arrived: the panel draws the code again in the language the
   /// window has then, and the whole line must follow — cause included.
   test("the whole line follows the language, cause included", async () => {
-    const { applyLanguage, t } = await import("../lib/i18n");
+    const { applyLanguage, t } = await import("../lib/ui/i18n");
     const state = request(warm(), { prompt: 95_000, cached: 6_000, sentAt: MIN, cause: { kind: "history", from: 4, of: 12 } });
     const notice = state.blocks.find((b) => b.kind === "notice") as Extract<Block, { kind: "notice" }>;
     applyLanguage("russian");

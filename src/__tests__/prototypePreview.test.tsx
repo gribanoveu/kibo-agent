@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { CHAT_MIN, PANEL_LIMITS, usePanelSizes } from "../hooks/usePanelSizes";
+import { CHAT_MIN, PANEL_LIMITS, usePanelSizes } from "../hooks/window/usePanelSizes";
 import { acceptOutcome, emptyTurn, restoredTurn, type Block } from "../lib/chatTurnReducer";
 
 // A Prototype chat's Preview panel (docs/31-prototype-role.md, P-5): what was
@@ -51,10 +51,10 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { canvasDiscussions, canvasPoint, prototypeCanvas, savePrototypeLayout, assetsNote, edits, pageUrl, pointedOf, pointNote, presentedOf, restoreNote, sizeLabel, versionsOf } = await import("../lib/prototype");
-const { usePrototypePreview } = await import("../hooks/usePrototypePreview");
-const { PrototypePreview } = await import("../components/PrototypePreview");
-const { Transcript } = await import("../components/ChatPanel");
+const { canvasDiscussions, canvasPoint, prototypeCanvas, savePrototypeLayout, assetsNote, edits, pageUrl, pointedOf, pointNote, presentedOf, restoreNote, sizeLabel, versionsOf } = await import("../lib/pages/artifacts/prototype");
+const { usePrototypePreview } = await import("../hooks/pages/artifacts/usePrototypePreview");
+const { PrototypePreview } = await import("../components/pages/artifacts/PrototypePreview");
+const { Transcript } = await import("../components/chat/thread/ChatPanel");
 
 type Tool = Extract<Block, { kind: "tool" }>;
 

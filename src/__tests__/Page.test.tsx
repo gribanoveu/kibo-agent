@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Store } from "lucide-react";
-import { Page, PageSheet } from "../components/Page";
+import { Page, PageSheet } from "../components/ui/Page";
 
 const sheet = (onClose: () => void) => (
   <PageSheet icon={Store} title="Thing" label="One thing" onClose={onClose}>

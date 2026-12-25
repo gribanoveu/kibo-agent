@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { withoutTopics, monthDays, type Meeting, type MeetingEvent } from "../lib/meeting";
-import { localDay } from "../lib/board";
+import { withoutTopics, monthDays, type Meeting, type MeetingEvent } from "../lib/pages/meetings/meeting";
+import { localDay } from "../lib/pages/board/board";
 
 // The Meetings page (docs/36): a recording in, its notes and transcript out.
 // The backend's job reports on `meeting:event`, each event naming its meeting;
@@ -146,7 +146,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { MeetingsPage, clock, day } = await import("../components/MeetingsPage");
+const { MeetingsPage, clock, day } = await import("../components/pages/meetings/MeetingsPage");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 const emit = (payload: MeetingEvent) => act(() => listeners.forEach((l) => l({ payload })));
 

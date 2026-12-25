@@ -105,7 +105,7 @@ pub fn features_delete_data(
 mod tests {
     use super::*;
 
-    /// `src/lib/features.ts` listens on this name.
+    /// `src/lib/pages/catalog/features.ts` listens on this name.
     #[test]
     fn the_channel_name_is_pinned() {
         assert_eq!(FEATURES_EVENT, "features:changed");

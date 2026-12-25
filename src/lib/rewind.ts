@@ -1,6 +1,6 @@
-import { t, type PluralBase } from "./i18n";
+import { t, type PluralBase } from "./ui/i18n";
 import type { Block } from "./chatTurnReducer";
-import type { FileChange, FileRewind } from "./chat";
+import type { FileChange, FileRewind } from "./chat/chat";
 
 // Tools whose effect on files is recorded, or that have none. Anything else
 // that ran — a command, the terminal, an MCP server's tool — may have written

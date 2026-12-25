@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import type { ChatGroup, ChatSummary } from "../lib/savedChats";
+import type { ChatGroup, ChatSummary } from "../lib/chat/savedChats";
 
 // F-8.6: the sidebar lists every open folder's chats and chat folders, each
 // read from its own folder, and a chat is known by the folder it is listed in.
@@ -43,8 +43,8 @@ afterEach(() => {
   asked = [];
 });
 
-const { useChatHistory } = await import("../hooks/useChatHistory");
-const { useChatGroups } = await import("../hooks/useChatGroups");
+const { useChatHistory } = await import("../hooks/chat/useChatHistory");
+const { useChatGroups } = await import("../hooks/chat/useChatGroups");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 describe("useChatHistory", () => {

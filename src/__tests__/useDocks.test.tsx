@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent, renderHook } from "@testing-library/react";
-import { useDocks } from "../hooks/useDocks";
-import { isBoolean, useStoredState } from "../hooks/useStoredState";
+import { useDocks } from "../hooks/window/useDocks";
+import { isBoolean, useStoredState } from "../hooks/ui/useStoredState";
 import { PANES } from "../components/panes";
 
 // The window's width, which the hook's two media queries answer against.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { useChatFontSize } from "../hooks/useChatFontSize";
+import { useChatFontSize } from "../hooks/settings/useChatFontSize";
 
 // The preference lives in one CSS variable that the chat's type scale is
 // multiplied by, and it survives a restart.

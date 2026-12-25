@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ChatPanel, Preview, Transcript, formatDuration, formatTokens } from "../components/ChatPanel";
+import { ChatPanel, Preview, Transcript, formatDuration, formatTokens } from "../components/chat/thread/ChatPanel";
 import { emptyTurn, type Block, type TurnState } from "../lib/chatTurnReducer";
-import type { AgentInfo } from "../lib/agents";
-import { applyLanguage } from "../lib/i18n";
+import type { AgentInfo } from "../lib/agents/agents";
+import { applyLanguage } from "../lib/ui/i18n";
 
 // The transcript's own rules: who a block belongs to, and what the approval
 // card sends back. Both are decided here rather than by the backend, so both
@@ -943,7 +943,7 @@ describe("a notice", () => {
   /// A recovered turn's notice carries a code and a count, so the window says
   /// it in its own language, with the right form for the number.
   test("a recovered turn is said in the window's language, in the right form", async () => {
-    const { applyLanguage } = await import("../lib/i18n");
+    const { applyLanguage } = await import("../lib/ui/i18n");
     applyLanguage("russian");
     const recovered = (count: number) => [
       { kind: "notice" as const, id: "n0", text: `The turn was interrupted — ${count} rounds kept`, code: "ui.chat.recovered" as const, count },

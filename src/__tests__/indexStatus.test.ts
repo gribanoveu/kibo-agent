@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { IndexEvent } from "../lib/chat";
-import { applyIndexEvent, describeIndex, fromSnapshot, type IndexState } from "../lib/indexStatus";
-import { applyLanguage } from "../lib/i18n";
+import type { IndexEvent } from "../lib/chat/chat";
+import { applyIndexEvent, describeIndex, fromSnapshot, type IndexState } from "../lib/workspace/indexStatus";
+import { applyLanguage } from "../lib/ui/i18n";
 
 const root = "/repo";
 const run = (...events: IndexEvent[]) =>

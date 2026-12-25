@@ -1,15 +1,15 @@
 import { afterAll, describe, expect, test, mock } from "bun:test";
 import { renderHook } from "@testing-library/react";
-import { expandTemplate } from "../lib/slashCommands";
-import initPrompt from "../prompts/init.md?raw";
-import reviewPrompt from "../prompts/review.md?raw";
+import { expandTemplate } from "../lib/chat/slashCommands";
+import initPrompt from "../assets/prompts/init.md?raw";
+import reviewPrompt from "../assets/prompts/review.md?raw";
 
 // Module mocks are global to the run: snapshot the values (the namespace is
 // live and the mock patches its bindings in place) and give them back after.
-const realMcp = { ...(await import("../lib/mcp")) };
+const realMcp = { ...(await import("../lib/config/mcp")) };
 const written = { text: "Write the issue.", fail: null as string | null };
 const writeCalls: [string, string, string, string | null][] = [];
-mock.module("../lib/mcp", () => ({
+mock.module("../lib/config/mcp", () => ({
   ...realMcp,
   mcpPromptGet: async (server: string, name: string, args: string, folder: string | null) => {
     writeCalls.push([server, name, args, folder]);
@@ -17,9 +17,9 @@ mock.module("../lib/mcp", () => ({
     return written.text;
   },
 }));
-afterAll(() => mock.module("../lib/mcp", () => realMcp));
+afterAll(() => mock.module("../lib/config/mcp", () => realMcp));
 
-const { useComposerCommands } = await import("../hooks/useComposerCommands");
+const { useComposerCommands } = await import("../hooks/chat/useComposerCommands");
 
 type Over = Partial<{
   status: string;

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { MongoConnection } from "../lib/mongo";
+import type { MongoConnection } from "../lib/pages/mongo/mongo";
 
 // The MongoDB page: a connection added with its connection string — which the
 // page never gets back, only the address masked — its databases and
@@ -118,8 +118,8 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { MongoPage } = await import("../components/MongoPage");
-const { forgetHistory, isHistory, pageRange, ranAgo, remember, withoutId } = await import("../lib/mongo");
+const { MongoPage } = await import("../components/pages/mongo/MongoPage");
+const { forgetHistory, isHistory, pageRange, ranAgo, remember, withoutId } = await import("../lib/pages/mongo/mongo");
 const { IS_MAC } = await import("../lib/shortcuts");
 const MOD = IS_MAC ? { metaKey: true } : { ctrlKey: true };
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));

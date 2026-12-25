@@ -149,7 +149,7 @@ impl UpdateError {
 mod tests {
     use super::*;
 
-    /// What crosses the IPC is what `src/lib/updates.ts` reads: the tag `state`
+    /// What crosses the IPC is what `src/lib/window/updates.ts` reads: the tag `state`
     /// with camelCase variants, and `notesRu` beside `notes`. Nothing else holds
     /// this pair — the window's tests mock the module, and a lost `rename_all`
     /// would hide the strip and the Russian announcement with every test green.

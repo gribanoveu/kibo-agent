@@ -30,7 +30,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useApprovalMemory } = await import("../hooks/useApprovalMemory");
+const { useApprovalMemory } = await import("../hooks/chat/useApprovalMemory");
 const { act, renderHook, waitFor } = await import("@testing-library/react");
 
 afterEach(() => {

@@ -311,7 +311,7 @@ mod tests {
         assert_eq!(Feature::from_id("nope"), None);
     }
 
-    /// `src/lib/features.ts` names them by these ids.
+    /// `src/lib/pages/catalog/features.ts` names them by these ids.
     #[test]
     fn the_ids_are_the_ones_the_window_knows() {
         let ids: Vec<&str> = Feature::ALL.iter().map(|f| f.manifest().id).collect();

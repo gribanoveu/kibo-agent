@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ProjectRail } from "../components/ProjectRail";
+import { ProjectRail } from "../components/window/ProjectRail";
 
 const chat = (id: string, archived = false) => ({ id, title: id, archived, updatedAt: 0 });
 const projects = [

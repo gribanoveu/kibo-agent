@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { Build, CodeHostServer, PrStrip, PullRequest, Reviewer } from "../lib/pullRequests";
-import { buildText, offersConnect, reviewsAtAGlance } from "../lib/pullRequestView";
+import type { Build, CodeHostServer, PrStrip, PullRequest, Reviewer } from "../lib/workspace/pullRequests";
+import { buildText, offersConnect, reviewsAtAGlance } from "../lib/workspace/pullRequestView";
 
 // The pull request strip above the Changes list (docs/62-bitbucket-prs.md,
 // BB-4): a state of its own for each folder, buttons only as the server
@@ -88,9 +88,9 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { PullRequestStrip } = await import("../components/PullRequestStrip");
-const { usePullRequest } = await import("../hooks/usePullRequest");
-const { CodeHostServers } = await import("../components/CodeHostServers");
+const { PullRequestStrip } = await import("../components/workspace/git/PullRequestStrip");
+const { usePullRequest } = await import("../hooks/workspace/usePullRequest");
+const { CodeHostServers } = await import("../components/workspace/git/CodeHostServers");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 function pr(over: Partial<PullRequest> = {}): PullRequest {

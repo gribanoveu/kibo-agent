@@ -5,8 +5,8 @@ mock.module("@tauri-apps/plugin-opener", () => ({ openUrl: async () => {} }));
 // Here it is the call and its answer that matter, not what Pele draws.
 const drawn: string[] = [];
 let drawing: (source: string) => Promise<string> = async () => '<svg data-drawn="yes"></svg>';
-const { themed } = await import("../lib/mermaid");
-mock.module("../lib/mermaid", () => ({
+const { themed } = await import("../lib/ui/mermaid");
+mock.module("../lib/ui/mermaid", () => ({
   themed,
   renderMermaid: (source: string) => {
     drawn.push(source);
@@ -14,8 +14,8 @@ mock.module("../lib/mermaid", () => ({
   },
 }));
 
-const { Markdown } = await import("../components/Markdown");
-const { highlight, resolveLanguage } = await import("../lib/highlight");
+const { Markdown } = await import("../components/ui/Markdown");
+const { highlight, resolveLanguage } = await import("../lib/ui/highlight");
 
 /** The repair of half-written markup drops text to bet on the next delta.
  * On a finished answer no delta is coming, and what the model wrote must stay. */

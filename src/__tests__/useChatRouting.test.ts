@@ -1,21 +1,21 @@
 import { afterAll, describe, expect, test, mock } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { COMMIT_REQUEST, PULL_REQUEST, PULL_REQUEST_ON_SERVER, REVIEW_REQUEST, SYNC_BASE } from "../lib/offer";
-import { withLanguageReminder } from "../lib/settings";
-import { STAY } from "../hooks/useSidebarActions";
+import { COMMIT_REQUEST, PULL_REQUEST, PULL_REQUEST_ON_SERVER, REVIEW_REQUEST, SYNC_BASE } from "../lib/chat/offer";
+import { withLanguageReminder } from "../lib/settings/settings";
+import { STAY } from "../hooks/chat/useSidebarActions";
 
 // Module mocks are global to the run: keep every other export as it is, so a
 // later file's import of these modules still finds what it needs. The spread
 // snapshots the values — the namespace itself is live, and the mock patches
 // its bindings in place.
-const realSavedChats = { ...(await import("../lib/savedChats")) };
-const realDialog = { ...(await import("../lib/dialog")) };
+const realSavedChats = { ...(await import("../lib/chat/savedChats")) };
+const realDialog = { ...(await import("../lib/ui/dialog")) };
 const moved = { path: "/repo-wt", fail: null as string | null, hold: false, lands: [] as (() => void)[], calls: [] as [string, string | undefined][] };
 const continued = { fail: null as string | null, calls: [] as string[] };
 const exported: [string, string][] = [];
 const exportFail = { value: null as string | null };
 const savePath = { value: "/tmp/chat.md" as string | null };
-mock.module("../lib/savedChats", () => ({
+mock.module("../lib/chat/savedChats", () => ({
   ...realSavedChats,
   moveChatToWorktree: async (id: string, base?: string) => {
     moved.calls.push([id, base]);
@@ -32,16 +32,16 @@ mock.module("../lib/savedChats", () => ({
     if (exportFail.value) throw new Error(exportFail.value);
   },
 }));
-mock.module("../lib/dialog", () => ({ ...realDialog, pickSavePath: async () => savePath.value }));
+mock.module("../lib/ui/dialog", () => ({ ...realDialog, pickSavePath: async () => savePath.value }));
 
 // File order is not alphabetical: give the real modules back, or a later
 // file's own save/worktree tests would run against these doubles.
 afterAll(() => {
-  mock.module("../lib/savedChats", () => realSavedChats);
-  mock.module("../lib/dialog", () => realDialog);
+  mock.module("../lib/chat/savedChats", () => realSavedChats);
+  mock.module("../lib/ui/dialog", () => realDialog);
 });
 
-const { useChatRouting } = await import("../hooks/useChatRouting");
+const { useChatRouting } = await import("../hooks/chat/useChatRouting");
 
 type Over = Partial<{
   agentMode: boolean;

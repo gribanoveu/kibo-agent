@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { usePages } from "../hooks/usePages";
+import { usePages } from "../hooks/pages/usePages";
 import { pagesShown } from "../components/pages";
 
 const shown = (on: string[] = []) => pagesShown((f) => on.includes(f));

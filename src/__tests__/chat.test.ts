@@ -38,8 +38,8 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const chat = await import("../lib/chat");
-const savedChats = await import("../lib/savedChats");
+const chat = await import("../lib/chat/chat");
+const savedChats = await import("../lib/chat/savedChats");
 
 afterEach(() => {
   calls.length = 0;

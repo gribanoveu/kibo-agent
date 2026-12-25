@@ -50,7 +50,7 @@ mod tests {
     use std::time::Duration;
     use tauri::Listener;
 
-    /// `src/lib/chat.ts` listens on this name.
+    /// `src/lib/chat/chat.ts` listens on this name.
     #[test]
     fn the_channel_name_is_pinned() {
         assert_eq!(AGENT_EVENT, "agents:changed");

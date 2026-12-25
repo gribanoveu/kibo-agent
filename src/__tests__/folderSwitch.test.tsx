@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { ProcessView } from "../lib/processes";
-import type { TerminalInfo } from "../lib/terminal";
+import type { ProcessView } from "../lib/agents/processes";
+import type { TerminalInfo } from "../lib/agents/terminal";
 
 // Closing a folder stops its background processes and closes its terminals,
 // and waits for the turns working in it; the user is told before any of it.
@@ -35,8 +35,8 @@ afterEach(() => {
   asked = [];
 });
 
-const { turnsIn, useFolderSwitch } = await import("../hooks/useFolderSwitch");
-const { FolderSwitchDialog } = await import("../components/FolderSwitchDialog");
+const { turnsIn, useFolderSwitch } = await import("../hooks/workspace/useFolderSwitch");
+const { FolderSwitchDialog } = await import("../components/workspace/folder/FolderSwitchDialog");
 
 const proc = (id: number, command: string, state: ProcessView["state"]): ProcessView => ({
   id,

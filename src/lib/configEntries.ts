@@ -4,8 +4,8 @@
 // has no field for (`disabled`, Claude Code's extra keys) is carried over
 // untouched.
 
-import { t } from "./i18n";
-import type { McpExposure } from "./mcp";
+import { t } from "./ui/i18n";
+import type { McpExposure } from "./config/mcp";
 import { isObject, jsonError, parseFile, parseLoose, snippetServers, stringify, type Json } from "./configSnippets";
 
 export type Written = { text: string } | { error: string };

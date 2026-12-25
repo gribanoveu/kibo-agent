@@ -1,5 +1,5 @@
 //! Markdown files opened with the app — a double click in Finder or Explorer,
-//! "Open With" — each in a small window of its own (`viewer.html`), not the
+//! "Open With" — each in a small window of its own (`pages/viewer.html`), not the
 //! main one: reading a README should not open a folder, start its index and
 //! its MCP servers.
 //!
@@ -122,7 +122,7 @@ fn open_one(app: &AppHandle, viewers: &Viewers, file: PathBuf) -> tauri::Result<
         .unwrap_or_default();
     config.title = name_of(&file);
     config.label = viewers.add(file);
-    config.url = WebviewUrl::App("viewer.html".into());
+    config.url = WebviewUrl::App("pages/viewer.html".into());
     config.width = 820.0;
     config.height = 900.0;
     config.min_width = Some(360.0);

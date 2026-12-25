@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { useTheme } from "../hooks/useTheme";
+import { useTheme } from "../hooks/settings/useTheme";
 
 // A theme is a mode — light, dark, or as the system is set — and a palette for
 // each side. What is written to <html> is the palette on show and its side:

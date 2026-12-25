@@ -249,4 +249,4 @@ picking another, and `tauri dev` then fails with a blank window.
 - `src/lib/layoutModel.ts` is generated: the letter-trigram model behind the wrong-layout
   hint, trained on the Hunspell dictionaries in devDependencies. Rebuild it with
   `bun scripts/build-layout-model.ts`, then run `bun test src/__tests__/layoutCorrection.test.ts`
-  — its corpus is what the threshold in `lib/layoutCorrection.ts` was tuned against.
+  — its corpus is what the threshold in `lib/chat/layoutCorrection.ts` was tuned against.

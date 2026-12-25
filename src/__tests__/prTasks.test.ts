@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { addressCommentsRequest, prTasksOf, resolveConflictsRequest } from "../lib/pullRequestView";
-import type { PrComment, PrStrip, PullRequest } from "../lib/pullRequests";
+import { addressCommentsRequest, prTasksOf, resolveConflictsRequest } from "../lib/workspace/pullRequestView";
+import type { PrComment, PrStrip, PullRequest } from "../lib/workspace/pullRequests";
 
 // The pull request's tasks for the agent (docs/62-bitbucket-prs.md, BB-8):
 // what the buttons show, and what pressing one puts in the message box.

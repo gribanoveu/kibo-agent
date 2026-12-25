@@ -3,7 +3,7 @@
 // other notice later.
 import { test, expect } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { NoticeBar } from "../components/NoticeBar";
+import { NoticeBar } from "../components/ui/NoticeBar";
 
 test("the line, its action and Details are what the reader gets", () => {
   const done: string[] = [];
