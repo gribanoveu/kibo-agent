@@ -56,7 +56,7 @@ pub fn record(opened: &str) -> Result<(), RecentFoldersError> {
 pub fn forget(gone: &str) -> Result<(), RecentFoldersError> {
     let list = load();
     let gone = Path::new(gone);
-    // Compared through `Path`, as `commands::git::removable` compares them: the
+    // Compared through `Path`, as `commands::workspace::git::removable` compares them: the
     // same folder spelled with or without its trailing separator is one entry.
     let left: Vec<&String> = list
         .iter()

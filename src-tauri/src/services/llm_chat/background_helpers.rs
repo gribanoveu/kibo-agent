@@ -33,7 +33,7 @@ impl BackgroundHelpers {
 
     /// Whether a helper still reads `root` — and, with `around`, a folder
     /// inside or around it: those share its files and git index, as they do
-    /// for a turn (`commands::agent_state::root_is_idle`).
+    /// for a turn (`commands::agents::agent_state::root_is_idle`).
     pub fn holds(&self, root: &Path, around: bool) -> bool {
         self.roots
             .lock()

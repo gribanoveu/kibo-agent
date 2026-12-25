@@ -428,7 +428,7 @@ fn a_viewer_window_may_call_only_its_own_commands() {
     let allowed = |command: &str, window: &str| {
         authority.resolve_access(command, window, window, &tauri::ipc::Origin::Local).is_some()
     };
-    let viewer = format!("{}1", crate::commands::viewer::LABEL);
+    let viewer = format!("{}1", crate::commands::window::viewer::LABEL);
     let commands = commands();
     let reports_its_own_failure = ["frontend_log_append", "logs_path"];
 

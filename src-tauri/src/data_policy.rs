@@ -34,10 +34,10 @@ const NETWORK_ALLOWED: &[&str] = &[
     "src/infra/bitbucket_client.rs",
     // The updater plugin, and nothing else in the app: it asks GitHub for the
     // manifest and the release itself (`docs/71-auto-update.md`). The plugin's
-    // registration and its factory stand in `commands::updates`, so the fence
+    // registration and its factory stand in `commands::window::updates`, so the fence
     // sees them there rather than in the root.
     "src/infra/updater.rs",
-    "src/commands/updates.rs",
+    "src/commands/window/updates.rs",
 ];
 
 /// What opening a connection looks like in Rust here.
