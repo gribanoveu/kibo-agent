@@ -1,0 +1,10 @@
+pub mod catalog;
+pub mod features;
+pub mod keyboard_layout;
+pub mod logs;
+pub mod metrics;
+pub mod processes;
+pub mod settings;
+pub mod terminal;
+pub mod updates;
+pub mod viewer;

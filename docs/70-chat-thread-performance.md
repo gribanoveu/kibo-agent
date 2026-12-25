@@ -12,10 +12,10 @@
 - `src/components/Markdown.tsx` — `Markdown` **уже `memo`**, но `onPaste`/`onOpenFile` приходят сверху новыми, если не стабильны, и `memo` не спасает; стримящееся сообщение перепарсивается целиком на каждую дельту (`Streamdown`, `parseIncompleteMarkdown`).
 - `src/lib/chatTurnReducer.ts:299` — `acceptEvent` применяет событие по одному, пропуск в `seq` держит в `buffered`, порядок восстанавливает по возрастанию. Это и есть контракт, который батчинг обязан сохранить.
 - `src/hooks/useAgentTurn.ts:229` — подписка на событие хода зовёт `setTurn(… acceptEvent …)` на **каждое** событие; `usePlainChat` устроен так же.
-- `src-tauri/src/services/llm_chat/mod.rs:369` — `Events::emit` присваивает `seq` (монотонно, `Cell<u64>`) и зовёт sink; `Some(target_id)` — это ключ адресата (к какому блоку/рану дельта), **не** коалесинг.
-- `src-tauri/src/services/llm_chat/round.rs:531` — `stream_one_round` эмитит по событию на каждый чанк провайдера (`Text`, `Reasoning`, `ToolCallDelta`); аргументы вызова он уже прореживает (отправляет только новый хвост).
+- `src-tauri/src/services/chat/llm_chat/mod.rs:369` — `Events::emit` присваивает `seq` (монотонно, `Cell<u64>`) и зовёт sink; `Some(target_id)` — это ключ адресата (к какому блоку/рану дельта), **не** коалесинг.
+- `src-tauri/src/services/chat/llm_chat/round.rs:531` — `stream_one_round` эмитит по событию на каждый чанк провайдера (`Text`, `Reasoning`, `ToolCallDelta`); аргументы вызова он уже прореживает (отправляет только новый хвост).
 - `src/App.tsx` — нестабильные пропсы чата: `runningProcesses={runningProcesses.map(…)}` (новый массив каждый рендер, 528), `preview={(calls) => …}` (531), `onOpenProcess`/`onOpenAgent` (417, 422 — обычные функции), `giveBack` (163), `onRewind`/`onOffer` инлайном.
-- `src-tauri/src/infra/chat_store.rs`, `domain/chat_record.rs` — хранение записи чата; 12.8 МБ в `body` одного чата.
+- `src-tauri/src/infra/stores/chat_store.rs`, `domain/chat/chat_record.rs` — хранение записи чата; 12.8 МБ в `body` одного чата.
 - `src/__tests__/ChatPanel.test.tsx` — фикстуры блоков и `state()` для `Transcript`/`ChatPanel`; на них строятся тесты-счётчики.
 
 ## Решения
@@ -58,9 +58,9 @@
 
 ## Слои
 
-- `domain/turn.rs`, `domain/turn_journal.rs` — контракт события хода не меняется.
-- `services/llm_chat/round.rs` — коалесинг дельт (TP-4); `mod.rs` (`Events`) не трогается.
-- `infra/chat_store.rs`, `domain/chat_record.rs` — только если решим менять запись (TP-6).
+- `domain/chat/turn.rs`, `domain/chat/turn_journal.rs` — контракт события хода не меняется.
+- `services/chat/llm_chat/round.rs` — коалесинг дельт (TP-4); `mod.rs` (`Events`) не трогается.
+- `infra/stores/chat_store.rs`, `domain/chat/chat_record.rs` — только если решим менять запись (TP-6).
 - Фронт: `src/hooks/useAgentTurn.ts`, `src/hooks/usePlainChat.ts` (батчинг), `src/components/ChatPanel.tsx`, `src/components/Markdown.tsx` (memo), `src/App.tsx` (стабильные пропсы), тесты в `src/__tests__/`.
 
 ## Нарезка
@@ -129,7 +129,7 @@
 
 **TP-6. Обрезка записи — отменено после ревью.** Правило было написано и проверено (4 мутанта, все пойманы), и замер его цены сделан: `output`/`result` строки длиннее 500 символов режутся до 400 головы + 100 хвоста, что даёт 12.76 → 9.86 МБ (23%) и ~85 мс открытия. Но ревью сабагентом показало, что посылка неверна, и от неё зависит всё:
 
-- **лог не хранит тот текст.** `domain/tool_call_log.rs::CONTENT_FIELDS` заменяет `content`, `stdout`/`stderr`/`output`, `unifiedDiff`, `old`/`new`, `manifest` на `<redacted>` ещё до записи — то есть самое тяжёлое (`runCommand` — 6.7 МБ из 7.7) в логе обезличено;
+- **лог не хранит тот текст.** `domain/chat/tool_call_log.rs::CONTENT_FIELDS` заменяет `content`, `stdout`/`stderr`/`output`, `unifiedDiff`, `old`/`new`, `manifest` на `<redacted>` ещё до записи — то есть самое тяжёлое (`runCommand` — 6.7 МБ из 7.7) в логе обезличено;
 - **лог живёт 30 дней** и стирается при каждой записи (`RETENTION_DAYS`), у него есть «Clear log», и в нём нет фильтра по `chat_id`;
 - значит для этих вызовов транскрипт — **единственная копия** текста, и первое же сохранение старого чата (продолжить, переименовать, переместить) сжимало бы его историю необратимо.
 

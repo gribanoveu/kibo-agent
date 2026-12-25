@@ -45,7 +45,7 @@ export type ChatGroup = {
  * messages and one block.
  *
  * The shape is fixed on the other side in
- * `src-tauri/src/domain/chat_record.rs`, where `schemaVersion` says which
+ * `src-tauri/src/domain/chat/chat_record.rs`, where `schemaVersion` says which
  * spelling of it this is.
  */
 export type ChatRecord = {

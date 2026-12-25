@@ -11,7 +11,7 @@ asset-протокол Tauri; внешние картинки остаются �
 
 ## Что уже есть
 
-- `src-tauri/src/commands/viewer.rs`: `Viewers` хранит `PathBuf` на label окна; `open_one`
+- `src-tauri/src/commands/window/viewer.rs`: `Viewers` хранит `PathBuf` на label окна; `open_one`
   строит окно на `pages/viewer.html`; `viewer_file` возвращает `{ name, text }` — папки нет.
   Тесты рядом — чистые функции (`markdown_args`, `markdown_urls`, `name_of`).
 - `src/components/ui/Markdown.tsx`: `Image` передаёт `src` как есть и по `onError` рисует
@@ -22,7 +22,7 @@ asset-протокол Tauri; внешние картинки остаются �
   `assetProtocol` в конфиге **не включён**, Cargo-фича `protocol-asset` у tauri **не включена**
   (`features = ["macos-private-api"]`). `convertFileSrc` (`@tauri-apps/api/core`, уже в
   зависимостях) в коде не используется.
-- Свои протоколы репозитория — `artifact:` (`commands/prototype.rs::register`) и `meeting:` —
+- Свои протоколы репозитория — `artifact:` (`commands/agents/prototype.rs::register`) и `meeting:` —
   для управляемых хранилищ со своими правилами чтения; для файлов документа встроенный
   asset-протокол покрывает задачу без третьего register.
 - `tauri` в dev-dependencies с `features = ["test"]` — тестовый harness для mock-приложения
@@ -103,7 +103,7 @@ Tauri; CSP уже готов. Отвергнуто: `data:` через нову�
 
 - `src-tauri/Cargo.toml` — `protocol-asset` в фичах tauri (изменение зависимости, названо планом).
 - `src-tauri/tauri.conf.json` — `assetProtocol: { enable: true, scope: [] }`.
-- `commands/viewer.rs` — `dir` в `ViewerFile`; `allow_directory` в `open_one` (одно действие
+- `commands/window/viewer.rs` — `dir` в `ViewerFile`; `allow_directory` в `open_one` (одно действие
   рядом со строительством окна, как остальные app-вызовы этого модуля).
 - `src/lib/window/viewerImage.ts` — чистый резолв; `src/lib/window/window.ts` — тип `viewerFile`.
 - `src/components/ui/Markdown.tsx` — `baseDir` и правила `Image`; `src/viewer.tsx` — передаёт `dir`.

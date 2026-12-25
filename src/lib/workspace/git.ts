@@ -5,13 +5,13 @@ import { onIndexEvent } from "../chat/chat";
 
 // The open folder in git: changes, staging, commits, history, branches, worktrees, files.
 
-/** Mirrors `domain::git_changes::ChangedFile`; `path` is relative to the repository. */
+/** Mirrors `domain::workspace::git_changes::ChangedFile`; `path` is relative to the repository. */
 export type ChangedFile = { path: string; add: number; del: number };
 export type WorkingChanges = { staged: ChangedFile[]; unstaged: ChangedFile[] };
 
 /**
  * The open folder's repository changed outside the tree — a `git add` or a
- * commit made elsewhere. Pinned on the Rust side in `commands/git.rs`.
+ * commit made elsewhere. Pinned on the Rust side in `commands/workspace/git.rs`.
  */
 export const GIT_EVENT = "workspace-git:changed";
 
@@ -34,7 +34,7 @@ export async function onFolderChanged(root: string | null, handler: () => void):
   return () => stops.forEach((stop) => stop());
 }
 
-/** Mirrors `domain::git_changes::ChangeTotals`: the open folder against the last commit. */
+/** Mirrors `domain::workspace::git_changes::ChangeTotals`: the open folder against the last commit. */
 export type ChangeTotals = { files: number; add: number; del: number };
 
 /** `null` outside a repository, and outside the desktop app. */
@@ -70,9 +70,9 @@ export async function gitCommitMessage(draft: string, workspace: string | null):
   return invoke<string>("git_commit_message", { draft, workspace });
 }
 
-/** Mirrors `domain::git_branches::BranchRef`: `origin/x` is remote, listed only with no local `x`. */
+/** Mirrors `domain::workspace::git_branches::BranchRef`: `origin/x` is remote, listed only with no local `x`. */
 export type BranchRef = { name: string; remote: boolean };
-/** Mirrors `domain::git_branches::CheckoutOutcome`: a conflict left the folder exactly as it was. */
+/** Mirrors `domain::workspace::git_branches::CheckoutOutcome`: a conflict left the folder exactly as it was. */
 export type CheckoutOutcome = { kind: "switched" } | { kind: "conflicts"; paths: string[] };
 
 /** Local branches first, then remote ones. */
@@ -93,7 +93,7 @@ export async function gitWorktreeAdd(base: string, workspace: string | null): Pr
   return invoke<string>("git_worktree_add", { base, workspace });
 }
 
-/** Mirrors `commands::git::WorktreeCheck`: a worktree as removing it would find it. */
+/** Mirrors `commands::workspace::git::WorktreeCheck`: a worktree as removing it would find it. */
 export type WorktreeCheck = {
   /** The main folder it was made from. */
   main: string;
@@ -105,7 +105,7 @@ export type WorktreeCheck = {
   keepsBranch: boolean;
   chats: number;
 };
-/** Mirrors `commands::git::WorktreeRemoved`. */
+/** Mirrors `commands::workspace::git::WorktreeRemoved`. */
 export type WorktreeRemoved = { branchKept: string | null; chatsRemoved: number };
 
 /** `path` is a worktree from the folder list, not an open folder. */
@@ -120,9 +120,9 @@ export async function gitWorktreeRemove(path: string): Promise<WorktreeRemoved> 
   return invoke<WorktreeRemoved>("git_worktree_remove", { path });
 }
 
-/** Mirrors `domain::git_changes::CommitSummary`; `time` is in seconds since the epoch. */
+/** Mirrors `domain::workspace::git_changes::CommitSummary`; `time` is in seconds since the epoch. */
 export type CommitSummary = { id: string; summary: string; author: string; time: number; head: boolean; refs: string[] };
-/** Mirrors `domain::git_changes::GitHistory`. */
+/** Mirrors `domain::workspace::git_changes::GitHistory`. */
 export type GitHistory = {
   branch: string | null;
   upstream: string | null;
@@ -139,14 +139,14 @@ export async function gitHistory(limit: number, workspace: string | null): Promi
 }
 
 /**
- * Mirrors `domain::git_changes::FileSide`: which two versions the viewer
+ * Mirrors `domain::workspace::git_changes::FileSide`: which two versions the viewer
  * compares. `unstaged` and `staged` take the repository's paths, as Changes
  * lists them; `worktree` takes the open folder's, as Files does.
  */
 export type FileSide = "unstaged" | "staged" | "worktree";
 /** A file for the viewer to show, and against what. */
 export type FileTarget = { path: string; side: FileSide };
-/** Mirrors `domain::git_changes::FileView`: `null` on a side the file is not on. */
+/** Mirrors `domain::workspace::git_changes::FileView`: `null` on a side the file is not on. */
 export type FileView = { old: string | null; new: string | null; unviewable: "binary" | "tooLarge" | null };
 
 export async function fileView(target: FileTarget, workspace: string | null): Promise<FileView> {
@@ -154,7 +154,7 @@ export async function fileView(target: FileTarget, workspace: string | null): Pr
   return invoke<FileView>("file_view", { ...target, workspace });
 }
 
-/** Mirrors `domain::file_write::FileSave`: changed on disk since it was opened, nothing was written. */
+/** Mirrors `domain::chat::file_write::FileSave`: changed on disk since it was opened, nothing was written. */
 export type FileSave = { kind: "saved" } | { kind: "changedOnDisk" };
 
 /**

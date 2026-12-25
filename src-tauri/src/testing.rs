@@ -62,10 +62,10 @@ fn run_root() -> &'static Path {
 pub fn with_app_dir<T>(label: &str, f: impl FnOnce() -> T) -> T {
     let _guard = crate::infra::app_dir::test_support::lock();
     crate::infra::app_dir::test_support::install(temp_dir(label));
-    crate::infra::master_key::install_working_keychain_for_tests();
+    crate::infra::stores::master_key::install_working_keychain_for_tests();
     // The chats' snapshots are keyed by chat alone, so one test's "c1" would
     // otherwise answer for another's in its own folder.
-    crate::services::turn_setup::forget_frozen();
+    crate::services::chat::turn_setup::forget_frozen();
     f()
 }
 
@@ -84,15 +84,15 @@ pub fn spending_reply(reply: &str, prompt: u32, completion: u32) -> String {
 /// `port`, with a key for it. For tests that hold the provider's answer —
 /// a turn mid-flight is theirs to release.
 pub fn spending_provider_on(port: u16) {
-    let mut settings = crate::infra::settings_store::load().expect("settings");
-    settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+    let mut settings = crate::infra::stores::settings_store::load().expect("settings");
+    settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
         id: "local".into(),
         base_url: format!("http://127.0.0.1:{port}/v1"),
         model: Some("qwen".into()),
         ..Default::default()
     }];
-    crate::infra::settings_store::save(&settings).expect("saves");
-    crate::infra::llm_credentials_store::save_api_key("local", "sk").expect("key");
+    crate::infra::stores::settings_store::save(&settings).expect("saves");
+    crate::infra::llm::llm_credentials_store::save_api_key("local", "sk").expect("key");
 }
 
 /// Makes `local` the only provider, served by a thread on this machine that
@@ -100,13 +100,13 @@ pub fn spending_provider_on(port: u16) {
 /// tokens. Call it inside `with_app_dir`: it writes the settings and the key.
 /// For tests of what a call is counted under — none of them reaches a network.
 pub fn spending_provider(reply: &str, prompt: u32, completion: u32) {
-    spending_provider_on(crate::infra::llm_providers::stub_server(spending_reply(reply, prompt, completion)));
+    spending_provider_on(crate::infra::llm::llm_providers::stub_server(spending_reply(reply, prompt, completion)));
 }
 
 /// What `chat` has been counted as spending, every day together.
 pub fn chat_tokens(chat: &str) -> u64 {
-    use crate::domain::metrics::Metric;
-    crate::infra::daily_metrics::read(&[Metric::ChatTokens])
+    use crate::domain::ui::metrics::Metric;
+    crate::infra::stores::daily_metrics::read(&[Metric::ChatTokens])
         .expect("metrics")
         .into_iter()
         .filter(|row| row.key == chat)
@@ -117,8 +117,8 @@ pub fn chat_tokens(chat: &str) -> u64 {
 /// A model that answers a chat turn from a script, one reply per request: for the
 /// checks of a live test's or a bench's check, which must pass the right turn and
 /// fail the wrong ones without a provider.
-pub fn scripted_session(replies: Vec<crate::domain::llm::ChatStreamResult>) -> crate::services::llm_session::LlmSession {
-    use crate::domain::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
+pub fn scripted_session(replies: Vec<crate::domain::llm::llm::ChatStreamResult>) -> crate::services::chat::llm_session::LlmSession {
+    use crate::domain::llm::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
     use std::collections::VecDeque;
     use std::sync::Mutex;
 
@@ -138,7 +138,7 @@ pub fn scripted_session(replies: Vec<crate::domain::llm::ChatStreamResult>) -> c
         }
     }
 
-    crate::services::llm_session::LlmSession {
+    crate::services::chat::llm_session::LlmSession {
         provider: std::sync::Arc::new(Scripted(Mutex::new(replies.into()))),
         provider_id: "test".into(),
         model: "m".into(),

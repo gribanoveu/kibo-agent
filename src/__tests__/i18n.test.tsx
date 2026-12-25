@@ -235,7 +235,7 @@ describe("the catalogs", () => {
   /// catalog by its id (`featureText` in `lib/features`); a feature without them
   /// shows its key.
   test("every feature in the manifest has its words in both catalogs", () => {
-    const manifest = require("fs").readFileSync(`${import.meta.dir}/../../src-tauri/src/domain/features.rs`, "utf8") as string;
+    const manifest = require("fs").readFileSync(`${import.meta.dir}/../../src-tauri/src/domain/ui/features.rs`, "utf8") as string;
     const ids = [...manifest.matchAll(/^\s*id: "([a-z-]+)",$/gm)].map((m) => m[1]);
     expect(ids.length).toBeGreaterThan(5);
     const missing = ids.flatMap((id) =>

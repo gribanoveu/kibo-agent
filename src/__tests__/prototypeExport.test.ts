@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { bindSlide, play } from "../../src-tauri/src/infra/prototype_export/player.js";
+import { bindSlide, play } from "../../src-tauri/src/infra/prototype/prototype_export/player.js";
 
-const shell = await Bun.file(import.meta.dir + "/../../src-tauri/src/infra/prototype_export/player.html").text();
+const shell = await Bun.file(import.meta.dir + "/../../src-tauri/src/infra/prototype/prototype_export/player.html").text();
 let host: Window;
 
 afterEach(() => host?.close());

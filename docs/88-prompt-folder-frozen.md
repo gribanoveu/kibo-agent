@@ -11,44 +11,44 @@
 
 ## Что уже есть (на момент предложения плана)
 
-- **Что в промпте про папку** — `domain/prompt.rs::context_block` (`:248`): `- Today`, `- Open folder:`,
+- **Что в промпте про папку** — `domain/agents/prompt.rs::context_block` (`:248`): `- Today`, `- Open folder:`,
   `- Every path you pass to a tool is relative to that folder.`, `- Shell for commands:`, `- Platform:`,
   заметка про BSD grep на macOS, абзац о ворктри (`worktree_of` + `worktree_base`, «…do not edit files
   there…») и абзац о соседних чатах. Последнее сообщение системной части (`system_messages`, `:558`).
-- **Откуда берутся поля** — `services/llm_chat/round.rs::turn_context` (`:703`): `rules` и `parallel`
+- **Откуда берутся поля** — `services/chat/llm_chat/round.rs::turn_context` (`:703`): `rules` и `parallel`
   берутся из `turn.frozen`, а `workspace: scope.root()`, `worktree_of`, `worktree_base`, `skills` — живые.
   То есть заморожены только правила, память и соседние чаты; папка и навыки в промпте не заморожены.
-- **Снимок** — `services/llm_chat/mod.rs::Frozen` (`:218`): `rules: Vec<RuleFile>`, `parallel: Option<String>`.
-  Хранится в `services/turn_setup.rs` (`:341`): `static FROZEN: Mutex<BTreeMap<(String, PathBuf), Arc<Frozen>>>`,
+- **Снимок** — `services/chat/llm_chat/mod.rs::Frozen` (`:218`): `rules: Vec<RuleFile>`, `parallel: Option<String>`.
+  Хранится в `services/chat/turn_setup.rs` (`:341`): `static FROZEN: Mutex<BTreeMap<(String, PathBuf), Arc<Frozen>>>`,
   ключ — чат **и папка**, `frozen_for` (`:345`) вставляет при первом обращении. Комментарий `ponytail`
   прямо называет потолок: снимок в памяти, перезапуск замораживает файлы заново — «один промах на чате,
   у которого файлы поменялись».
-- **Заметки о смене** — `services/llm_chat/notes.rs::restore_standing` (`:87`), зовётся в `prepare_round`
+- **Заметки о смене** — `services/chat/llm_chat/notes.rs::restore_standing` (`:87`), зовётся в `prepare_round`
   каждый раунд (`round.rs:180`). Три части: `Project instructions`, `Memory`, `Parallel sessions`;
   `standing_note` (`:76`) даёт `[Changed during this conversation: <часть>. Where it differs from that
   section of the system prompt, this one is right.]` + новый блок + `[End of <часть>.]`, `append_note`
   (`:130`) прилепляет к последнему результату инструмента или к заметке плана, иначе кладёт отдельным
   сообщением. Повторная заметка не пишется: сверка с последней заметкой этой части в истории.
-- **Переезд** — `services/chat_move.rs::move_to_worktree` (`:17`): `git_branches::add_agent_worktree`,
+- **Переезд** — `services/chat/chat_move.rs::move_to_worktree` (`:17`): `git_branches::add_agent_worktree`,
   затем `chat_store::relocate(id, shown, base)`; `continue_in_worktree` (`:57`) отдаёт wake-ходу
   `Moved`, и тот начинается с сообщения пользователя «This chat has been moved to a clean worktree …»
-  (`commands/wake.rs:164`). Ничего не замораживает и не переснимает.
-- **Постоянные пометки чата** — `infra/chat_store.rs`: `head_at_start` — колонка (`add_column`, `:148`),
+  (`commands/agents/wake.rs:164`). Ничего не замораживает и не переснимает.
+- **Постоянные пометки чата** — `infra/stores/chat_store.rs`: `head_at_start` — колонка (`add_column`, `:148`),
   читается без транскрипта (`head_at_start(id)`, `:387`), пишется только INSERT-половиной upsert
   (`:661`), «set once and never rewritten». `save` (`:540`) пропускает через себя сохранённые
   `workspace`, `worktree_base`, `git_branch`, `head_at_start`. Образец для снимка.
-- **Версия записи** — `domain/chat_record.rs:25`: `CHAT_SCHEMA_VERSION` поднимается, когда поле меняет
+- **Версия записи** — `domain/chat/chat_record.rs:25`: `CHAT_SCHEMA_VERSION` поднимается, когда поле меняет
   смысл; добавление поля с `#[serde(default)]` — не тот случай. Колонка тем более не трогает тело.
-- **Навыки** — `domain/skills.rs`: `Skill { meta: SkillMeta, dir: PathBuf }` (`:65`), serde есть только у
+- **Навыки** — `domain/agents/skills.rs`: `Skill { meta: SkillMeta, dir: PathBuf }` (`:65`), serde есть только у
   `SkillMeta` (`:36`). Промпт показывает лишь `meta` (`skills_block`, `prompt.rs:345`), а `dir` нужен
   инструменту `skill`, чтобы прочитать файл из текущей папки.
-- **Измерение промпта** — `services/turn_setup.rs::next_folder_frame` (`:293`) читает правила, навыки и
-  папку живьём и служит `chat_context_usage` и компакции (`commands/chat.rs:389`); её отпечаток
+- **Измерение промпта** — `services/chat/turn_setup.rs::next_folder_frame` (`:293`) читает правила, навыки и
+  папку живьём и служит `chat_context_usage` и компакции (`commands/chat/chat.rs:389`); её отпечаток
   сравнивается с якорем провайдера (`docs/60`), и расхождение отбрасывает якорь в оценку.
-- **MCP на переезд** — `services/mcp_servers.rs::for_turn` (`:77`): пул свой на папку, недостающие
+- **MCP на переезд** — `services/agents/mcp_servers.rs::for_turn` (`:77`): пул свой на папку, недостающие
   серверы запускаются и **дожидаются** (предел — таймаут самого сервера, `cancelled` уважается);
   `runnable` (`:406`) берёт включённые записи общего `mcp.json`, привязки сервера к папке нет.
-- **Тесты-образцы** — `services/llm_chat/tests/stage.rs`: `a_changed_file_is_a_note_once_and_the_prompt_stays_as_the_chat_began`,
+- **Тесты-образцы** — `services/chat/llm_chat/tests/stage.rs`: `a_changed_file_is_a_note_once_and_the_prompt_stays_as_the_chat_began`,
   `parallel_sessions_change_in_notes_not_in_the_frozen_prompt`; `turn_setup.rs:1028`
   `a_chat_keeps_the_files_its_first_turn_read`; `context_compaction.rs:891`
   `the_measured_system_part_is_the_one_a_turn_sends`.
@@ -89,7 +89,7 @@
 Карта процессная, а ключ теперь только чат — поэтому `testing::with_app_dir` её сбрасывает: иначе
 `"c1"` одного теста отвечал бы за `"c1"` другого в своей папке (находка ревью FP-1).
 
-`Frozen` переезжает в `domain/chat_frozen.rs` (чистые данные, serde), `services::llm_chat` его
+`Frozen` переезжает в `domain/chat/chat_frozen.rs` (чистые данные, serde), `services::chat::llm_chat` его
 переэкспортирует — вызывающие не меняются. `RuleFile` получает serde-деривы.
 
 ### 3. Промпт про папку и навыки строится из снимка, пути инструментов — из живой папки
@@ -144,11 +144,11 @@
 
 ## Слои
 
-- `domain/chat_frozen.rs` — снимок: правила, память, соседние чаты, папка, каталог навыков; serde.
-- `domain/project_rules.rs` — serde у `RuleFile`; `domain/prompt.rs` — `folder_block`, `TurnContext`.
-- `infra/chat_store.rs` — колонка `frozen`, чтение и запись один раз.
-- `services/turn_setup.rs` — снимок из колонки вместо статики; `next_folder_frame` со снимком чата.
-- `services/llm_chat/{mod,round,notes}.rs` — переэкспорт `Frozen`, `turn_context` из снимка, заметки
+- `domain/chat/chat_frozen.rs` — снимок: правила, память, соседние чаты, папка, каталог навыков; serde.
+- `domain/agents/project_rules.rs` — serde у `RuleFile`; `domain/agents/prompt.rs` — `folder_block`, `TurnContext`.
+- `infra/stores/chat_store.rs` — колонка `frozen`, чтение и запись один раз.
+- `services/chat/turn_setup.rs` — снимок из колонки вместо статики; `next_folder_frame` со снимком чата.
+- `services/chat/llm_chat/{mod,round,notes}.rs` — переэкспорт `Frozen`, `turn_context` из снимка, заметки
   `Folder` и `Skills`.
 - Команды и фронт не меняются: новых команд, событий и текстов окна нет.
 
@@ -157,8 +157,8 @@
 Каждый этап — отдельный коммит с тестами и мутационной проверкой
 ([11-mutation-testing.md](11-mutation-testing.md)).
 
-**FP-1. Снимок чата в колонке — сделано.** `domain/chat_frozen.rs` (`Frozen`, `FrozenFolder`, serde), serde у `RuleFile`,
-переэкспорт из `services::llm_chat`, колонка `frozen` и `chat_store::frozen`/`set_frozen`,
+**FP-1. Снимок чата в колонке — сделано.** `domain/chat/chat_frozen.rs` (`Frozen`, `FrozenFolder`, serde), serde у `RuleFile`,
+переэкспорт из `services::chat::llm_chat`, колонка `frozen` и `chat_store::frozen`/`set_frozen`,
 `turn_setup::frozen_for` читает колонку, картой закрывает ход до первого сохранения. Тесты: снимок
 снимается на первом ходу и читается на втором; повторная запись не переписывает; с пустой картой
 («перезапуск») снимок берётся из колонки; чат в другой папке снимок не переснимает; два чата в одной
@@ -197,7 +197,7 @@
 Без FP-3 переехавший чат видит прежний путь: файловые инструменты не пустят его в старый корень
 (`resolve` отклоняет абсолютный путь вне корня), относительные идут в новый, а `runCommand` может `cd`
 в старый checkout — запрет в замороженном абзаце про тот, первый. Поэтому фича не выпускается до FP-3;
-заметка `Moved` (`commands/wake.rs`) смягчает, но не заменяет.
+заметка `Moved` (`commands/agents/wake.rs`) смягчает, но не заменяет.
 
 **FP-3. Переезд — заметка в истории — сделано.** Части `Folder` и `Skills` в `restore_standing`; снимок
 пишет место как `scope.root()` — тем же написанием, что и живая папка, иначе одна папка в двух

@@ -4,11 +4,11 @@ import { inTauri, requireBackend } from "../ui/backend";
 
 // MCP servers: their configuration, their state and their prompts.
 
-/** Mirrors `domain::mcp::Exposure`: declared to the model, found through `toolSearch`, or not offered. */
+/** Mirrors `domain::agents::mcp::Exposure`: declared to the model, found through `toolSearch`, or not offered. */
 export type McpExposure = "direct" | "deferred" | "hidden";
 
 /**
- * Mirrors `domain::mcp::McpToolInfo`: one tool a running server offers. `readOnly` and `destructive`
+ * Mirrors `domain::agents::mcp::McpToolInfo`: one tool a running server offers. `readOnly` and `destructive`
  * are the server's own word about it — shown, never trusted. `exposure` is the user's entry's.
  */
 export type McpToolInfo = {
@@ -20,7 +20,7 @@ export type McpToolInfo = {
   exposure?: McpExposure;
 };
 
-/** Mirrors `domain::mcp::McpServerState`: what the server's process is doing. */
+/** Mirrors `domain::agents::mcp::McpServerState`: what the server's process is doing. */
 export type McpServerState =
   | { state: "notStarted" }
   | { state: "starting" }
@@ -29,7 +29,7 @@ export type McpServerState =
   | { state: "failed"; error: string };
 
 /**
- * Mirrors `domain::mcp::McpServerItem`. `command` is the URL for an HTTP server. `error` is why it
+ * Mirrors `domain::agents::mcp::McpServerItem`. `command` is the URL for an HTTP server. `error` is why it
  * will not start, when the entry alone says; `warning` is something wrong that does not stop it.
  */
 export type McpServerItem = {
@@ -45,7 +45,7 @@ export type McpView = { path: string; text: string; servers: McpServerItem[] };
 
 /**
  * A server started, ended, stopped or listed its tools anew. Pinned on the
- * Rust side in `commands/mcp.rs`.
+ * Rust side in `commands/agents/mcp.rs`.
  */
 export const MCP_EVENT = "mcp:changed";
 
@@ -54,14 +54,14 @@ export async function onMcpChanged(handler: () => void): Promise<UnlistenFn> {
   return listen(MCP_EVENT, () => handler());
 }
 
-/** Mirrors `domain::mcp::McpFieldKind`. */
+/** Mirrors `domain::agents::mcp::McpFieldKind`. */
 export type McpFieldKind =
   | { type: "text" }
   | { type: "number"; integer: boolean }
   | { type: "boolean" }
   | { type: "choice"; values: string[]; labels: string[] };
 
-/** Mirrors `domain::mcp::McpField`: one field of a server's form. */
+/** Mirrors `domain::agents::mcp::McpField`: one field of a server's form. */
 export type McpField = {
   name: string;
   label: string;
@@ -71,12 +71,12 @@ export type McpField = {
   default: unknown;
 };
 
-/** Mirrors `domain::mcp::McpQuestion`: what an MCP server asks the user mid-call. */
+/** Mirrors `domain::agents::mcp::McpQuestion`: what an MCP server asks the user mid-call. */
 export type McpQuestion =
   | { mode: "form"; message: string; fields: McpField[] }
   | { mode: "url"; message: string; url: string };
 
-/** Mirrors `domain::mcp::McpAnswer`. */
+/** Mirrors `domain::agents::mcp::McpAnswer`. */
 export type McpAnswer =
   | { action: "accept"; content?: Record<string, unknown> }
   | { action: "decline" }
@@ -88,7 +88,7 @@ export async function answerMcpQuestion(id: string, answer: McpAnswer): Promise<
   await invoke("chat_answer_mcp_question", { id, answer });
 }
 
-/** Mirrors `commands::mcp::McpPromptItem`: a prompt a running server offers. */
+/** Mirrors `commands::agents::mcp::McpPromptItem`: a prompt a running server offers. */
 export type McpPromptItem = {
   server: string;
   name: string;

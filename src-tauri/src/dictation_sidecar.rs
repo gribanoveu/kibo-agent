@@ -11,17 +11,17 @@
 //! GigaAM has no streaming form: VAD cuts phrases, a phrase ended is recognized
 //! once, and the open one again from its start every [`PARTIAL_STEP`].
 //!
-//! [`PARTIAL_STEP`]: crate::domain::dictation::PARTIAL_STEP
+//! [`PARTIAL_STEP`]: crate::domain::chat::dictation::PARTIAL_STEP
 
 use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-pub use crate::domain::dictation::SIDECAR_FLAG as FLAG;
-use crate::domain::dictation::{spoken, DictationError, DictationLine, Frame, PartialPasses, PhraseDetector, PhraseRecognizer};
-use crate::domain::recording::RATE;
-use crate::infra::speech;
+pub use crate::domain::chat::dictation::SIDECAR_FLAG as FLAG;
+use crate::domain::chat::dictation::{spoken, DictationError, DictationLine, Frame, PartialPasses, PhraseDetector, PhraseRecognizer};
+use crate::domain::pages::recording::RATE;
+use crate::infra::speech::speech;
 
 /// VAD says a phrase has begun a little after it has: this much sound before.
 const LOOKBACK: usize = RATE as usize / 2;
@@ -211,7 +211,7 @@ pub(crate) mod tests {
     use std::collections::VecDeque;
     use std::rc::Rc;
 
-    use crate::domain::dictation::PARTIAL_STEP;
+    use crate::domain::chat::dictation::PARTIAL_STEP;
 
     const SECOND: usize = RATE as usize;
     const PAUSE: usize = SECOND * 6 / 10;

@@ -40,7 +40,7 @@ export function activeKubeconfig(settings: KubeSettings | null): Kubeconfig | nu
   return settings.configs.find((c) => c.name === settings.active) ?? null;
 }
 
-/** Mirrors `domain::kube::KubePin`: where a chat works. `null` picks what `kubectl` would. */
+/** Mirrors `domain::pages::kube::KubePin`: where a chat works. `null` picks what `kubectl` would. */
 export type KubePin = {
   kubeconfig: string;
   context: string | null;
@@ -80,7 +80,7 @@ export function chosenNamespace(context: KubeContext | null, pin: KubePin | null
   return pin?.namespace ?? context?.namespace ?? "default";
 }
 
-/** Mirrors `domain::kube::KubeChange`. */
+/** Mirrors `domain::pages::kube::KubeChange`. */
 export type KubeChange = {
   id: string;
   at: string;
@@ -96,7 +96,7 @@ export type KubeChange = {
   undoes: string | null;
 };
 
-/** Mirrors `domain::runbooks::Runbook`. */
+/** Mirrors `domain::pages::runbooks::Runbook`. */
 export type Runbook = {
   name: string;
   /** When the model reads it, in a line: a failure's sign or a brief. */
@@ -117,7 +117,7 @@ export async function kubeChanges(): Promise<KubeChange[]> {
   return invoke<KubeChange[]>("kube_changes");
 }
 
-/** Mirrors `domain::kube_page::PageSetup`: where the Kubernetes page's pin resolves to, as data. */
+/** Mirrors `domain::pages::kube_page::PageSetup`: where the Kubernetes page's pin resolves to, as data. */
 export type KubePageSetup =
   | { state: "notSet" }
   | { state: "missing"; kubeconfig: string }
@@ -136,7 +136,7 @@ export type KubePageSetup =
       unreachable: string | null;
     };
 
-/** One row of the page's pod list — `domain::kube_page::PodRow`. */
+/** One row of the page's pod list — `domain::pages::kube_page::PodRow`. */
 export type KubePodRow = {
   name: string;
   ready: string;
@@ -149,7 +149,7 @@ export type KubePodRow = {
   owner?: string | null;
 };
 
-/** One row of the page's deployment list — `domain::kube_page::DeploymentRow`. */
+/** One row of the page's deployment list — `domain::pages::kube_page::DeploymentRow`. */
 export type KubeDeploymentRow = {
   uid: string;
   name: string;
@@ -164,7 +164,7 @@ export type KubeDeploymentRow = {
   stuck: boolean;
 };
 
-/** A pod as its sheet shows it — `domain::kube_page::PodDetail`. */
+/** A pod as its sheet shows it — `domain::pages::kube_page::PodDetail`. */
 export type KubePodDetail = {
   name: string;
   status: string;
@@ -180,13 +180,13 @@ export type KubePodDetail = {
   previous: boolean;
 };
 
-/** One container's log — `domain::kube_page::PodLogs`. */
+/** One container's log — `domain::pages::kube_page::PodLogs`. */
 export type KubePodLogs = { containers: string[]; container: string; previous: boolean; text: string };
 
-/** One object's difference, as the confirmation dialog shows it — `domain::kube_page::PreviewDiff`. */
+/** One object's difference, as the confirmation dialog shows it — `domain::pages::kube_page::PreviewDiff`. */
 export type KubePreviewDiff = { title: string; linesAdded: number; linesRemoved: number; unified: string; truncated: boolean };
 
-/** What a change from the page would do — `domain::kube_page::ChangePreview`. */
+/** What a change from the page would do — `domain::pages::kube_page::ChangePreview`. */
 export type KubeChangePreview = {
   uid: string;
   revision: string;
@@ -199,7 +199,7 @@ export type KubeChangePreview = {
   diffs: KubePreviewDiff[];
 };
 
-/** What a change from the page did, in the words of its audit line — `domain::kube_page::ChangeDone`. */
+/** What a change from the page did, in the words of its audit line — `domain::pages::kube_page::ChangeDone`. */
 export type KubeChangeDone = { text: string; summary: string };
 
 /** Where the page's watch looks, as the cluster resolves it: what a `kube-page:changed` event is about. */
@@ -207,7 +207,7 @@ export type KubePlace = { kubeconfig: string; context: string; namespace: string
 
 /**
  * The page's target changed in the cluster: read both lists again. Pinned on
- * the Rust side in `commands/kube_page.rs`. The page's own channel: the
+ * the Rust side in `commands/pages/kube_page.rs`. The page's own channel: the
  * Kubernetes role's call cards plan a `kube:changed` of their own shape.
  */
 export const KUBE_PAGE_EVENT = "kube-page:changed";

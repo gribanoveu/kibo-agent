@@ -5,16 +5,16 @@ import { inTauri, requireBackend } from "../ui/backend";
 
 // Background processes the agent started, for the Processes tab and the chat.
 
-/** Mirrors `domain::background::ProcessState`. */
+/** Mirrors `domain::pages::background::ProcessState`. */
 export type ProcessState = { state: "running" } | { state: "exited"; code: number | null } | { state: "stopped" };
-/** Mirrors `domain::background::ProcessInfo`. */
+/** Mirrors `domain::pages::background::ProcessInfo`. */
 export type ProcessInfo = { id: number; command: string; description?: string | null; cwd: string; state: ProcessState };
 /** A row of the Terminal tab: the process and the end of what it wrote. */
 export type ProcessView = ProcessInfo & { tail: string };
 
 /**
  * A background process started, wrote, ended or was stopped. Pinned on the
- * Rust side in `commands/processes.rs`.
+ * Rust side in `commands/window/processes.rs`.
  */
 export const PROCESS_EVENT = "processes:changed";
 

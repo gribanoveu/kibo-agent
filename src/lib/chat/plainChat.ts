@@ -12,7 +12,7 @@ export async function plainChatPreview(kube: KubePin | null, calls: PendingToolC
   return invoke<ToolPreview[]>("plain_chat_preview", { kube, calls });
 }
 
-/** Mirrors `domain::chat_role::ChatRole`: who the model is in Chat mode, and which tools it has. */
+/** Mirrors `domain::chat::chat_role::ChatRole`: who the model is in Chat mode, and which tools it has. */
 export type ChatRoleId = "assistant" | "kubernetes" | "prototype" | "api";
 /** `feature`: the Catalog feature the menu waits for before it lists the role. */
 export type ChatRoleView = { id: ChatRoleId; name: string; description: string; feature: string | null };

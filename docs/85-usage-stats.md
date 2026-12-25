@@ -6,15 +6,15 @@
 
 ## Что уже есть
 
-- `domain/metrics.rs` — `Metric` (10 вариантов), `DailyMetric`, `of_usage(model, hour, usage) -> [Count; 5]`. Схема «вариант + вызов record» не требует миграций; имена метрик навсегда (тест `every_metric_parses_back_from_its_name`).
-- `infra/daily_metrics.rs` — `metrics.db`, строка на (день, метрика, ключ), `record` одной транзакцией, best-effort. Ничего менять не нужно.
-- `services/llm_session.rs` — `Counted(Arc<dyn LlmProvider>, model, Option<chat>)`, оборачивает провайдера в `resolve_for`; считает каждый ответ (ходы, заголовки, саммари, хелперы). Здесь же точка для токенов по папке.
-- `domain/llm.rs` — `ChatUsage { prompt_tokens, completion_tokens, total_tokens, cached_tokens }`; ~20 литералов по коду и тестам.
-- `infra/llm_providers/openai_compatible.rs` — `StreamUsage`/`PromptTokensDetails`: единственный разбор usage у OpenAI-совместимых (и стрим, и не-стрим); уже читает `prompt_tokens_details.cached_tokens` и deepseek-овский `prompt_cache_hit_tokens`. `completion_tokens_details.reasoning_tokens` не читается.
-- `infra/llm_providers/anthropic.rs` — `From<Usage> for ChatUsage`; отдельного поля reasoning у Anthropic нет (thinking входит в `output_tokens`).
-- `infra/tool_call_log.rs` — `recorder()` уже пишет `Metric::ToolCalls` по `entry.tool` при любом статусе; `domain/tool_call_log.rs::CallStatus { Ok, Error, Denied }`.
-- `services/llm_chat/round.rs` — `ask_round`/`report_reply`: одно завершённое раундовое обращение к модели; признак хелпера — `turn.fork || mode ∈ {Explore, Review}` (как в `without_calls`). `services/llm_chat/helpers.rs` уже пишет `daily_metrics::record` напрямую — прецедент есть.
-- `infra/chat_store.rs` — колонка `workspace` в `chats`; лёгкий одно-колоночный читатель по образцу `model(id)` есть, для workspace — нет. `chat_record::NO_FOLDER = ""` — Chat-режим.
+- `domain/ui/metrics.rs` — `Metric` (10 вариантов), `DailyMetric`, `of_usage(model, hour, usage) -> [Count; 5]`. Схема «вариант + вызов record» не требует миграций; имена метрик навсегда (тест `every_metric_parses_back_from_its_name`).
+- `infra/stores/daily_metrics.rs` — `metrics.db`, строка на (день, метрика, ключ), `record` одной транзакцией, best-effort. Ничего менять не нужно.
+- `services/chat/llm_session.rs` — `Counted(Arc<dyn LlmProvider>, model, Option<chat>)`, оборачивает провайдера в `resolve_for`; считает каждый ответ (ходы, заголовки, саммари, хелперы). Здесь же точка для токенов по папке.
+- `domain/llm/llm.rs` — `ChatUsage { prompt_tokens, completion_tokens, total_tokens, cached_tokens }`; ~20 литералов по коду и тестам.
+- `infra/llm/llm_providers/openai_compatible.rs` — `StreamUsage`/`PromptTokensDetails`: единственный разбор usage у OpenAI-совместимых (и стрим, и не-стрим); уже читает `prompt_tokens_details.cached_tokens` и deepseek-овский `prompt_cache_hit_tokens`. `completion_tokens_details.reasoning_tokens` не читается.
+- `infra/llm/llm_providers/anthropic.rs` — `From<Usage> for ChatUsage`; отдельного поля reasoning у Anthropic нет (thinking входит в `output_tokens`).
+- `infra/stores/tool_call_log.rs` — `recorder()` уже пишет `Metric::ToolCalls` по `entry.tool` при любом статусе; `domain/chat/tool_call_log.rs::CallStatus { Ok, Error, Denied }`.
+- `services/chat/llm_chat/round.rs` — `ask_round`/`report_reply`: одно завершённое раундовое обращение к модели; признак хелпера — `turn.fork || mode ∈ {Explore, Review}` (как в `without_calls`). `services/chat/llm_chat/helpers.rs` уже пишет `daily_metrics::record` напрямую — прецедент есть.
+- `infra/stores/chat_store.rs` — колонка `workspace` в `chats`; лёгкий одно-колоночный читатель по образцу `model(id)` есть, для workspace — нет. `chat_record::NO_FOLDER = ""` — Chat-режим.
 - Фронт: `src/lib/usage.ts` (`METRICS`, `usageStats`, `Ranked`), `src/hooks/useUsage.ts` (читает `METRICS` один раз при открытии), `src/components/UsageHeatmap.tsx` (`UsagePane`, `Ranking` с figure-колбэком), локали `ui.usage.*` в `src/locales/{en,ru}.json`. `subagentTokens` уже собирается, но в панели не показан.
 
 ## Решения
@@ -41,7 +41,7 @@
 
 ### 6. Раздел строится от одного сериализуемого объекта — `UsageReport`
 
-Чистая функция `usageReport(rows, range, today)` в `src/lib/usage.ts` собирает plain-JSON-объект `{ schemaVersion: 1, generatedAt: <ISO>, range, days: DailyMetric[] }`; `UsagePane` получает его и выводит из него всё (heatmap и `usageStats` — чистые функции над `report.days`). Это и есть будущий серверный payload: сырые дневные счётчики идемпотентны (ключ строки — день+метрика+ключ), сервер может агрегировать сам и сливать несколько машин. `schemaVersion` — для эволюции формата. В Rust те же строки уже сериализуемы (`DailyMetric` — `Serialize` в `domain/metrics.rs`), так что будущий отправитель на стороне бэкенда соберёт тот же конверт без нового формата. Отвергнуто: отправлять посчитанный `UsageStats`/heatmap — он зависит от локали и диапазона, теряет гранулярность и не сливается между устройствами; и заводить команду/отправку сейчас — по `docs/08-data-policy.md` наружу ничего не уходит без явной фичи и решения пользователя. Никакой сети в этой фиче нет.
+Чистая функция `usageReport(rows, range, today)` в `src/lib/usage.ts` собирает plain-JSON-объект `{ schemaVersion: 1, generatedAt: <ISO>, range, days: DailyMetric[] }`; `UsagePane` получает его и выводит из него всё (heatmap и `usageStats` — чистые функции над `report.days`). Это и есть будущий серверный payload: сырые дневные счётчики идемпотентны (ключ строки — день+метрика+ключ), сервер может агрегировать сам и сливать несколько машин. `schemaVersion` — для эволюции формата. В Rust те же строки уже сериализуемы (`DailyMetric` — `Serialize` в `domain/ui/metrics.rs`), так что будущий отправитель на стороне бэкенда соберёт тот же конверт без нового формата. Отвергнуто: отправлять посчитанный `UsageStats`/heatmap — он зависит от локали и диапазона, теряет гранулярность и не сливается между устройствами; и заводить команду/отправку сейчас — по `docs/08-data-policy.md` наружу ничего не уходит без явной фичи и решения пользователя. Никакой сети в этой фиче нет.
 
 ### 7. Фронт: абсолютные токены всюду, где есть рейтинг токенов
 
@@ -58,9 +58,9 @@
 
 ## Слои
 
-- `domain/metrics.rs` — новые варианты, `of_usage` 5 → 7 счётчиков; `domain/llm.rs` — поле `reasoning_tokens`.
-- `infra/llm_providers/openai_compatible.rs` — `CompletionTokensDetails`; `infra/tool_call_log.rs` — ошибка в `recorder`; `infra/chat_store.rs` — `workspace(id)`.
-- `services/llm_session.rs` — папка в `Counted`; `services/llm_chat/round.rs` — счётчик раундов.
+- `domain/ui/metrics.rs` — новые варианты, `of_usage` 5 → 7 счётчиков; `domain/llm/llm.rs` — поле `reasoning_tokens`.
+- `infra/llm/llm_providers/openai_compatible.rs` — `CompletionTokensDetails`; `infra/stores/tool_call_log.rs` — ошибка в `recorder`; `infra/stores/chat_store.rs` — `workspace(id)`.
+- `services/chat/llm_session.rs` — папка в `Counted`; `services/chat/llm_chat/round.rs` — счётчик раундов.
 - Фронт: `src/lib/usage.ts` (`UsageReport` + `usageReport`), `src/components/UsageHeatmap.tsx` (строится от отчёта), локали. Новых команд, событий и инструментов агента нет; сети нет.
 
 ## Нарезка

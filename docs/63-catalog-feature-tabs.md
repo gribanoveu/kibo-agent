@@ -17,13 +17,13 @@
 
 ## Что уже есть
 
-- `src-tauri/src/domain/features.rs` — `Feature::manifest()` уже несёт `enabled_by_default`,
+- `src-tauri/src/domain/ui/features.rs` — `Feature::manifest()` уже несёт `enabled_by_default`,
   `tools: &'static [ToolName]` и `data`. `Features::from_settings` читает выбор как
   `chosen.get(id).copied().unwrap_or(manifest.enabled_by_default)`: не выбранное — умолчание,
   выбранное — побеждает в обе стороны. Это и есть «включено по умолчанию, а кому не надо —
   отключают»; тест `a_feature_not_chosen_is_its_default_and_a_choice_wins_either_way`
   держит это правило. Умолчания сегодня у всех функций `false`.
-- `src-tauri/src/services/features.rs` — `FeatureView` отдаёт окну `id`, `name`,
+- `src-tauri/src/services/pages/features.rs` — `FeatureView` отдаёт окну `id`, `name`,
   `description`, `on`, `tools` (имя и описание каждого), `toolsOn`, `layoutSwitchOn`,
   `layoutSwitchSupported`, `places`, `data`, `hasData`. Умолчания в `FeatureView` нет.
 - `src/components/CatalogPage.tsx` — `FeatureDetails` (строки 350–459): одна прокрутка —
@@ -38,7 +38,7 @@
   `mongodb`. У `pull-requests` страницы нет: функция живёт полоской в Overview.
 - `src/__tests__/features.test.tsx` — восемь тестов шторки (карточка, Turn on/off, «Tools for
   the model», серверы Bitbucket, переключатель раскладки, удаление данных, вкладка Features и
-  поиск); `services::features` — четыре теста с `views`.
+  поиск); `services::pages::features` — четыре теста с `views`.
 
 ## Решения
 
@@ -119,8 +119,8 @@ Settings по умолчанию; выбор — состояние шторки
 
 ## Слои
 
-- `domain/features.rs` — только строки манифеста (имя, начало описания). Правила не меняются.
-- `services/features.rs` — `FeatureView.default_on` из манифеста; тест рядом.
+- `domain/ui/features.rs` — только строки манифеста (имя, начало описания). Правила не меняются.
+- `services/pages/features.rs` — `FeatureView.default_on` из манифеста; тест рядом.
 - `components/CatalogPage.tsx` + `CatalogPage.css` — вкладки, пустое состояние, строка
   Default.
 - `src/lib/features.ts` — `FeatureView.defaultOn` в типе окна.
@@ -206,6 +206,6 @@ Tools — теперь три состояния, тест и мутация (8-
    включённая и выключенная пользователем — останется выключенной (его `false` в
    `settings.features` побеждает умолчание). Отметки «установка видела функцию» и миграции нет.
 2. ~~Умолчания в манифесте или в отдельном файле~~ — **решено 2026-11-24**: в манифесте
-   (`domain/features.rs`); второй источник правды не заводим.
+   (`domain/ui/features.rs`); второй источник правды не заводим.
 3. ~~Ветка~~ — **решено 2026-11-24**: `feature/catalog-feature-tabs` от свежего `main`; эта
    работа не продолжает `feature/bitbucket-prs` (PR #96 открыт отдельно).

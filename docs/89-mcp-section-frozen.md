@@ -11,31 +11,31 @@
 
 ## Что уже есть
 
-- **Раздел** — `domain/prompt.rs::mcp_block` (`:426`): заголовок «## MCP servers», оговорка про чужой
+- **Раздел** — `domain/agents/prompt.rs::mcp_block` (`:426`): заголовок «## MCP servers», оговорка про чужой
   текст, абзац про `toolSearch`, если у кого-то есть отложенные, и по подразделу на сервер:
   `### <имя> — N tools found with toolSearch` и его инструкции. Пустой список — раздела нет. В
   `system_messages` (`:599`) он стоит после правил и памяти и перед языком и «Right now»; комментарий
   там прямо говорит: «this one changes when the set of servers does».
-- **Откуда список** — `services/llm_chat/offer.rs::notes` (`:169`): `turn.mcp.notes()` — живые серверы
+- **Откуда список** — `services/chat/llm_chat/offer.rs::notes` (`:169`): `turn.mcp.notes()` — живые серверы
   хода; если `up_front`, у каждой заметки `deferred` заменяется на `search_only` (набор объявлен сразу,
   за поиском остаётся только большой сервер). То есть текст раздела зависит и от набора серверов, и от
   режима объявления.
 - **Режим объявления** — `offer.rs::up_front` (`:110`): доля окна, потолки 100/10
   ([72-tool-count-cap.md](72-tool-count-cap.md)) и храповик `searched(history)` — разговор, где поиск
   выполнялся, остаётся в режиме поиска, «so the set never flips back under a cached prefix».
-- **Снимок чата** — `domain/chat_frozen.rs::Frozen` (`rules`, `parallel`, `folder`, `skills`), колонка
+- **Снимок чата** — `domain/chat/chat_frozen.rs::Frozen` (`rules`, `parallel`, `folder`, `skills`), колонка
   `chats.frozen`, `turn_setup::frozen_for`/`frozen_known`, чтение «колонка → карта-мост». Первый ход
   снимает, переезд не переснимает.
-- **Заметки** — `services/llm_chat/notes.rs::restore_standing`: части `Project instructions`, `Memory`,
+- **Заметки** — `services/chat/llm_chat/notes.rs::restore_standing`: части `Project instructions`, `Memory`,
   `Parallel sessions`, `Folder`, `Skills`; `standing_note` + сверка с последней заметкой части,
   `append_note` не трогает сообщение пользователя.
 - **Измерение** — `turn_setup::next_folder_frame(chat_id, …)` читает снимок чата; `request_parts`
-  (`services/context_compaction.rs:60`) сам переписывает `deferred` по `up_front` — тем же правилом,
+  (`services/chat/context_compaction.rs:60`) сам переписывает `deferred` по `up_front` — тем же правилом,
   что `offer::notes`.
-- **Живые серверы** — `McpToolEntry.client: Arc<dyn McpClient>` (`domain/mcp.rs:854`): запись набора
+- **Живые серверы** — `McpToolEntry.client: Arc<dyn McpClient>` (`domain/agents/mcp.rs:854`): запись набора
   несёт handle процесса. `ServerNote` (`:828`) — чистые данные: имя, инструкции, два счётчика.
-- **Тесты-образцы** — `domain/prompt.rs::a_server_with_deferred_tools_is_listed_with_the_way_to_them`,
-  `services/llm_chat/tests/stage.rs::a_moved_chat_keeps_its_prompt_and_reads_the_new_folder`,
+- **Тесты-образцы** — `domain/agents/prompt.rs::a_server_with_deferred_tools_is_listed_with_the_way_to_them`,
+  `services/chat/llm_chat/tests/stage.rs::a_moved_chat_keeps_its_prompt_and_reads_the_new_folder`,
   `a_chat_that_never_moved_is_told_nothing_about_the_folder`.
 
 ## Решения
@@ -72,7 +72,7 @@
 Причина — не только режим: `search_only` живого пула решает, объявлен ли в запросе `toolSearch`
 (`offer.rs:45`). Замороженный счётчик большого сервера, выключенного между ходами, послал бы модель
 к поиску, которого запрос не объявляет, — вызов отклоняется `WrapperNotOffered`. Найдено ревью MS-1,
-закрыто `domain::mcp::with_live_counts` и тестом
+закрыто `domain::agents::mcp::with_live_counts` и тестом
 `a_departed_server_does_not_send_the_model_to_a_search_it_cannot_call`.
 
 Отвергнуто: заморозить готовый текст целиком — он врал бы о способе достать инструменты после первого
@@ -99,16 +99,16 @@
 Раздел заморожен — значит и подраздел сервера, который пользователь выключил или который умер:
 имя и его инструкции остаются, счётчики обнуляются (решение 3). Это цена заморозки, и она невелика:
 заметка в истории говорит текущий набор, `toolSearch` ищет в живом пуле и не найдёт мёртвое, а вызов
-неизвестного имени возвращает `UnknownTool` (`services/ai_tools/tools/mcp.rs:17`). Отвергнуто: убирать
+неизвестного имени возвращает `UnknownTool` (`services/agents/ai_tools/tools/mcp.rs:17`). Отвергнуто: убирать
 подраздел мёртвого сервера из промпта — это и есть промах по `system`, ради которого всё делается.
 
 ## Слои
 
-- `domain/mcp.rs` — serde у `ServerNote`; `domain/chat_frozen.rs` — поле `mcp`.
-- `services/llm_chat/offer.rs` — список из снимка, переписанный по текущему `up_front`; вторая функция
+- `domain/agents/mcp.rs` — serde у `ServerNote`; `domain/chat/chat_frozen.rs` — поле `mcp`.
+- `services/chat/llm_chat/offer.rs` — список из снимка, переписанный по текущему `up_front`; вторая функция
   для живого списка (для заметки).
-- `services/llm_chat/notes.rs` — часть `MCP servers`.
-- `services/turn_setup.rs` — снимок кладёт заметки серверов; измерение читает их же.
+- `services/chat/llm_chat/notes.rs` — часть `MCP servers`.
+- `services/chat/turn_setup.rs` — снимок кладёт заметки серверов; измерение читает их же.
 - Команды и фронт не меняются: новых команд, событий и текстов окна нет.
 
 ## Нарезка
@@ -118,7 +118,7 @@
 
 **MS-1. Раздел из снимка — сделано.** `Frozen.mcp: Option<Vec<ServerNote>>`, serde у `ServerNote`,
 снимок кладёт `turn.mcp.notes()`, `offer::notes` берёт имена и инструкции из снимка (или живые, если
-снимка/поля нет), счётчики — из живого пула (`domain::mcp::with_live_counts`), и переписывает по
+снимка/поля нет), счётчики — из живого пула (`domain::agents::mcp::with_live_counts`), и переписывает по
 текущему `up_front` (`offer::rendered` — одно место правила, его же зовёт `request_parts`);
 `next_folder_frame` передаёт тот же раздел. Тесты: `a_server_connected_mid_chat_leaves_the_section_alone`
 (новый сервер и сменившиеся инструкции не меняют отпечаток системной части, инструменты нового сервера

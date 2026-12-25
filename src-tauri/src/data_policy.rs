@@ -19,25 +19,25 @@ use std::path::{Path, PathBuf};
 /// else that opens a connection is a new place data can go, and the policy
 /// document has to say so before this list does.
 const NETWORK_ALLOWED: &[&str] = &[
-    "src/infra/http_agent.rs",
-    "src/infra/llm_providers/",
-    "src/infra/mcp_http.rs",
-    "src/infra/mcp_rmcp.rs",
-    "src/infra/kube_client.rs",
-    "src/infra/tavily.rs",
+    "src/infra/http/http_agent.rs",
+    "src/infra/llm/llm_providers/",
+    "src/infra/mcp/mcp_http.rs",
+    "src/infra/mcp/mcp_rmcp.rs",
+    "src/infra/kube/kube_client.rs",
+    "src/infra/llm/tavily.rs",
     "src/infra/open_web.rs",
-    "src/infra/deepseek_web.rs",
-    "src/infra/catalog_http.rs",
-    "src/infra/mongo_client.rs",
-    "src/infra/kafka_client.rs",
-    "src/infra/http_client.rs",
-    "src/infra/bitbucket_client.rs",
+    "src/infra/llm/deepseek_web.rs",
+    "src/infra/llm/catalog_http.rs",
+    "src/infra/mongo/mongo_client.rs",
+    "src/infra/kafka/kafka_client.rs",
+    "src/infra/http/http_client.rs",
+    "src/infra/git/bitbucket_client.rs",
     // The updater plugin, and nothing else in the app: it asks GitHub for the
     // manifest and the release itself (`docs/71-auto-update.md`). The plugin's
-    // registration and its factory stand in `commands::updates`, so the fence
+    // registration and its factory stand in `commands::window::updates`, so the fence
     // sees them there rather than in the root.
     "src/infra/updater.rs",
-    "src/commands/updates.rs",
+    "src/commands/window/updates.rs",
 ];
 
 /// What opening a connection looks like in Rust here.
@@ -50,7 +50,7 @@ const WINDOW_NETWORK: &[&str] = &["fetch(", "XMLHttpRequest", "new WebSocket", "
 
 /// Crates and packages that exist to send data somewhere — HTTP clients
 /// besides the one the provider uses, and telemetry. `reqwest` is declared
-/// for the MCP transport's client (`infra::mcp_http`): redirects off, so the
+/// for the MCP transport's client (`infra::mcp::mcp_http`): redirects off, so the
 /// entry's headers reach its URL only. Where it may be used is held by the
 /// fence above — `reqwest::` outside the allowed modules fails.
 const RUST_DENIED: &[&str] = &[
@@ -170,11 +170,11 @@ fn the_window_may_reach_nothing_but_the_app() {
 /// looked for a host. `'wasm-unsafe-eval'` reaches nothing: it lets the app's
 /// own WebAssembly compile — Graphviz, which PlantUML diagrams are laid out
 /// with. `artifact:` is the Preview panel's frame, served by the app from the
-/// chat's folder (`infra::prototype_protocol`) — not the network — and the
+/// chat's folder (`infra::prototype::prototype_protocol`) — not the network — and the
 /// pictures in its `assets/`, drawn in the panel's drawer: a frame and an
 /// image, which run nothing in the window. No script, style or connection.
 /// `meeting:` is a meeting's recording for the Meetings page's player, read
-/// from the app directory (`infra::meeting_audio`): sound, and nothing more.
+/// from the app directory (`infra::speech::meeting_audio`): sound, and nothing more.
 fn csp_allows(directive: &str, source: &str) -> bool {
     [
         "'self'", "'none'", "'unsafe-inline'", "'wasm-unsafe-eval'", "data:", "asset:", "ipc:",

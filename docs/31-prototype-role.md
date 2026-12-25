@@ -44,17 +44,17 @@ API-тестировщик (`28-api-tester-role.md`): **промпт роли + 
 
 | Что | Где | Зачем здесь |
 |---|---|---|
-| Роль: промпт, инструменты, описание в меню | `domain/chat_role.rs` (`ChatRole`) | Ещё один вариант `Prototype` |
-| Цикл инструментов в Chat | `services/plain_chat.rs` → `llm_chat::Turn`, `Place::Chat` | Готов с K-1 |
-| Файловые инструменты с границей | `writeFile`, `editFile`, `readFile`, `listFiles`; `domain::tools::ToolScope` | Работают по `ToolScope`; у `Place::Chat` его пока нет |
+| Роль: промпт, инструменты, описание в меню | `domain/chat/chat_role.rs` (`ChatRole`) | Ещё один вариант `Prototype` |
+| Цикл инструментов в Chat | `services/chat/plain_chat.rs` → `llm_chat::Turn`, `Place::Chat` | Готов с K-1 |
+| Файловые инструменты с границей | `writeFile`, `editFile`, `readFile`, `listFiles`; `domain::chat::tools::ToolScope` | Работают по `ToolScope`; у `Place::Chat` его пока нет |
 | Каталог приложения, приватная запись | `infra/app_dir.rs` | Корень папок чатов |
 | Доки и панели | `components/AsidePanel.tsx`, `components/panes.tsx` (`PANES`), `types.ts` (`ASIDE_TABS`), `hooks/usePanelSizes` | Место просмотрщика (`viewer`): ширина и ресайз уже есть |
-| События хода | `chat:turn-event` (`commands/chat_events.rs`) | Сигнал перечитать превью после правки файла |
+| События хода | `chat:turn-event` (`commands/chat/chat_events.rs`) | Сигнал перечитать превью после правки файла |
 | Строгий CSP и тест на него | `tauri.conf.json` (`frame-src 'none'`), `data_policy.rs` (`the_window_may_reach_nothing_but_the_app`) | Что придётся ослабить и где это видно |
-| Окно с файлом, без папки и индекса | `commands/viewer.rs` | Образец «читает только свой файл» |
-| Запись «до/после» каждой правки | `services/ai_tools/file_changes.rs`, `ToolCallRecord.changes` (`domain/turn.rs`), `infra/file_history.rs` | Пишется для любого `Place` со `scope()` — в Chat начнёт писаться с P-1 сама |
-| Откат к сообщению | `domain/rewind.rs`, `services/rewind.rs`, `commands/rewind.rs`, `RewindDialog`, `useRewind` | Сейчас только у агента: корень берётся из `AgentState` |
-| Защита от правки по устаревшему чтению | `ReadFiles` (`domain/tools/read_files.rs`), `services/ai_tools/tools/edit_file.rs` | После восстановления модель не перепишет файл по старой памяти: `writeFile` и `delete` ждут свежего чтения, `editFile` ищет якоря в тексте как он есть |
+| Окно с файлом, без папки и индекса | `commands/window/viewer.rs` | Образец «читает только свой файл» |
+| Запись «до/после» каждой правки | `services/agents/ai_tools/file_changes.rs`, `ToolCallRecord.changes` (`domain/chat/turn.rs`), `infra/stores/file_history.rs` | Пишется для любого `Place` со `scope()` — в Chat начнёт писаться с P-1 сама |
+| Откат к сообщению | `domain/chat/rewind.rs`, `services/chat/rewind.rs`, `commands/chat/rewind.rs`, `RewindDialog`, `useRewind` | Сейчас только у агента: корень берётся из `AgentState` |
+| Защита от правки по устаревшему чтению | `ReadFiles` (`domain/chat/tools/read_files.rs`), `services/agents/ai_tools/tools/edit_file.rs` | После восстановления модель не перепишет файл по старой памяти: `writeFile` и `delete` ждут свежего чтения, `editFile` ищет якоря в тексте как он есть |
 | React 19, lucide-react | `package.json` | Версии библиотек для бандла превью |
 
 Чего нет: `ToolScope` в Chat, своего URI-протокола, iframe где-либо в приложении, доков
@@ -270,14 +270,14 @@ IPC приложения.
   его якоря ищутся в восстановленной странице, а текста старой версии в ней нет.
   Якорь, который в ней остался, применяется к тексту как он есть — как при правке
   файла, который изменил пользователь.
-- **Сервис, а не фронтенд.** `services::prototype_versions` — снять, перечислить,
-  восстановить; команды в `commands/plain_chat.rs`. Чистая часть (какие файлы
+- **Сервис, а не фронтенд.** `services::pages::prototype_versions` — снять, перечислить,
+  восстановить; команды в `commands/chat/plain_chat.rs`. Чистая часть (какие файлы
   записать, какие удалить) — функция над двумя списками, тестируется без диска.
 
 **Откатить чат к сообщению** — то же, что у агента: разговор после сообщения уходит,
 файлы возвращаются к состоянию до него. Записи «до/после» в Chat появятся сами с P-1
 (`llm_chat` пишет их для любого `Place` со `scope()`), поэтому код отката
-(`domain::rewind`, `services::rewind`) переиспользуется как есть. Новое:
+(`domain::chat::rewind`, `services::chat::rewind`) переиспользуется как есть. Новое:
 
 - `rewind_preview`/`rewind_apply` берут корень не только из `AgentState`, но и из
   папки чата по `chatId` — второй вариант источника корня, а не копия команд.
@@ -329,7 +329,7 @@ IPC приложения.
 - **P-1 — папка и инструменты в Chat. Сделано 2026-10-13.** `ChatRole::Prototype` с
   черновым промптом и инструментами папки и веба, `workspace()`, `approval()` (свои
   инструменты — без карточки); `scope` в `Place::Chat`, граница пути до карточки
-  (`parse::preflight_paths`, вынесена из `preflight_tool_call`); `infra::prototype_store`
+  (`parse::preflight_paths`, вынесена из `preflight_tool_call`); `infra::prototype::prototype_store`
   (папка по id чата, id — один простой сегмент); `plain_chat_send`/`resume` получают
   `chatId`; `chat_delete` убирает папку. В меню ролей Prototype есть **только в
   debug-сборке** (`ChatRole::ALL`) — до P-5 его страницы негде увидеть. Записи
@@ -338,14 +338,14 @@ IPC приложения.
   пути до карточки (у чата и у агента), проверка id, удаление.
   После слияния с `main` (2026-10-19): папка и правило подтверждений собираются в
   `turn_setup::run_in_chat` (`ChatTurnInput.chat_id`), удаление — `plain_chat::delete_chat`,
-  ошибки — `domain::prototype::PrototypeError`; инструменты — `delete` вместо
+  ошибки — `domain::pages::prototype::PrototypeError`; инструменты — `delete` вместо
   `deleteFile` и `createDirectory`. Мутаций ещё 4 по перенесённому, все пойманы.
-- **P-2 — протокол `artifact://`. Сделано 2026-10-13.** `infra/prototype_protocol.rs`:
+- **P-2 — протокол `artifact://`. Сделано 2026-10-13.** `infra/prototype/prototype_protocol.rs`:
   `/lib/…`, `/<chat>/files/…`, `/<chat>/versions/<n>/…`; сегменты декодируются, а
   границу держит одна проверка — канонический путь внутри канонического корня (`..` в
   любом написании и симлинки наружу); MIME, CSP превью, CORS для
   непрозрачного origin, `no-store` в каждом ответе, 404 тоже. Регистрация —
-  `commands/prototype.rs`, файл читается вне потока webview. `frame-src` окна —
+  `commands/agents/prototype.rs`, файл читается вне потока webview. `frame-src` окна —
   `artifact: http://artifact.localhost`, тест `data_policy` разрешает их только там.
   Из P-3 сюда перешло подключение библиотек: ресурс `prototype-libs/` и сборка в
   `dev`/`build` — без них протокол нечем проверить. Тест держит `tauri` 2.12.7 и `wry`
@@ -394,7 +394,7 @@ IPC приложения.
   ставит панель в колонку, страница во фрейме рисуется и её сообщение доходит до
   панели, кнопка Preview её закрывает. Мутаций 13 (4 в протоколе, 9 в окне); одна
   выжила — загрузка чата раньше его транскрипта — и закрыта тестом.
-- **P-6 — восстановление версии. Сделано 2026-10-19.** `services::prototype_versions::restore`
+- **P-6 — восстановление версии. Сделано 2026-10-19.** `services::pages::prototype_versions::restore`
   на примитивах `prototype_store` (`latest`, `same_as_version` — те же файлы с теми же
   байтами, `replace_with_version` — копия рядом и подмена переименованием):
   папка, изменённая после последней версии, снимается первой, затем становится
@@ -411,7 +411,7 @@ IPC приложения.
   «Сейчас». Мутаций 16; одна выжила — восстановление во время хода — и закрыта тестом.
 - **P-7 — откат чата к сообщению. Сделано 2026-10-19.** `rewind_preview`/`rewind_apply`
   получили необязательный `chatId`: с ним корень — папка чата Prototype, без него —
-  открытая папка агента (`commands::rewind::root`). Сам откат — `services::rewind`
+  открытая папка агента (`commands::chat::rewind::root`). Сам откат — `services::chat::rewind`
   без изменений. В `usePlainChat` — `branchable`, `previewRewind`, `rewind` (и со
   сводкой — `chat_branch_summary` не агентский), как у агента: сначала файлы, затем
   обрезка разговора и сообщение обратно в поле ввода; диалог — тот же `RewindDialog`,
@@ -424,7 +424,7 @@ IPC приложения.
   `null` по другой причине, — тест исправлен.
 - **P-8 — «Сохранить как…». Сделано 2026-10-19.** Кнопка в шапке панели сохраняет
   то, что панель показывает, — папку или версию — через системный диалог
-  (`pickSavePath`, имя из заголовка `present`). `infra::prototype_export`: каждая
+  (`pickSavePath`, имя из заголовка `present`). `infra::prototype::prototype_export`: каждая
   `"/lib/<имя>"` в кавычках становится `data:`-URL библиотеки — в import map и в
   `src`. Шимы React импортируют `./react-all.js` относительно, а из `data:`-URL так
   нельзя: в файле они импортируют голое имя `kibo-react-all`, которое добавляется в
@@ -467,7 +467,7 @@ IPC приложения.
   очистку, что у вложений (PNG/JPEG, без EXIF, до 1568 px),
   и `prototype_asset_add`, который ещё раз проверяет, что байты — та картинка, какой
   названы. Имя — из имени файла: строчные ASCII, цифры и дефисы, номер при совпадении
-  (`domain::prototype::asset_name`). Добавление и удаление берут ту же блокировку папки,
+  (`domain::pages::prototype::asset_name`). Добавление и удаление берут ту же блокировку папки,
   что ход и восстановление, — во время хода «папка занята»; список читается без неё и
   папки не создаёт. Модель узнаёт о вложенных картинках из заметки после текста сообщения
   (`assetsNote`: путь и размер), о добавленных в ящике — через `listFiles` по строке в
@@ -478,9 +478,9 @@ IPC приложения.
   «Сохранить как…» вкладывает `assets/…` после кавычки, скобки `url(` или обратной кавычки
   как `data:` URL. Не сделано: перетаскивание файла прямо на ящик (сейчас он уходит в поле
   ввода — тот же итог после отправки) и чип с путём на пузыре сообщения.
-- **P-11 — ранбуки стилей. Сделано 2026-12-23.** Полка `prototype` в `domain/runbooks.rs`
+- **P-11 — ранбуки стилей. Сделано 2026-12-23.** Полка `prototype` в `domain/pages/runbooks.rs`
   (`Shelf`, `Family`, маркер `When:`, папка `runbooks/prototype/`), инструмент
-  `styleGuide` (`services/ai_tools/tools/guide.rs`, общий разбор имени с `kubeRunbook`,
+  `styleGuide` (`services/agents/ai_tools/tools/guide.rs`, общий разбор имени с `kubeRunbook`,
   ответ `ToolResult::Note`), список гайдов отдельным системным сообщением в промпте
   роли, роль `prototype` в Catalog, свои гайды в `~/.kibo/runbooks/prototype/`. Пятнадцать
   встроенных гайдов: семь жанров и восемь направлений, по шаблону решения 8; общий тест
@@ -495,7 +495,7 @@ IPC приложения.
 - Сеть у страницы превью (решение 3): картинки с хостов, API, `fetch`.
 - Публикация по ссылке, как у артефактов claude.ai.
 - Хранилище страницы между открытиями (`window.storage` у Claude web).
-- Превью в отдельном окне — если окажется нужно, это `commands/viewer.rs` плюс тот же
+- Превью в отдельном окне — если окажется нужно, это `commands/window/viewer.rs` плюс тот же
   протокол.
 
 ## Открытые вопросы

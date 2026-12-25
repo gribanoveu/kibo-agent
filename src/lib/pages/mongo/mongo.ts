@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { inTauri, requireBackend } from "../../ui/backend";
 
 // The MongoDB page (docs/44-mongodb.md): saved connections, and what is in
-// their servers. Mirrors `domain::mongo` and `services::mongo`. Query text is
+// their servers. Mirrors `domain::pages::mongo` and `services::pages::mongo`. Query text is
 // mongosh's — `{ age: { $gt: 30 } }`, `ObjectId('…')` — read by the backend.
 
 /** A saved connection: never its URI, only where it goes, the password masked. `agent`: open to the agent's `mongo` tool. */
@@ -21,7 +21,7 @@ export type MongoTarget = { connection: string; database: string; collection: st
 
 export type FindRequest = { filter: string; projection: string; sort: string; skip: number; limit: number };
 
-/** A value as the card draws it: what nests folds, the rest is its mongosh text and BSON type (`domain::mongo::Shown`). */
+/** A value as the card draws it: what nests folds, the rest is its mongosh text and BSON type (`domain::pages::mongo::Shown`). */
 export type Shown =
   | { kind: "object"; fields: [string, Shown][] }
   | { kind: "array"; items: Shown[] }

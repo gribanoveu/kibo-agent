@@ -31,15 +31,15 @@ export type ProviderConfig = {
 /** A provider as the window sees it: the configuration, plus whether a key is stored. */
 export type ProviderView = ProviderConfig & { hasApiKey: boolean };
 
-/** Mirrors `domain::settings::ReplyLanguage`: what the model writes in; `auto` is the interface language's, and it is said like any other. */
+/** Mirrors `domain::ui::settings::ReplyLanguage`: what the model writes in; `auto` is the interface language's, and it is said like any other. */
 export type ReplyLanguage = "auto" | "english" | "russian";
 
-/** Mirrors `domain::settings::UiLanguage`: the language the app's own texts are written in; `auto` follows the system. */
+/** Mirrors `domain::ui::settings::UiLanguage`: the language the app's own texts are written in; `auto` follows the system. */
 export type UiLanguage = "auto" | "english" | "russian";
 
 /**
  * A `/` command's prompt with the reply language said at its end, as
- * `domain::prompt::with_language_reminder` does for the app's own notes: the
+ * `domain::agents::prompt::with_language_reminder` does for the app's own notes: the
  * prompt is the app's words, usually English, and what the user typed — the
  * one thing in their language — is not what the model gets.
  */
@@ -51,14 +51,14 @@ export function withLanguageReminder(prompt: string, language: ReplyLanguage): s
 }
 
 /**
- * Mirrors `domain::settings::TurnLimits`: `rounds`/`budget` bound one turn,
+ * Mirrors `domain::ui::settings::TurnLimits`: `rounds`/`budget` bound one turn,
  * `parallel` the window — how many chats' turns may run at once.
  */
 export type TurnLimits = { rounds: number; budget: number; parallel: number };
 
 export const DEFAULT_TURN_LIMITS: TurnLimits = { rounds: 100, budget: 500, parallel: 3 };
 
-/** Mirrors `infra::master_key::KeyStore`: where the key the API keys are sealed under is kept. */
+/** Mirrors `infra::stores::master_key::KeyStore`: where the key the API keys are sealed under is kept. */
 export type KeyStore = "file" | "keychain";
 
 export type OnboardingStatus = "started" | "dismissed" | "finished";
@@ -247,7 +247,7 @@ export async function setUiLanguage(language: UiLanguage): Promise<void> {
   return invoke<void>("ui_language_set", { language });
 }
 
-/** Mirrors `commands::settings::UI_LANGUAGE_EVENT`: the language was saved. */
+/** Mirrors `commands::window::settings::UI_LANGUAGE_EVENT`: the language was saved. */
 export const UI_LANGUAGE_EVENT = "ui-language:changed";
 
 export async function onUiLanguageChanged(handler: () => void): Promise<UnlistenFn> {

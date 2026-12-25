@@ -38,7 +38,7 @@ const RULES: &[Rule] = &[
             // trait. It crosses as a trait object from services into infra, so
             // an opaque handle would need a downcast that can fail at run time —
             // kept on purpose (docs/34, A-7).
-            ("domain/background.rs", "std::process"),
+            ("domain/pages/background.rs", "std::process"),
         ],
         why: "domain/ is types and rules — no I/O, no framework types, nothing from the layers around it",
     },
@@ -55,7 +55,7 @@ const RULES: &[Rule] = &[
         except: &[],
         // The tools are I/O adapters (`docs/03-architecture.md` §3.5) — an
         // exception to write down rather than a move (#9).
-        known: &[("services/ai_tools/tools/git.rs", "git2::")],
+        known: &[("services/agents/ai_tools/tools/git.rs", "git2::")],
         why: "git2 belongs in infra/",
     },
     Rule {
@@ -106,7 +106,7 @@ fn code_lines(path: &Path) -> Vec<String> {
 
 /// Every `.rs` file under `src/<dir>`, as its path under `src/` and its code.
 /// A `tests.rs` file or a `tests/` folder is a `#[cfg(test)] mod tests;` moved
-/// out of its module (`domain/tools/tests.rs`, `services/llm_chat/tests/`),
+/// out of its module (`domain/chat/tools/tests.rs`, `services/chat/llm_chat/tests/`),
 /// and is left out like the inline one.
 fn sources(dir: &str) -> Vec<(String, Vec<String>)> {
     let src = crate_dir().join("src");
@@ -344,7 +344,7 @@ fn the_russian_access_phrases_are_bundled_where_macos_reads_them() {
 }
 
 /// Every variant of an error with `UiText` has a sample in its `ui_samples`,
-/// so the catalog test (`domain::ui_text`) checks every code: the count of
+/// so the catalog test (`domain::ui::ui_text`) checks every code: the count of
 /// `#[error]` attributes in the type's block is the count of variants, and a
 /// new variant without a sample fails here. Completeness of the codes is held
 /// by the exhaustive `match` in `UiText::code`, their correctness by the
@@ -352,48 +352,48 @@ fn the_russian_access_phrases_are_bundled_where_macos_reads_them() {
 #[test]
 fn every_ui_text_variant_has_a_sample() {
     let cases: &[(&str, &str, &str, usize)] = &[
-        ("domain/settings.rs", "pub enum AppDirError", "AppDirError", crate::domain::settings::AppDirError::ui_samples().len()),
-        ("domain/settings.rs", "pub enum CredentialsError", "CredentialsError", crate::domain::settings::CredentialsError::ui_samples().len()),
-        ("domain/settings.rs", "pub enum SettingsError", "SettingsError", crate::domain::settings::SettingsError::ui_samples().len()),
-        ("domain/settings.rs", "pub struct RecentFoldersError", "RecentFoldersError", crate::domain::settings::RecentFoldersError::ui_samples().len()),
-        ("domain/workspace.rs", "pub enum WorkspaceError", "WorkspaceError", crate::domain::workspace::WorkspaceError::ui_samples().len()),
-        ("domain/llm.rs", "pub enum LlmError", "LlmError", crate::domain::llm::LlmError::ui_samples().len()),
-        ("domain/mcp.rs", "pub enum McpConfigError", "McpConfigError", crate::domain::mcp::McpConfigError::ui_samples().len()),
-        ("domain/mcp.rs", "pub enum McpError", "McpError", crate::domain::mcp::McpError::ui_samples().len()),
-        ("infra/index_store.rs", "pub enum IndexStoreError", "IndexStoreError", crate::infra::index_store::IndexStoreError::ui_samples().len()),
-        ("services/repo_index.rs", "pub enum RepoSyncError", "RepoSyncError", crate::services::repo_index::RepoSyncError::ui_samples().len()),
-        ("services/workspace_index.rs", "pub enum WorkspaceIndexError", "WorkspaceIndexError", crate::services::workspace_index::WorkspaceIndexError::ui_samples().len()),
-        ("domain/turn.rs", "pub enum DecisionError", "DecisionError", crate::domain::turn::DecisionError::ui_samples().len()),
-        ("services/llm_chat/mod.rs", "pub enum TurnError", "TurnError", crate::services::llm_chat::TurnError::ui_samples().len()),
-        ("services/turn_setup.rs", "pub enum TurnSetupError", "TurnSetupError", crate::services::turn_setup::TurnSetupError::ui_samples().len()),
-        ("domain/chat_record.rs", "pub enum ChatError", "ChatError", crate::domain::chat_record::ChatError::ui_samples().len()),
-        ("domain/git_branches.rs", "pub enum WorktreeError", "WorktreeError", crate::domain::git_branches::WorktreeError::ui_samples().len()),
-        ("domain/turn.rs", "pub enum TurnBusy", "TurnBusy", crate::domain::turn::TurnBusy::ui_samples().len()),
-        ("domain/viewer.rs", "pub enum ViewerError", "ViewerError", crate::domain::viewer::ViewerError::ui_samples().len()),
-        ("domain/git_branches.rs", "pub enum GitBranchError", "GitBranchError", crate::domain::git_branches::GitBranchError::ui_samples().len()),
-        ("domain/git_changes.rs", "pub enum GitChangesError", "GitChangesError", crate::domain::git_changes::GitChangesError::ui_samples().len()),
-        ("domain/board.rs", "pub enum BoardError", "BoardError", crate::domain::board::BoardError::ui_samples().len()),
-        ("domain/catalog.rs", "pub enum CatalogError", "CatalogError", crate::domain::catalog::CatalogError::ui_samples().len()),
-        ("domain/mongo.rs", "pub enum MongoError", "MongoError", crate::domain::mongo::MongoError::ui_samples().len()),
-        ("domain/kafka.rs", "pub enum KafkaError", "KafkaError", crate::domain::kafka::KafkaError::ui_samples().len()),
-        ("domain/mongo.rs", "pub enum ParseKind", "ParseKind", crate::domain::mongo::ParseKind::ui_samples().len()),
-        ("domain/mongo.rs", "pub enum Shape", "Shape", crate::domain::mongo::Shape::ui_samples().len()),
-        ("domain/prototype.rs", "pub enum PrototypeError", "PrototypeError", crate::domain::prototype::PrototypeError::ui_samples().len()),
-        ("domain/meeting.rs", "pub enum MeetingError", "MeetingError", crate::domain::meeting::MeetingError::ui_samples().len()),
-        ("domain/artifacts.rs", "pub enum ArtifactError", "ArtifactError", crate::domain::artifacts::ArtifactError::ui_samples().len()),
-        ("domain/dictation.rs", "pub enum DictationError", "DictationError", crate::domain::dictation::DictationError::ui_samples().len()),
-        ("domain/code_host.rs", "pub enum CodeHostError", "CodeHostError", crate::domain::code_host::CodeHostError::ui_samples().len()),
-        ("domain/http_client.rs", "pub enum HttpError", "HttpError", crate::domain::http_client::HttpError::ui_samples().len()),
-        ("domain/http_client.rs", "pub enum StandFailure", "StandFailure", crate::domain::http_client::StandFailure::ui_samples().len()),
-        ("domain/updates.rs", "pub enum UpdateError", "UpdateError", crate::domain::updates::UpdateError::ui_samples().len()),
-        ("infra/daily_metrics.rs", "pub enum DailyMetricsError", "DailyMetricsError", crate::infra::daily_metrics::DailyMetricsError::ui_samples().len()),
-        ("infra/tool_call_log.rs", "pub enum ToolCallLogError", "ToolCallLogError", crate::infra::tool_call_log::ToolCallLogError::ui_samples().len()),
-        ("domain/kube.rs", "pub enum KubeError", "KubeError", crate::domain::kube::KubeError::ui_samples().len()),
-        ("domain/kube_page.rs", "pub enum KubePageError", "KubePageError", crate::domain::kube_page::KubePageError::ui_samples().len()),
-        ("domain/web_search.rs", "pub enum WebSearchError", "WebSearchError", crate::domain::web_search::WebSearchError::ui_samples().len()),
-        ("domain/skills.rs", "pub enum SkillError", "SkillError", crate::domain::skills::SkillError::ui_samples().len()),
-        ("domain/file_tree.rs", "pub enum FileTreeError", "FileTreeError", crate::domain::file_tree::FileTreeError::ui_samples().len()),
-        ("domain/hooks.rs", "pub enum HooksConfigError", "HooksConfigError", crate::domain::hooks::HooksConfigError::ui_samples().len()),
+        ("domain/ui/settings.rs", "pub enum AppDirError", "AppDirError", crate::domain::ui::settings::AppDirError::ui_samples().len()),
+        ("domain/ui/settings.rs", "pub enum CredentialsError", "CredentialsError", crate::domain::ui::settings::CredentialsError::ui_samples().len()),
+        ("domain/ui/settings.rs", "pub enum SettingsError", "SettingsError", crate::domain::ui::settings::SettingsError::ui_samples().len()),
+        ("domain/ui/settings.rs", "pub struct RecentFoldersError", "RecentFoldersError", crate::domain::ui::settings::RecentFoldersError::ui_samples().len()),
+        ("domain/workspace/workspace.rs", "pub enum WorkspaceError", "WorkspaceError", crate::domain::workspace::workspace::WorkspaceError::ui_samples().len()),
+        ("domain/llm/llm.rs", "pub enum LlmError", "LlmError", crate::domain::llm::llm::LlmError::ui_samples().len()),
+        ("domain/agents/mcp.rs", "pub enum McpConfigError", "McpConfigError", crate::domain::agents::mcp::McpConfigError::ui_samples().len()),
+        ("domain/agents/mcp.rs", "pub enum McpError", "McpError", crate::domain::agents::mcp::McpError::ui_samples().len()),
+        ("infra/stores/index_store.rs", "pub enum IndexStoreError", "IndexStoreError", crate::infra::stores::index_store::IndexStoreError::ui_samples().len()),
+        ("services/index/repo_index.rs", "pub enum RepoSyncError", "RepoSyncError", crate::services::index::repo_index::RepoSyncError::ui_samples().len()),
+        ("services/index/workspace_index.rs", "pub enum WorkspaceIndexError", "WorkspaceIndexError", crate::services::index::workspace_index::WorkspaceIndexError::ui_samples().len()),
+        ("domain/chat/turn.rs", "pub enum DecisionError", "DecisionError", crate::domain::chat::turn::DecisionError::ui_samples().len()),
+        ("services/chat/llm_chat/mod.rs", "pub enum TurnError", "TurnError", crate::services::chat::llm_chat::TurnError::ui_samples().len()),
+        ("services/chat/turn_setup.rs", "pub enum TurnSetupError", "TurnSetupError", crate::services::chat::turn_setup::TurnSetupError::ui_samples().len()),
+        ("domain/chat/chat_record.rs", "pub enum ChatError", "ChatError", crate::domain::chat::chat_record::ChatError::ui_samples().len()),
+        ("domain/workspace/git_branches.rs", "pub enum WorktreeError", "WorktreeError", crate::domain::workspace::git_branches::WorktreeError::ui_samples().len()),
+        ("domain/chat/turn.rs", "pub enum TurnBusy", "TurnBusy", crate::domain::chat::turn::TurnBusy::ui_samples().len()),
+        ("domain/ui/viewer.rs", "pub enum ViewerError", "ViewerError", crate::domain::ui::viewer::ViewerError::ui_samples().len()),
+        ("domain/workspace/git_branches.rs", "pub enum GitBranchError", "GitBranchError", crate::domain::workspace::git_branches::GitBranchError::ui_samples().len()),
+        ("domain/workspace/git_changes.rs", "pub enum GitChangesError", "GitChangesError", crate::domain::workspace::git_changes::GitChangesError::ui_samples().len()),
+        ("domain/pages/board.rs", "pub enum BoardError", "BoardError", crate::domain::pages::board::BoardError::ui_samples().len()),
+        ("domain/ui/catalog.rs", "pub enum CatalogError", "CatalogError", crate::domain::ui::catalog::CatalogError::ui_samples().len()),
+        ("domain/pages/mongo.rs", "pub enum MongoError", "MongoError", crate::domain::pages::mongo::MongoError::ui_samples().len()),
+        ("domain/pages/kafka.rs", "pub enum KafkaError", "KafkaError", crate::domain::pages::kafka::KafkaError::ui_samples().len()),
+        ("domain/pages/mongo.rs", "pub enum ParseKind", "ParseKind", crate::domain::pages::mongo::ParseKind::ui_samples().len()),
+        ("domain/pages/mongo.rs", "pub enum Shape", "Shape", crate::domain::pages::mongo::Shape::ui_samples().len()),
+        ("domain/pages/prototype.rs", "pub enum PrototypeError", "PrototypeError", crate::domain::pages::prototype::PrototypeError::ui_samples().len()),
+        ("domain/pages/meeting.rs", "pub enum MeetingError", "MeetingError", crate::domain::pages::meeting::MeetingError::ui_samples().len()),
+        ("domain/pages/artifacts.rs", "pub enum ArtifactError", "ArtifactError", crate::domain::pages::artifacts::ArtifactError::ui_samples().len()),
+        ("domain/chat/dictation.rs", "pub enum DictationError", "DictationError", crate::domain::chat::dictation::DictationError::ui_samples().len()),
+        ("domain/workspace/code_host.rs", "pub enum CodeHostError", "CodeHostError", crate::domain::workspace::code_host::CodeHostError::ui_samples().len()),
+        ("domain/pages/http_client.rs", "pub enum HttpError", "HttpError", crate::domain::pages::http_client::HttpError::ui_samples().len()),
+        ("domain/pages/http_client.rs", "pub enum StandFailure", "StandFailure", crate::domain::pages::http_client::StandFailure::ui_samples().len()),
+        ("domain/ui/updates.rs", "pub enum UpdateError", "UpdateError", crate::domain::ui::updates::UpdateError::ui_samples().len()),
+        ("infra/stores/daily_metrics.rs", "pub enum DailyMetricsError", "DailyMetricsError", crate::infra::stores::daily_metrics::DailyMetricsError::ui_samples().len()),
+        ("infra/stores/tool_call_log.rs", "pub enum ToolCallLogError", "ToolCallLogError", crate::infra::stores::tool_call_log::ToolCallLogError::ui_samples().len()),
+        ("domain/pages/kube.rs", "pub enum KubeError", "KubeError", crate::domain::pages::kube::KubeError::ui_samples().len()),
+        ("domain/pages/kube_page.rs", "pub enum KubePageError", "KubePageError", crate::domain::pages::kube_page::KubePageError::ui_samples().len()),
+        ("domain/pages/web_search.rs", "pub enum WebSearchError", "WebSearchError", crate::domain::pages::web_search::WebSearchError::ui_samples().len()),
+        ("domain/agents/skills.rs", "pub enum SkillError", "SkillError", crate::domain::agents::skills::SkillError::ui_samples().len()),
+        ("domain/workspace/file_tree.rs", "pub enum FileTreeError", "FileTreeError", crate::domain::workspace::file_tree::FileTreeError::ui_samples().len()),
+        ("domain/agents/hooks.rs", "pub enum HooksConfigError", "HooksConfigError", crate::domain::agents::hooks::HooksConfigError::ui_samples().len()),
     ];
     let mut failures = Vec::new();
     for (file, decl, name, samples) in cases {
@@ -428,7 +428,7 @@ fn a_viewer_window_may_call_only_its_own_commands() {
     let allowed = |command: &str, window: &str| {
         authority.resolve_access(command, window, window, &tauri::ipc::Origin::Local).is_some()
     };
-    let viewer = format!("{}1", crate::commands::viewer::LABEL);
+    let viewer = format!("{}1", crate::commands::window::viewer::LABEL);
     let commands = commands();
     let reports_its_own_failure = ["frontend_log_append", "logs_path"];
 
@@ -458,7 +458,7 @@ fn a_viewer_window_may_call_only_its_own_commands() {
 /// there that are no tool any more are older chats' and stay.
 #[test]
 fn every_tools_rewind_flag_matches_the_window() {
-    use crate::domain::tools::ToolName;
+    use crate::domain::chat::tools::ToolName;
     let rewind = fs::read_to_string(crate_dir().join("../src/lib/rewind.ts")).unwrap();
     let set = rewind.split("const ACCOUNTED = new Set([").nth(1).and_then(|rest| rest.split("]);").next()).unwrap();
     let window: HashSet<&str> = code_ts(set).flat_map(|line| line.split('"').skip(1).step_by(2)).collect();

@@ -6,11 +6,11 @@ import { compactTokens } from "../usage";
 
 // Helper agents: `explore` runs, for the Agents tab.
 
-/** Mirrors `domain::agents::AgentState`. */
+/** Mirrors `domain::agents::agents::AgentState`. */
 export type AgentState = { state: "running" } | { state: "done" } | { state: "failed"; reason: string } | { state: "stopped" };
-/** Mirrors `domain::agents::AgentTokens`: what the provider reported, summed over the run. */
+/** Mirrors `domain::agents::agents::AgentTokens`: what the provider reported, summed over the run. */
 export type AgentTokens = { prompt: number; cached: number; completion: number };
-/** Mirrors `domain::agents::AgentProgress`: the stream under way, for the live meter. */
+/** Mirrors `domain::agents::agents::AgentProgress`: the stream under way, for the live meter. */
 export type AgentProgress = {
   /** When the round under way streamed its first token (ms since the epoch); `null` before it has. */
   streamSince: number | null;
@@ -19,7 +19,7 @@ export type AgentProgress = {
   /** The finished rounds' tokens, streaming time and characters the ratio comes from. */
   timed: { tokens: number; ms: number; chars: number };
 };
-/** Mirrors `domain::agents::AgentInfo`: one `explore` run, as the Agents tab shows it. */
+/** Mirrors `domain::agents::agents::AgentInfo`: one `explore` run, as the Agents tab shows it. */
 export type AgentInfo = {
   id: number;
   task: string;
@@ -35,7 +35,7 @@ export type AgentInfo = {
 
 /**
  * A helper agent started, took a step, spent tokens or ended. Pinned on the
- * Rust side in `commands/agents.rs`.
+ * Rust side in `commands/agents/agents.rs`.
  */
 export const AGENT_EVENT = "agents:changed";
 
@@ -44,7 +44,7 @@ export async function onAgentChanged(handler: (id: number) => void): Promise<Unl
   return listen<{ id: number }>(AGENT_EVENT, ({ payload }) => handler(payload.id));
 }
 
-/** A review brief's focus line — `domain::review::review_message`, whose tests pin the wording. */
+/** A review brief's focus line — `domain::chat::review::review_message`, whose tests pin the wording. */
 const REVIEW_FOCUS = "The one asking for this review asks to pay particular attention to: ";
 
 /**

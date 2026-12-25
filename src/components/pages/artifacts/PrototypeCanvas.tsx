@@ -1,4 +1,4 @@
-import { bindSlide } from "../../../../src-tauri/src/infra/prototype_export/player.js";
+import { bindSlide } from "../../../../src-tauri/src/infra/prototype/prototype_export/player.js";
 import { useEffect, useRef, useState, type PointerEvent, type Ref, type RefObject, type ReactNode } from "react";
 import { Background, MarkerType, Position, type Edge, MiniMap, Panel, ReactFlow, useReactFlow, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
 import { ArrowLeft, Download, ChevronLeft, ChevronRight, Play, X, BatteryFull, GripHorizontal, MessagesSquare, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";

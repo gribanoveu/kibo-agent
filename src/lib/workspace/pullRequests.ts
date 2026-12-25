@@ -3,8 +3,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "../ui/backend";
 
 // The pull request of the open folder's branch, and the servers it is read
-// from (docs/62-bitbucket-prs.md). Mirrors `domain::code_host` and
-// `commands/pull_requests.rs`.
+// from (docs/62-bitbucket-prs.md). Mirrors `domain::workspace::code_host` and
+// `commands/workspace/pull_requests.rs`.
 
 /** A server the user added. Never its token: only whether one is set. */
 export type CodeHostServer = {
@@ -47,7 +47,7 @@ export type Build = { key: string; name: string; state: BuildState; url: string;
 
 export type MergeCheck = { canMerge: boolean; conflicted: boolean; vetoes: string[] };
 
-/** A reviewer's remark (`domain::code_host::Comment`): a comment thread or a task, with its place when inline. */
+/** A reviewer's remark (`domain::workspace::code_host::Comment`): a comment thread or a task, with its place when inline. */
 export type PrComment = {
   id: number;
   /** The login the server matches on. */
@@ -73,7 +73,7 @@ export type Snapshot = {
   comments: PrComment[];
 };
 
-/** What the strip shows for the open folder (`domain::code_host::PrStrip`). */
+/** What the strip shows for the open folder (`domain::workspace::code_host::PrStrip`). */
 export type PrStrip =
   | { state: "noRemote" }
   | { state: "noBranch" }
@@ -98,7 +98,7 @@ export type PrStrip =
 
 /**
  * The strip of the folder `root` changed, on the server or by a button: read
- * it again. Pinned on the Rust side in `commands/pull_requests.rs`.
+ * it again. Pinned on the Rust side in `commands/workspace/pull_requests.rs`.
  */
 export const PULL_REQUESTS_EVENT = "pull-requests:changed";
 

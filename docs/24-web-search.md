@@ -18,18 +18,18 @@ W-1…W-4 и открытые вопросы.
 кластере. Сейчас у неё два пути, и оба плохие:
 
 - **Агент** может запустить `curl` через `runCommand`. Сетевая команда спрашивает
-  каждый раз, даже при Always allow (`domain::command_risk`), а в ответ приходит сырой
+  каждый раз, даже при Always allow (`domain::chat::command_risk`), а в ответ приходит сырой
   HTML поисковика.
 - **Чат** не может ничего. У роли Assistant инструментов нет вообще (`ChatRole::tools()`
   → `&[]`), у Kubernetes только `kube*`. MCP чату не передаётся:
-  `services/plain_chat.rs` отдаёт ходу `McpTools::default()`.
+  `services/chat/plain_chat.rs` отдаёт ходу `McpTools::default()`.
 
 ## Почему не MCP
 
 Tavily и Brave публикуют свои MCP-серверы, и в режиме Agent они подключаются уже сейчас
 через `mcp.json`, без единой строки кода. Для чата этот путь не подходит:
 
-- Серверы запускаются для одного рабочего каталога (`services/mcp_servers.rs`,
+- Серверы запускаются для одного рабочего каталога (`services/agents/mcp_servers.rs`,
   `for_turn(config, cwd, …)`), и смена каталога останавливает их все. У чата папки нет.
   Если запускать их, например, в `~`, каждое переключение между агентом и чатом
   перезапускало бы серверы агента.
@@ -37,7 +37,7 @@ Tavily и Brave публикуют свои MCP-серверы, и в режим
   чата без папки.
 - Каждый вызов MCP-инструмента спрашивает (`ToolName::Mcp` считается изменяющим), и
   одобрять каждый поиск утомительно.
-- Нужен Node (`npx`), а с Dock он запускается не всегда (`infra/login_path.rs`).
+- Нужен Node (`npx`), а с Dock он запускается не всегда (`infra/process/login_path.rs`).
 
 Встроенный инструмент решает всё это для чата. В папке остаётся MCP: там он уже
 работает, пользователь сам выбирает сервер (Tavily, Brave или другой) и платит за него,
@@ -66,12 +66,12 @@ API (сверено по docs.tavily.com, 2026-09-30): `POST https://api.tavily.
 
 | Что | Где | Зачем здесь |
 |---|---|---|
-| Контракт инструмента: вариант в `ToolName`/`ToolCall`/`ToolResult`, модуль, ветка `match`, строка в `DEFINITIONS` | `domain/tools.rs`, `services/ai_tools/tools/mod.rs`, `parse.rs` | Новый инструмент добавляется так же, как любой другой |
+| Контракт инструмента: вариант в `ToolName`/`ToolCall`/`ToolResult`, модуль, ветка `match`, строка в `DEFINITIONS` | `domain/chat/tools.rs`, `services/agents/ai_tools/tools/mod.rs`, `parse.rs` | Новый инструмент добавляется так же, как любой другой |
 | Инструмент, работающий без папки | `dispatch(scope: None, …)` | `webSearch` не вызывает `folder()?`, поэтому работает и в чате |
 | Необязательная зависимость в `ToolDeps` | `search: Option<CodeSearchFn>` | Так же передаётся `web: Option<WebSearchFn>` |
 | Фильтр по режиму и по роли | `conversation_mode::tools`, `ChatRole::tools()` | Решают, где инструмент предлагается |
-| HTTP-агент с TLS | `infra/http_agent.rs::build_agent` | Через него идёт запрос к Tavily, без нового HTTP-клиента |
-| Запечатанное хранилище ключей | `infra/llm_credentials_store.rs` (`SecretPurpose::ProviderApiKey`) | Там же хранится ключ Tavily |
+| HTTP-агент с TLS | `infra/http/http_agent.rs::build_agent` | Через него идёт запрос к Tavily, без нового HTTP-клиента |
+| Запечатанное хранилище ключей | `infra/llm/llm_credentials_store.rs` (`SecretPurpose::ProviderApiKey`) | Там же хранится ключ Tavily |
 | Проверка, откуда код ходит в сеть | `data_policy.rs` (`NETWORK_ALLOWED`) | Новый модуль добавляется в этот список, иначе тест упадёт |
 | Описание вызова в логе чата | `src/lib/describeTool.ts` | Строка и развёрнутый вид `webSearch` |
 
@@ -79,7 +79,7 @@ API (сверено по docs.tavily.com, 2026-09-30): `POST https://api.tavily.
 
 ### 1. Порт в `domain/`, Tavily в `infra/`
 
-- `domain/web_search.rs`: `WebQuery { query, max_results, time_range }`,
+- `domain/pages/web_search.rs`: `WebQuery { query, max_results, time_range }`,
   `WebHit { title, url, content }`, `WebSearchError` (thiserror: нет ключа, ключ отвергнут,
   исчерпан лимит, провайдер недоступен, неразборчивый ответ) и
   `pub type WebSearchFn = Arc<dyn Fn(&WebQuery) -> Result<Vec<WebHit>, WebSearchError> + Send + Sync>`
@@ -87,10 +87,10 @@ API (сверено по docs.tavily.com, 2026-09-30): `POST https://api.tavily.
   трейт-граница здесь оправдана.
 - **Без SDK.** Официальный SDK у Tavily есть только для Python и JS. Неофициальный крейт
   `tavily` (2.1.0) асинхронный и тянет `reqwest` и `tokio`. Здесь HTTP идёт через `ureq` с
-  TLS из `infra/http_agent.rs`, а `reqwest` разрешён только под SDK MCP
+  TLS из `infra/http/http_agent.rs`, а `reqwest` разрешён только под SDK MCP
   (`data_policy::no_dependency_exists_to_send_data_elsewhere`). Сам вызов — это один
   `POST` и две структуры `serde`, десятки строк; крейт ради них не нужен.
-- `infra/tavily.rs`: сборка тела запроса, разбор ответа, перевод HTTP-кодов в
+- `infra/llm/tavily.rs`: сборка тела запроса, разбор ответа, перевод HTTP-кодов в
   `WebSearchError`. Разбор и сборка — чистые функции, тестируются без сети. Параметры
   фиксированы: `search_depth: "basic"`, `include_answer: false` (отвечает модель, а не
   Tavily), `include_raw_content: false`, `include_images: false`. Таймаут 20 с.
@@ -177,7 +177,7 @@ billing cycle, 850 left» — из `GET /usage` Tavily, при открытии 
 есть включение.~~ С W-5 переключатель есть: Off / Built-in / Tavily, поле ключа видно
 только у Tavily, а выключение ключ не стирает.
 
-Команды `web_search_key_status` и `web_search_key_save` живут в `commands/settings.rs`
+Команды `web_search_key_status` и `web_search_key_save` живут в `commands/window/settings.rs`
 (пустой ключ удаляет сохранённый, как у `llm_api_key_save`), у каждой есть обёртка в
 `src/lib/chat.ts`. Новых capability не нужно:
 это обычные команды, а не плагин.
@@ -185,10 +185,10 @@ billing cycle, 850 left» — из `GET /usage` Tavily, при открытии 
 ## Нарезка
 
 **W-1. Бэкенд инструмента.**
-`domain/web_search.rs`, `infra/tavily.rs`, `services/ai_tools/tools/web_search.rs`;
+`domain/pages/web_search.rs`, `infra/llm/tavily.rs`, `services/agents/ai_tools/tools/web_search.rs`;
 варианты в `ToolName`, `ToolCall`, `ToolResult`, разбор в `parse.rs`, строка в
 `DEFINITIONS`, вес, `ChatRole::tools()`, поле `web` в `Turn`, `ToolDeps` и `ChatTurn`,
-фильтр в `offered()`. Путь `infra/tavily.rs` добавляется в
+фильтр в `offered()`. Путь `infra/llm/tavily.rs` добавляется в
 `NETWORK_ALLOWED`.
 Тесты: сборка тела и разбор ответа Tavily (в том числе коды 401 и 429 и коды лимита —
 сверить с документацией при реализации), обрезка результата, «нет `web` → инструмента
@@ -198,14 +198,14 @@ billing cycle, 850 left» — из `GET /usage` Tavily, при открытии 
 [11-mutation-testing.md](11-mutation-testing.md).
 
 *Сделано 2026-09-30.* Инструмент работает, когда ключ лежит в хранилище под
-`web-search:tavily` (`infra::tavily::saved`); ввести его из окна можно будет после W-2.
+`web-search:tavily` (`infra::llm::tavily::saved`); ввести его из окна можно будет после W-2.
 **Мутации: девятнадцать, все пойманы** — тело запроса, коды ответа, разбор ошибки,
 проверки запроса и обрезка, фильтр без ключа, путь до инструмента, пометка «не
 инструкции», наборы ролей, режимы папки, счётчик контекста.
 
 **W-2. Ключ и Settings.**
 Три команды и регистрация в `generate_handler![]`, обёртки в `src/lib/`, секция
-Settings → Web search. `commands/plain_chat.rs` собирает `WebSearchFn`, когда ключ есть.
+Settings → Web search. `commands/chat/plain_chat.rs` собирает `WebSearchFn`, когда ключ есть.
 Проверки: `bun run tsc --noEmit && bun test`.
 
 *Сделано 2026-09-30.* Секция `WebSearchSettings` с хуком `useWebSearchKey`; текст секции
@@ -248,7 +248,7 @@ Settings → Web search. `commands/plain_chat.rs` собирает `WebSearchFn`
   `dom_smoothie` (порт Readability, MIT) достаёт статью как Markdown, текст режется на
   куски по ~600 символов, и встроенная модель эмбеддингов (та же, что у индекса, через
   `WorkspaceIndex::embeddings`) выбирает куски, ближайшие к запросу, — до 1 500 символов
-  на страницу, в порядке страницы (`domain::web_search::passages`). Страница, которую не
+  на страницу, в порядке страницы (`domain::pages::web_search::passages`). Страница, которую не
   удалось прочитать, остаётся со сниппетом DuckDuckGo. Живой прогон
   (`cargo test open_web_live -- --ignored --nocapture`): 5 страниц за ~3,5 с.
 - *`webFetch(url, query?)`* — одна страница целиком до 12 000 символов; длиннее — абзацы
@@ -333,7 +333,7 @@ spring ai», deepseek-flash: ответ верный, все 7 ссылок из
 - `AppSettings.web_search_agent` рядом с `web_search` (чат); `WebSearchPlace { Chat, Agent }`,
   `web_search_in(place, has_key)`, `set_web_search(place, backend)`. Чат без выбора —
   как раньше (Tavily с ключом, иначе выкл.); агент без выбора — выключен.
-- Команды `web_search_backend_get/set` принимают `place`; `commands::settings::web_for(place,
+- Команды `web_search_backend_get/set` принимают `place`; `commands::window::settings::web_for(place,
   embeddings)` собирает `Web` и для чата, и для агента.
 - В папке оба инструмента в `base_tools` — они только читают, поэтому есть в Agent, Plan,
   Ask, Review. Предлагаются, только когда у агента выбран поиск

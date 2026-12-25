@@ -17,19 +17,19 @@ Code (desktop) работает с PR на GitHub, и с 2026-11-15 это не 
 
 ## Что уже есть
 
-- `infra/repository_identity.rs` — `remote_identity` выбирает remote (`origin` или
+- `infra/git/repository_identity.rs` — `remote_identity` выбирает remote (`origin` или
   единственный), `canonicalize_remote_url` сводит `ssh://`, `git@host:` и `https://` к
   `host/path`. Разбор координат репозитория начинается отсюда; сейчас обе функции приватные.
-- `infra/mongo_store.rs` — список соединений, запечатанный мастер-ключом
+- `infra/mongo/mongo_store.rs` — список соединений, запечатанный мастер-ключом
   (`secret_store`, `SecretPurpose`), наружу — только вид без секрета (`ConnectionView`).
   Серверы Bitbucket с токенами хранятся так же.
-- `infra/http_agent.rs` — `build_agent(trusted_cert_pem)`: `ureq` с `http_status_as_error(false)`
+- `infra/http/http_agent.rs` — `build_agent(trusted_cert_pem)`: `ureq` с `http_status_as_error(false)`
   (тело ошибки читается) и своим доверием к сертификату на агента. Корпоративный CA
   получает только этот сервер, как у AlfaGen (`docs/47-alfagen-provider.md`).
 - Поле сертификата провайдера — `Certificate` в `components/ProviderSettings.tsx` (файл или
   вставка, показ числом сертификатов) с `pemFromBytes` и `certificateCount` из
   `src/lib/providerForm.ts`. `Certificate` сейчас приватный.
-- `domain/features.rs` — манифест функций Catalog; `mongodb` — ближайший образец (данные —
+- `domain/ui/features.rs` — манифест функций Catalog; `mongodb` — ближайший образец (данные —
   один `.enc`-файл, «Delete data» его удаляет).
 - `components/ChangesPanel.tsx` и `onFolderChanged(root, …)` в `src/lib/git.ts` — панель
   открытой папки и сигнал «папка или `.git` изменились».
@@ -37,7 +37,7 @@ Code (desktop) работает с PR на GitHub, и с 2026-11-15 это не 
 - `infra/git_branches::pr_ready` и `offer { kind: "pullRequest" }` (`docs/45-parallel-sessions.md`)
   — агент уже предлагает PR из worktree, но делает его через `runCommand`; к этой функции
   прямого отношения не имеет.
-- Опрос в бэкенде с пометкой `ponytail:` уже есть (`services/mcp_servers.rs`), а
+- Опрос в бэкенде с пометкой `ponytail:` уже есть (`services/agents/mcp_servers.rs`), а
   `src/__tests__/architecture.test.ts` запрещает `setInterval` во фронтенде.
 
 Нет: клиента Bitbucket, хранилища серверов, канала событий о PR, UI.
@@ -63,13 +63,13 @@ Self-hosted адрес может ничего не говорить: `git.corp.
 - **Принадлежность репозитория — по ссылкам клона.** С токеном
   `GET /rest/api/latest/projects/{p}/repos/{r}` (project и slug — из пути remote) отдаёт
   `links.clone`; один из них, приведённый к той же форме, что и remote
-  (`domain::code_host::canonical_remote`: снимаются схема, credentials, `.git`, `/scm/`,
+  (`domain::workspace::code_host::canonical_remote`: снимаются схема, credentials, `.git`, `/scm/`,
   слизни и ключ проекта в нижнем регистре), обязан совпасть с remote. Так проверяется и
   SSH-хост, который отличается от HTTP-хоста (`git-ssh.corp` против `bitbucket.corp`):
   после совпадения хост remote запоминается у сервера как его псевдоним, и следующие
   репозитории с него находят сервер сами.
 
-  Это не `infra::repository_identity::canonicalize_remote_url`, хотя задача похожа: та
+  Это не `infra::git::repository_identity::canonicalize_remote_url`, хотя задача похожа: та
   называет папку индекса и потому порт сохраняет, а `/scm/` не снимает — на шаге пробы №5
   она своё же сравнение провалила бы. Свести две нормализации в одну — отдельная работа,
   не эта фича.
@@ -114,7 +114,7 @@ Personal HTTP access token Data Center, заголовок `Authorization: Beare
 внешний сервер, а он ничего не скажет сам: вебхуку нужен адрес, до которого Bitbucket
 достучится, а у десктопа его нет. Поэтому:
 
-- Опрашивает **бэкенд**, как `infra/background.rs` и `services/mcp_servers.rs`: команда
+- Опрашивает **бэкенд**, как `infra/process/background.rs` и `services/agents/mcp_servers.rs`: команда
   `pull_request_watch(root)` / `pull_request_unwatch`; с BB-8 хук живёт в App и наблюдает,
   пока функция включена и папка открыта — одно чтение кормит и полоску, и кнопки под
   ответом. Раз в 30 с, раз в
@@ -265,7 +265,7 @@ Merge и Create — через `Modal` с подтверждением: дейс
 ### 7. Свой CA у каждого сервера
 
 Решено 2026-11-14: сертификаты нужны. Сервер хранит `trusted_cert_pem`, как провайдер
-(`domain/settings.rs`), и клиент строит агент через `http_agent::build_agent` с ним — PEM
+(`domain/ui/settings.rs`), и клиент строит агент через `http_agent::build_agent` с ним — PEM
 **заменяет** публичные корни для этого сервера и ни для кого больше. Проба без токена из
 решения 1 идёт тем же агентом, поэтому поле сертификата в форме подключения стоит до кнопки
 проверки: без него проба на внутренний сервер падает на TLS, и ошибка говорит «добавьте
@@ -316,11 +316,11 @@ GitLab и build status у Bitbucket, approve без unapprove у GitHub, сво�
 | `bitbucket_servers.enc`, `SecretPurpose::BitbucketServers` | `code_hosts.enc`, `SecretPurpose::CodeHosts` | файл и назначение ключа — на диске у пользователя |
 | `BitbucketApi`, `BitbucketError`, `BitbucketEventSink` | `CodeHost`, `CodeHostError`, `PullRequestEventSink` | trait нужен и так — ради двойника; имя ничего не стоит |
 
-Bitbucket остаётся в одном месте: `infra/bitbucket_client.rs` (пути API, JSON → нейтральный
+Bitbucket остаётся в одном месте: `infra/git/bitbucket_client.rs` (пути API, JSON → нейтральный
 снимок) и распознавание сервера в форме. Скрипт пробы — тоже его.
 
 Одно исключение, и оно в домене: **форма адреса remote** (`/scm/`, контекстный путь, ssh с
-портом, `~user`) разбирается в `domain/code_host.rs`. Она нужна домену дважды — чтобы заполнить
+портом, `~user`) разбирается в `domain/workspace/code_host.rs`. Она нужна домену дважды — чтобы заполнить
 форму подключения и чтобы по хосту найти сервер, — и без I/O; вынести её в адаптер значило бы
 потянуть сеть туда, где сейчас чистая функция. Всё, что дальше формы адреса, — пути API и
 JSON — остаётся в адаптере.
@@ -354,19 +354,19 @@ GitHub:
 
 ## Слои
 
-- `domain/code_host.rs` — чистое и нейтральное: сервер (адрес, псевдонимы хостов, PEM),
+- `domain/workspace/code_host.rs` — чистое и нейтральное: сервер (адрес, псевдонимы хостов, PEM),
   выбор сервера по хосту remote и псевдонимам, `PrSnapshot` (PR, ревьюеры, сборки,
   mergeability, «я — автор»), правила кнопок, разница снимков; `CodeHostError` (`thiserror`:
   нет сервера, не тот хост, TLS, 401/403 с правами, 409, сеть); trait `CodeHost`;
   `PullRequestEventSink` с одним `PullRequestChanged { root }`.
-- `infra/code_host_store.rs` — серверы под мастер-ключом, `SecretPurpose::CodeHosts`.
-- `infra/bitbucket_client.rs` — всё, что про Bitbucket: разбор remote (`/scm/`, контекстный
+- `infra/stores/code_host_store.rs` — серверы под мастер-ключом, `SecretPurpose::CodeHosts`.
+- `infra/git/bitbucket_client.rs` — всё, что про Bitbucket: разбор remote (`/scm/`, контекстный
   путь, SSH с портом) и подсказка базового адреса — чистыми функциями с тестами; `ureq` через
   `http_agent::build_agent`; JSON Data Center → `PrSnapshot`; реализация `CodeHost`. Текущий
   пользователь — из ответа сервера (как именно — проба BB-0).
-- `services/pull_requests.rs` — снимок для папки, действия, подключение (проба, проверка
+- `services/pages/pull_requests.rs` — снимок для папки, действия, подключение (проба, проверка
   клона, псевдоним), наблюдатель с таймером; наружу — через sink.
-- `commands/pull_requests.rs` — `code_hosts`, `code_host_save/delete`, `code_host_detect`,
+- `commands/workspace/pull_requests.rs` — `code_hosts`, `code_host_save/delete`, `code_host_detect`,
   `pull_request`, `pull_request_create/approve/merge`, `pull_request_watch/unwatch`;
   всё сетевое — `async` через `commands::blocking`, модуль — в список медленных
   `architecture.rs`; канал `pull-requests:changed` — `pub const` с тестом.
@@ -374,11 +374,11 @@ GitHub:
   `src/hooks/usePullRequest.ts` (`useLiveRead` + watch на время жизни),
   `src/components/PrStrip.tsx` + `.css`, `CodeHostConnect.tsx` (форма в `Modal`, пока —
   форма Bitbucket), список серверов — `CodeHostServers.tsx` в шторке функции в Catalog.
-- Функция `pull-requests` в `domain/features.rs`, `data: Some("code_hosts.enc")`,
+- Функция `pull-requests` в `domain/ui/features.rs`, `data: Some("code_hosts.enc")`,
   `tools: &[ToolName::PullRequestStatus]`.
 - Инструмент `pullRequestStatus` (BB-6) — все места из таблицы в `AGENTS.md`: `ToolName` и
   `ALL`, флаги (немутирующий, `runs_alongside`, `rewind_sees` — да: чтение, как `mongo`), `ToolCall`/`ToolResult`,
-  модуль `services/ai_tools/tools/pull_request_status.rs`, `DEFINITIONS`, `parse.rs`, редакция в
+  модуль `services/agents/ai_tools/tools/pull_request_status.rs`, `DEFINITIONS`, `parse.rs`, редакция в
   `tool_call_log.rs`, наборы Agent и Analyst, `ACCOUNTED` в `rewind.ts`, `describeTool.ts` и
   иконка в `ChatPanel.tsx`.
 
@@ -438,7 +438,7 @@ GitHub:
 адреса, выбор сервера по адресу remote, потом по хосту и псевдониму, правила кнопок, разница
 снимков. Тесты: все формы remote из BB-0; remote, не подходящий ни одному серверу, не
 выбирает «первый»; автор не может approve; merge закрыт при `conflicted` или вето;
-одинаковые снимки — не изменение. `src-tauri/src/domain/code_host.rs`.
+одинаковые снимки — не изменение. `src-tauri/src/domain/workspace/code_host.rs`.
 
 **Мутации: 26, все пойманы.** Семнадцать в первом прогоне (снятое требование `/scm/`, ключ
 проекта и слизень без нормализации, `.git` в имени, порт в базовом адресе, «первый настроенный
@@ -454,15 +454,15 @@ credentials из clone URL — теперь вырезаются, потому �
 хосте путались — теперь сначала сравнивается адрес, который подсказывает сам remote, а если на
 хост отвечают несколько — не выбирается ничего. `can_approve` верил пользователю, которого ещё
 не прочитали, — теперь без него кнопки нет, а слизни сравниваются без учёта регистра.
-Отклонено: свести эту нормализацию с `infra::repository_identity::canonicalize_remote_url` —
+Отклонено: свести эту нормализацию с `infra::git::repository_identity::canonicalize_remote_url` —
 у той другая работа (имя папки индекса: порт сохраняет, `/scm/` не снимает), и это отдельная
 правка вне этапа; вместо этого решение 1 назвало нужную функцию.
 
 **Не проверено:** `bun run tsc --noEmit` и `bun test` — фронтенд в этапе не тронут.
 
-**BB-2. Хранилище, клиент и трейт — сделано.** Трейт `CodeHost` в `domain/code_host.rs` (четыре
+**BB-2. Хранилище, клиент и трейт — сделано.** Трейт `CodeHost` в `domain/workspace/code_host.rs` (четыре
 чтения снимка и три действия) — его берёт двойник в тестах BB-3; его реализация —
-`infra/bitbucket_client.rs` (`Bitbucket`) на `http_agent` с PEM сервера. `code_host_store` по
+`infra/git/bitbucket_client.rs` (`Bitbucket`) на `http_agent` с PEM сервера. `code_host_store` по
 образцу `mongo_store`: `code_hosts.enc` под `SecretPurpose::CodeHosts`, окну — адрес, псевдонимы,
 сертификат и «токен задан». Тесты: круг записи и чтения запечатанного списка; пустое поле токена
 не стирает сохранённый; «файл не открылся» ≠ «ничего не сохранено»; файл не содержит токена в
@@ -505,10 +505,10 @@ userinfo. Open берёт `web` раньше `self`, как и обещал ко
 проба шла с правом чтения. Тесты проверяют, что уходит, но не что сервер это принимает. Как
 выглядят `values[]` сборок при непустом списке — тоже не видел никто (на проверенном коммите их ноль).
 
-**BB-3. Сервис, команды, событие — сделано.** `services/pull_requests.rs` (`PullRequests`):
+**BB-3. Сервис, команды, событие — сделано.** `services/pages/pull_requests.rs` (`PullRequests`):
 снимок полоски (`PrStrip`: `noRemote`, `noBranch`, `notConnected` с remote для формы, `ready` со
 снимком, `canApprove`, `approved`, `mergeBlocked`), три кнопки, сохранение сервера с проверкой
-`links.clone` и наблюдатель. Команды — `commands/pull_requests.rs`, обёртки и тип полоски —
+`links.clone` и наблюдатель. Команды — `commands/workspace/pull_requests.rs`, обёртки и тип полоски —
 `src/lib/pullRequests.ts` (перенесены сюда из BB-4: тест `architecture.rs` требует обёртку у
 каждой команды), канал `pull-requests:changed` с `{ root }`. В `infra` добавлены `remote_url`
 (remote как записан, из подпапки тоже — `remote_identity` для имени индекса не тронут) и
@@ -561,9 +561,9 @@ blake3), сервер, не назвавший его, — полоска без
 клона (`forFolder`). `Certificate` вынесен в свой компонент со своим CSS, провайдеры на нём же.
 Список серверов (сначала Settings → Bitbucket, 2026-11-19 переехал в шторку функции в Catalog — решение 5): серверы с «token kept», выученными
 хостами и сертификатами, правка и удаление с подтверждением. Функция `pull-requests` в
-`domain/features.rs`, выключена по умолчанию, «Delete data» — `code_hosts.enc`.
+`domain/ui/features.rs`, выключена по умолчанию, «Delete data» — `code_hosts.enc`.
 
-Сверх плана: `pull_request_git_changed` (решение 4) — `infra::git_head::pushed_state` и
+Сверх плана: `pull_request_git_changed` (решение 4) — `infra::git::git_head::pushed_state` и
 `PullRequests::git_changed`; и `.git` открытой папки-worktree теперь наблюдается в общем
 каталоге (`git_changes::git_dir` → `commondir`): push из worktree пишет `refs/remotes` туда, и
 раньше ни вкладка Changes, ни полоска его не замечали.
@@ -633,7 +633,7 @@ ready, Convert to draft, Create as draft); дизайн строки со сте
 
 Сделано 2026-11-21. `pullRequestStatus { branch? }` — в `base_tools` (Agent и Analyst; помощник —
 только форком), ждёт `toolSearch`, немутирующий, идёт рядом с другими чтениями. Читает через
-`domain::code_host::PullRequestReader`, который реализует тот же сервис, что у полоски: `target`
+`domain::workspace::code_host::PullRequestReader`, который реализует тот же сервис, что у полоски: `target`
 берёт названную ветку (пустая — текущая), а `status` — это `ask` без состояния полоски: ни
 последнего чтения, ни `pushed`, ни наблюдателя, и недостижимый сервер — ошибка, а не пустота.
 Ответ модели: строка PR с черновиком, ветки и автор, ссылка, ревьюеры с решениями, «Merge: can
@@ -787,7 +787,7 @@ DELETED вычёркивает, PENDING, ответы и задачи-в-пот�
 выключенный Auto-fix — только кнопка.
 
 **Механизм появился 2026-12-10** (`docs/74-wake-background-explore.md`): ход, начатый не
-пользователем, — `domain::wake` и `services::wake`, с потолком в три хода подряд и
+пользователем, — `domain::agents::wake` и `services::agents::wake`, с потолком в три хода подряд и
 ожиданием конца идущего хода; открытое окно подхватывает такой ход, без окна он идёт сам.
 Источники сейчас — фоновый `explore`, окончание фонового процесса и переезд чата в worktree
 (`docs/81-worktree-offer-move.md`). Auto-fix остаётся отдельной фичей поверх механизма:
@@ -804,7 +804,7 @@ DELETED вычёркивает, PENDING, ответы и задачи-в-пот�
 
 1. Кнопка «Fetch certificate» появляется под неудачным Check. Она делает **одно TLS-рукопожатие**
    и закрывает соединение: ни HTTP-запроса, ни токена, ни пути — украсть нечего.
-2. Захват — в `infra/http_agent.rs` (`fetch_cert`): верификатор записывает цепочку и не проверяет
+2. Захват — в `infra/http/http_agent.rs` (`fetch_cert`): верификатор записывает цепочку и не проверяет
    её; подписи рукопожатия проверяются как в `Pinned`. Берётся **последний** сертификат цепочки
    (самый корневой; у самоподписанного это сам лист), возвращается PEM и **SHA-256-отпечаток**.
 3. Доверия по кнопке нет: показывается отпечаток и предупреждение, что канал тот же, которому
@@ -887,7 +887,7 @@ issuer местами; `self_signed` всегда false; день и месяц 
    выключил: теперь состояний три — «получает», «выключено» и «включено, но тулы выключены на
    вкладке Tools».
 2. Всякая неудача `fetch_cert` приходила как `CodeHostError::Tls` («положите CA как PEM»), хотя
-   DNS-промах, отказ в соединении и таймаут — не про сертификат. `infra::http_agent::FetchCertError`
+   DNS-промах, отказ в соединении и таймаут — не про сертификат. `infra::http::http_agent::FetchCertError`
    делит «не достучались» (`Unreachable`) и «рукопожатие или сам сертификат» (`Tls`); сервис
    переводит их в одноимённые `CodeHostError`, и «Fetch certificate» для опечатки в хосте больше
    не отправляет искать CA.

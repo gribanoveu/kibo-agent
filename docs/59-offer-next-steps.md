@@ -14,20 +14,20 @@ mode» в PlanPanel уже существует. Нажатие по-прежн�
 
 ## Что уже есть
 
-- Инструмент: `services/ai_tools/tools/offer.rs` — матч по видам с проверкой предпосылки у
+- Инструмент: `services/agents/ai_tools/tools/offer.rs` — матч по видам с проверкой предпосылки у
   каждого, `definition()` со схемой (enum видов держит тест `the_schema_lists_every_kind`),
-  тесты рядом. `OfferKind`/`OfferArgs` — `domain/tools/args.rs:213`; результат
-  `ToolResult::Offered { kind }` — `domain/tools/call.rs:314`; текст модели —
-  `services/ai_tools/model_text.rs:108`; фикстура редакции — `domain/tool_call_log.rs:312`.
-- `ToolDeps` (`domain/tools/scope.rs:96`) уже несёт `worktree_base: Option<&str>` (:165) —
-  база, записанная при переносе чата; собирается в `services/llm_chat/calls.rs:269–313` из
+  тесты рядом. `OfferKind`/`OfferArgs` — `domain/chat/tools/args.rs:213`; результат
+  `ToolResult::Offered { kind }` — `domain/chat/tools/call.rs:314`; текст модели —
+  `services/agents/ai_tools/model_text.rs:108`; фикстура редакции — `domain/chat/tool_call_log.rs:312`.
+- `ToolDeps` (`domain/chat/tools/scope.rs:96`) уже несёт `worktree_base: Option<&str>` (:165) —
+  база, записанная при переносе чата; собирается в `services/chat/llm_chat/calls.rs:269–313` из
   `Place::Folder`. Новых зависимостей для syncBase не нужно.
-- Git-инфра `infra/git_branches.rs`: `pr_ready` (:156) — образец проверки (worktree → `ready`
+- Git-инфра `infra/git/git_branches.rs`: `pr_ready` (:156) — образец проверки (worktree → `ready`
   → чистое дерево → `resolve(base)` → `graph_ahead_behind`); `ready` (:279), `dirty` (:221),
   `resolve` (:258) — приватные, переиспользуются внутри модуля; `worktree_state` (:138) —
   публичный, даёт `dirty`, `own_commits` (коммиты, недостижимые ни с одной другой ветки или
   remote-ветки, :233), `keeps_branch`.
-- Удаление worktree: команда `git_worktree_remove` (`commands/git.rs:215`) **отказывает для
+- Удаление worktree: команда `git_worktree_remove` (`commands/workspace/git.rs:215`) **отказывает для
   открытой папки** (:177–183); `git_worktree_check` возвращает `WorktreeCheck` с полем `main`
   (`src/lib/git.ts:97`). UI: `useWorktreeRemoval` (`ask` читает состояние и открывает диалог,
   `confirm` удаляет worktree **вместе с его чатами**), собран в `App.tsx:352`.
@@ -44,11 +44,11 @@ mode» в PlanPanel уже существует. Нажатие по-прежн�
   полный текст — в раскрываемой детали и во вкладке. `send` без `keepChecklist` сбрасывает
   открытые пункты чеклиста (`dropOpen`, useAgentTurn.ts:443) — как у набранного сообщения;
   `implement()` шлёт с `keepChecklist: true`.
-- Промпт: абзац Agent о следующем шаге — `domain/prompt.rs:168`; worktree-абзац (:263–270)
+- Промпт: абзац Agent о следующем шаге — `domain/agents/prompt.rs:168`; worktree-абзац (:263–270)
   называет главный checkout, но **не называет базу**; тест
   `each_mode_names_only_tools_it_offers` (:805) следит, что абзац называет только доступные
   инструменты.
-- Подсказки композера из локальной модели (`domain/next_prompt.rs`) в UI ещё нет (ждёт
+- Подсказки композера из локальной модели (`domain/chat/next_prompt.rs`) в UI ещё нет (ждёт
   модели, отметка в Ш6) — kind `message` ей не противоречит: это предложения от рабочей
   модели в конце конкретного хода, а не предсказание следующей реплики.
 
@@ -91,7 +91,7 @@ other branch — publish or merge them first». Когда звать — гов
 Нажатие не удаляет само: `workspace.open(main)` (main известен из `useWorktreeOf` открытой
 папки) → `workspace.close(path)` → `worktreeRemoval.ask(path)` — существующий диалог, который
 перечитывает состояние и показывает, что уйдёт (worktree, чаты, ветка). Закрыть worktree
-обязательно: `removable` (commands/git.rs:179–181) отказывает **любой открытой папке**, а
+обязательно: `removable` (commands/workspace/git.rs:179–181) отказывает **любой открытой папке**, а
 `git_worktree_check` зовёт его первым — без close диалог не открылся бы ни при каком нажатии
 (найдено ревью OF-2; исходный вариант с `gitWorktreeCheck` до close был мёртв). Отказ open
 или close останавливает флоу до диалога. Отмена диалога оставляет пользователя в main —
@@ -169,13 +169,13 @@ syncBase и cleanup — по образцу существующих видов,
 
 ## Слои
 
-- `domain/tools/args.rs` — `OfferKind::SyncBase`, `Cleanup`, `Message`; `Implement` → `Plan`;
+- `domain/chat/tools/args.rs` — `OfferKind::SyncBase`, `Cleanup`, `Message`; `Implement` → `Plan`;
   `OfferArgs.text`.
-- `infra/git_branches.rs` — `base_behind`; cleanup обходится `worktree_state`.
-- `services/ai_tools/tools/offer.rs` — три ветки матча + схема + описание; тесты рядом.
-- `domain/prompt.rs` — worktree-абзац называет базу; абзац Agent — про `message`;
+- `infra/git/git_branches.rs` — `base_behind`; cleanup обходится `worktree_state`.
+- `services/agents/ai_tools/tools/offer.rs` — три ветки матча + схема + описание; тесты рядом.
+- `domain/agents/prompt.rs` — worktree-абзац называет базу; абзац Agent — про `message`;
   `TurnContext.worktree_base` (проводка из `Place::Folder` там, где собирается контекст).
-- `domain/tool_call_log.rs` — фикстура Offer — `Message` + `LEAK`: `text` — контент по
+- `domain/chat/tool_call_log.rs` — фикстура Offer — `Message` + `LEAK`: `text` — контент по
   имени поля, аудит-лог его редактирует (как совпадения `grep`), транскрипт хранит его
   целиком; `reason` остаётся. Тест `every_tool_is_redacted` зелёный.
 - Фронт: `src/lib/offer.ts` (виды, `text`, `SYNC_BASE`, предел двух, нормализация старого

@@ -3,13 +3,13 @@ import { inTauri } from "../ui/backend";
 
 // The window's own failures, kept where they can be read afterwards: a release
 // build's webview has no console anybody can open, and a render that throws
-// leaves the window empty with nothing to say why (`domain::frontend_log`).
+// leaves the window empty with nothing to say why (`domain::ui::frontend_log`).
 
 /** Where a failure came from: the browser's `error` event, a rejection nobody
     handled, or a render that threw. */
 export type FrontendErrorKind = "error" | "rejection" | "render";
 
-/** One failure as the window saw it — one row in `~/.kibo/logs.db` (`domain::app_log`). */
+/** One failure as the window saw it — one row in `~/.kibo/logs.db` (`domain::ui::app_log`). */
 export type FrontendError = {
   kind: FrontendErrorKind;
   message: string;

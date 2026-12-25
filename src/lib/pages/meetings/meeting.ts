@@ -4,7 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "../../ui/backend";
 import { windowsFrame } from "../../window/window";
 
-/** Meeting notes (`domain::meeting`, docs/36): a call's recording made into a
+/** Meeting notes (`domain::pages::meeting`, docs/36): a call's recording made into a
     transcript with speakers and times, and that into the model's notes. */
 export type Utterance = {
   /** From 0, by who spoke first. */
@@ -38,7 +38,7 @@ export type Meeting = {
 /** Everything the meeting said on one subject, as the model wrote it up. */
 export type MeetingDocument = { topic: string; text: string };
 
-/** A voice the voice memory knows (`domain::voices`), and in how many meetings it was named. */
+/** A voice the voice memory knows (`domain::chat::voices`), and in how many meetings it was named. */
 export type VoiceInfo = { id: string; name: string; meetings: number };
 
 /** A microphone a call can be recorded from; `id` is what the settings keep. */
@@ -62,14 +62,14 @@ export function monthDays(month: Date): (Date | null)[] {
 export const meetingTitle = (m: { name: string; title?: string }) => m.title ?? m.name;
 
 /** Notes as they stream, without the `# title` line the model starts them with
-    (`domain::meeting::split_title` takes it off the saved ones). */
+    (`domain::pages::meeting::split_title` takes it off the saved ones). */
 export const withoutTitle = (notes: string) => notes.replace(/^\s*#(?!#)[^\n]*(\n|$)/, "").trimStart();
 
 /** Notes as they stream, without the `## Documents` section that becomes their
-    topics (`domain::meeting::split_topics` takes it off the saved ones). */
+    topics (`domain::pages::meeting::split_topics` takes it off the saved ones). */
 export const withoutTopics = (notes: string) => notes.replace(/^##[ \t]*documents[ \t]*$(\n(?!#).*)*/im, "").trimEnd();
 
-/** Where the page's player reads meeting `id`'s recording (`infra::meeting_audio`).
+/** Where the page's player reads meeting `id`'s recording (`infra::speech::meeting_audio`).
     Windows serves an app's scheme as `http://<scheme>.localhost`. */
 export const audioUrl = (id: string, windows = windowsFrame) =>
   `${windows ? "http://meeting.localhost" : "meeting://localhost"}/${encodeURIComponent(id)}`;
@@ -102,7 +102,7 @@ export type MeetingEvent =
   /** The call stopped being recorded without a Stop, and why; its file waits in the list. */
   | { kind: "recordingEnded"; id: string; error: string };
 
-/** A call recorded and not yet made into a meeting (`domain::recording`). */
+/** A call recorded and not yet made into a meeting (`domain::pages::recording`). */
 export type RecordingInfo = {
   id: string;
   /** When it began, RFC 3339. */
@@ -153,7 +153,7 @@ export async function meetingRecordMute(on: boolean): Promise<void> {
   return invoke("meeting_record_mute", { on });
 }
 
-/** What runs now (`domain::meeting::JobState`): a recording being processed, notes written again, or a document. */
+/** What runs now (`domain::pages::meeting::JobState`): a recording being processed, notes written again, or a document. */
 export type MeetingJob = {
   kind: "process" | "summary" | "document";
   /** The subject of the document being written. */

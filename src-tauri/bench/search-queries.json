@@ -1,5 +1,5 @@
 {
-  "about": "Questions with known answers for the code-search quality bench (services/search_bench.rs). `expect` lists acceptable answers: a file, and optionally the declaration (a substring of the chunk's qualified name). Answers were checked by reading the code. Repositories not found on disk are skipped. Questions marked `\"answer\": \"docs\"` are answered by documentation, so that a ranking which buries prose is caught; `\"caller\"` name an identifier whose use, not declaration, is the answer.  is how the agent itself put a Russian question to semanticSearch (deepseek-flash, 2026-10-02, the first call of a turn asked \"<question> — где это в коде? Назови файл.\"); the bench asks it that way too, beside the question alone. Questions the agent answered without semanticSearch have none.",
+  "about": "Questions with known answers for the code-search quality bench (services/bench/search_bench.rs). `expect` lists acceptable answers: a file, and optionally the declaration (a substring of the chunk's qualified name). Answers were checked by reading the code. Repositories not found on disk are skipped. Questions marked `\"answer\": \"docs\"` are answered by documentation, so that a ranking which buries prose is caught; `\"caller\"` name an identifier whose use, not declaration, is the answer.  is how the agent itself put a Russian question to semanticSearch (deepseek-flash, 2026-10-02, the first call of a turn asked \"<question> — где это в коде? Назови файл.\"); the bench asks it that way too, beside the question alone. Questions the agent answered without semanticSearch have none.",
   "repos": [
     {
       "name": "kibo-agent",
@@ -10,7 +10,7 @@
           "q": "debounce file system events so a burst of saves triggers one reindex",
           "expect": [
             {
-              "path": "src-tauri/src/infra/file_watcher.rs",
+              "path": "src-tauri/src/infra/git/file_watcher.rs",
               "name": "dispatch"
             }
           ]
@@ -20,7 +20,7 @@
           "q": "задержка переиндексации после серии сохранений файла",
           "expect": [
             {
-              "path": "src-tauri/src/infra/file_watcher.rs",
+              "path": "src-tauri/src/infra/git/file_watcher.rs",
               "name": "dispatch"
             }
           ],
@@ -43,7 +43,7 @@
           "q": "kill the whole process tree when a command times out",
           "expect": [
             {
-              "path": "src-tauri/src/infra/process_runner.rs",
+              "path": "src-tauri/src/infra/process/process_runner.rs",
               "name": "kill_tree"
             }
           ]
@@ -53,7 +53,7 @@
           "q": "убить дочерние процессы команды по таймауту",
           "expect": [
             {
-              "path": "src-tauri/src/infra/process_runner.rs",
+              "path": "src-tauri/src/infra/process/process_runner.rs",
               "name": "kill_tree"
             }
           ],
@@ -70,7 +70,7 @@
           "q": "merge keyword and vector search rankings into one list",
           "expect": [
             {
-              "path": "src-tauri/src/services/code_search.rs",
+              "path": "src-tauri/src/services/index/code_search.rs",
               "name": "fuse_rrf"
             }
           ]
@@ -80,7 +80,7 @@
           "q": "unload the embedding model when it has been idle",
           "expect": [
             {
-              "path": "src-tauri/src/infra/local_embeddings.rs",
+              "path": "src-tauri/src/infra/llm/local_embeddings.rs",
               "name": "IdleCell"
             }
           ]
@@ -90,7 +90,7 @@
           "q": "выгрузить модель эмбеддингов из памяти при простое",
           "expect": [
             {
-              "path": "src-tauri/src/infra/local_embeddings.rs",
+              "path": "src-tauri/src/infra/llm/local_embeddings.rs",
               "name": "IdleCell"
             }
           ],
@@ -112,7 +112,7 @@
           "q": "fall back to a file when the system keychain is not usable",
           "expect": [
             {
-              "path": "src-tauri/src/infra/master_key.rs",
+              "path": "src-tauri/src/infra/stores/master_key.rs",
               "name": "load_or_create"
             }
           ]
@@ -122,7 +122,7 @@
           "q": "где хранится мастер-ключ если связка ключей недоступна",
           "expect": [
             {
-              "path": "src-tauri/src/infra/master_key.rs",
+              "path": "src-tauri/src/infra/stores/master_key.rs",
               "name": "load_or_create"
             }
           ],
@@ -145,7 +145,7 @@
           "q": "refuse to overwrite a file that changed on disk after the agent read it",
           "expect": [
             {
-              "path": "src-tauri/src/domain/tools/read_files.rs",
+              "path": "src-tauri/src/domain/chat/tools/read_files.rs",
               "name": "ReadFiles"
             }
           ]
@@ -155,7 +155,7 @@
           "q": "запретить запись в файл, изменившийся после чтения",
           "expect": [
             {
-              "path": "src-tauri/src/domain/tools/read_files.rs",
+              "path": "src-tauri/src/domain/chat/tools/read_files.rs",
               "name": "ReadFiles"
             }
           ],
@@ -178,7 +178,7 @@
           "q": "the text to replace must match exactly once in the file",
           "expect": [
             {
-              "path": "src-tauri/src/services/ai_tools/tools/edit_file.rs",
+              "path": "src-tauri/src/services/agents/ai_tools/tools/edit_file.rs",
               "name": "find_unique"
             }
           ]
@@ -188,7 +188,7 @@
           "q": "decide when the conversation should be compacted",
           "expect": [
             {
-              "path": "src-tauri/src/domain/compaction.rs",
+              "path": "src-tauri/src/domain/chat/compaction.rs",
               "name": "should_compact"
             }
           ]
@@ -198,10 +198,10 @@
           "q": "сжатие истории разговора при переполнении контекста",
           "expect": [
             {
-              "path": "src-tauri/src/domain/compaction.rs"
+              "path": "src-tauri/src/domain/chat/compaction.rs"
             },
             {
-              "path": "src-tauri/src/services/context_compaction.rs"
+              "path": "src-tauri/src/services/chat/context_compaction.rs"
             }
           ],
           "agent": {
@@ -223,7 +223,7 @@
           "q": "recognize a provider error saying the context length was exceeded",
           "expect": [
             {
-              "path": "src-tauri/src/domain/compaction.rs",
+              "path": "src-tauri/src/domain/chat/compaction.rs",
               "name": "is_context_length_error"
             }
           ]
@@ -233,7 +233,7 @@
           "q": "how long to wait before retrying a rate limited request",
           "expect": [
             {
-              "path": "src-tauri/src/domain/llm_retry.rs",
+              "path": "src-tauri/src/domain/llm/llm_retry.rs",
               "name": "retry_delay"
             }
           ]
@@ -243,7 +243,7 @@
           "q": "повтор запроса к модели после обрыва соединения",
           "expect": [
             {
-              "path": "src-tauri/src/domain/llm_retry.rs"
+              "path": "src-tauri/src/domain/llm/llm_retry.rs"
             }
           ],
           "agent": {
@@ -255,7 +255,7 @@
           "q": "trust a custom CA certificate for HTTPS requests",
           "expect": [
             {
-              "path": "src-tauri/src/infra/http_agent.rs",
+              "path": "src-tauri/src/infra/http/http_agent.rs",
               "name": "build_agent"
             }
           ]
@@ -275,7 +275,7 @@
           "q": "a path from the model must stay inside the workspace root",
           "expect": [
             {
-              "path": "src-tauri/src/services/ai_tools/resolve.rs",
+              "path": "src-tauri/src/services/agents/ai_tools/resolve.rs",
               "name": "ensure_under"
             }
           ]
@@ -285,7 +285,7 @@
           "q": "проверка что путь не выходит за корень проекта",
           "expect": [
             {
-              "path": "src-tauri/src/services/ai_tools/resolve.rs"
+              "path": "src-tauri/src/services/agents/ai_tools/resolve.rs"
             }
           ],
           "agent": {
@@ -306,7 +306,7 @@
           "q": "encrypt the API key before saving it to disk",
           "expect": [
             {
-              "path": "src-tauri/src/infra/secret_store.rs",
+              "path": "src-tauri/src/infra/stores/secret_store.rs",
               "name": "seal"
             }
           ]
@@ -316,7 +316,7 @@
           "q": "stable identifier of a repository derived from its git remote",
           "expect": [
             {
-              "path": "src-tauri/src/infra/repository_identity.rs",
+              "path": "src-tauri/src/infra/git/repository_identity.rs",
               "name": "repository_id"
             }
           ]
@@ -326,7 +326,7 @@
           "q": "dedupe_repeat_result",
           "expect": [
             {
-              "path": "src-tauri/src/services/llm_chat/calls.rs",
+              "path": "src-tauri/src/services/chat/llm_chat/calls.rs",
               "name": "dedupe_repeat_result"
             }
           ]
@@ -336,7 +336,7 @@
           "q": "how does RepoIndexer search_meaning work",
           "expect": [
             {
-              "path": "src-tauri/src/services/index_sync.rs",
+              "path": "src-tauri/src/services/index/index_sync.rs",
               "name": "search_meaning"
             }
           ]
@@ -346,7 +346,7 @@
           "q": "which tools are offered in each conversation mode",
           "expect": [
             {
-              "path": "src-tauri/src/domain/conversation_mode.rs"
+              "path": "src-tauri/src/domain/chat/conversation_mode.rs"
             }
           ]
         },
@@ -355,7 +355,7 @@
           "q": "split an oversized chunk at a safe boundary",
           "expect": [
             {
-              "path": "src-tauri/src/domain/chunk_index.rs",
+              "path": "src-tauri/src/domain/workspace/chunk_index.rs",
               "name": "split"
             }
           ]
@@ -365,7 +365,7 @@
           "q": "разбить слишком большой фрагмент кода на части",
           "expect": [
             {
-              "path": "src-tauri/src/domain/chunk_index.rs",
+              "path": "src-tauri/src/domain/workspace/chunk_index.rs",
               "name": "split"
             }
           ],
@@ -392,7 +392,7 @@
           "q": "cut command output that is too long and say it was cut",
           "expect": [
             {
-              "path": "src-tauri/src/domain/command_exec.rs",
+              "path": "src-tauri/src/domain/chat/command_exec.rs",
               "name": "truncate_output"
             }
           ]
@@ -442,7 +442,7 @@
           "q": "where is dedupe_repeat_result called in the turn loop",
           "expect": [
             {
-              "path": "src-tauri/src/services/llm_chat/calls.rs",
+              "path": "src-tauri/src/services/chat/llm_chat/calls.rs",
               "name": "run_calls"
             }
           ],
@@ -453,7 +453,7 @@
           "q": "where does the index store directory get its name from repository_id",
           "expect": [
             {
-              "path": "src-tauri/src/services/workspace_index.rs",
+              "path": "src-tauri/src/services/index/workspace_index.rs",
               "name": "try_open"
             }
           ],
@@ -464,7 +464,7 @@
           "q": "who calls is_context_length_error",
           "expect": [
             {
-              "path": "src-tauri/src/services/llm_chat/round.rs",
+              "path": "src-tauri/src/services/chat/llm_chat/round.rs",
               "name": "too_long"
             }
           ],
@@ -475,7 +475,7 @@
           "q": "where is truncate_output applied to process output",
           "expect": [
             {
-              "path": "src-tauri/src/infra/process_runner.rs"
+              "path": "src-tauri/src/infra/process/process_runner.rs"
             }
           ],
           "answer": "caller"
@@ -485,7 +485,7 @@
           "q": "how search uses chunks_declaring to put names first",
           "expect": [
             {
-              "path": "src-tauri/src/services/code_search.rs",
+              "path": "src-tauri/src/services/index/code_search.rs",
               "name": "search"
             }
           ],

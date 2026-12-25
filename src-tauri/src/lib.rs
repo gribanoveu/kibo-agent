@@ -61,7 +61,7 @@ fn open_launch(app: &tauri::AppHandle, files: Vec<std::path::PathBuf>) {
     if files.is_empty() {
         open_main(app);
     } else {
-        commands::viewer::open(app, files);
+        commands::window::viewer::open(app, files);
     }
 }
 
@@ -70,17 +70,17 @@ pub fn run() {
     // The backend's own failures, before anything can make one: a panic goes
     // to a stderr a release build does not keep, and an `internal` failure of
     // a command is shown once and forgotten.
-    infra::log_store::install_panic_hook();
-    domain::ui_error::report_internal_with(infra::log_store::record_internal);
+    infra::stores::log_store::install_panic_hook();
+    domain::ui::ui_error::report_internal_with(infra::stores::log_store::record_internal);
     // `{{$randomEmail}}` and the rest of Postman's dynamic variables, by Postman's own code.
-    domain::http_client::make_dynamic_with(infra::postman_dynamic::make);
-    let builder = commands::meeting::register(commands::prototype::register(tauri::Builder::default()));
+    domain::pages::http_client::make_dynamic_with(infra::http::postman_dynamic::make);
+    let builder = commands::agents::meeting::register(commands::agents::prototype::register(tauri::Builder::default()));
     // First, as the plugin requires: plugins start in the order they were
     // added, and a second launch must be turned away before anything else
     // comes up — the index, the MCP servers.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-        let files = commands::viewer::markdown_args(argv.into_iter().map(Into::into), std::path::Path::new(&cwd));
+        let files = commands::window::viewer::markdown_args(argv.into_iter().map(Into::into), std::path::Path::new(&cwd));
         open_launch(app, files);
     }));
     // Applied when the window is created — so the window opens where it was,
@@ -110,9 +110,9 @@ pub fn run() {
         // and the Kubernetes page's watch would keep asking the cluster with
         // no page to show it in.
         if matches!(event, tauri::WindowEvent::Destroyed) {
-            window.state::<std::sync::Arc<services::dictation::Dictation>>().cancel();
-            window.state::<commands::kube_page::LogStreams>().stop();
-            window.state::<std::sync::Arc<services::kube_page::Following>>().stop();
+            window.state::<std::sync::Arc<services::chat::dictation::Dictation>>().cancel();
+            window.state::<commands::pages::kube_page::LogStreams>().stop();
+            window.state::<std::sync::Arc<services::pages::kube_page::Following>>().stop();
         }
         if matches!(event, tauri::WindowEvent::Focused(false) | tauri::WindowEvent::CloseRequested { .. }) {
             if let Err(e) = window.app_handle().save_window_state(window_state()) {
@@ -131,7 +131,7 @@ pub fn run() {
             // Viewers first: left open, they would keep the app running
             // after the main window closed.
             for (label, window) in app.webview_windows() {
-                if label.starts_with(commands::viewer::LABEL) {
+                if label.starts_with(commands::window::viewer::LABEL) {
                     let _ = window.destroy();
                 }
             }
@@ -155,25 +155,25 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         // The update's endpoint and installer: the strip's button downloads
         // through it, and nothing else reaches it.
-        .plugin(commands::updates::plugin())
+        .plugin(commands::window::updates::plugin())
         // One resident piece of state, shared by every command that has to
         // reach a turn while it runs. `Arc` because a turn runs on a blocking
         // thread that outlives the command call that started it.
-        .manage(std::sync::Arc::new(commands::agent_state::AgentState::restored()))
+        .manage(std::sync::Arc::new(commands::agents::agent_state::AgentState::restored()))
         // The questions MCP servers are waiting on the user for.
-        .manage(std::sync::Arc::new(services::mcp_questions::McpQuestions::default()))
-        .manage(std::sync::Arc::new(commands::plain_chat::PlainChatState::default()))
-        .manage(commands::kube_page::LogStreams::default())
-        .manage(std::sync::Arc::new(infra::kube_client::Clusters::default()))
-        .manage(commands::git::GitWatch::default())
-        .manage(std::sync::Arc::new(commands::viewer::Viewers::default()))
-        .manage(std::sync::Arc::new(services::meeting_notes::MeetingNotes::default()))
-        .manage(std::sync::Arc::new(services::dictation::Dictation::default()))
+        .manage(std::sync::Arc::new(services::agents::mcp_questions::McpQuestions::default()))
+        .manage(std::sync::Arc::new(commands::chat::plain_chat::PlainChatState::default()))
+        .manage(commands::pages::kube_page::LogStreams::default())
+        .manage(std::sync::Arc::new(infra::kube::kube_client::Clusters::default()))
+        .manage(commands::workspace::git::GitWatch::default())
+        .manage(std::sync::Arc::new(commands::window::viewer::Viewers::default()))
+        .manage(std::sync::Arc::new(services::pages::meeting_notes::MeetingNotes::default()))
+        .manage(std::sync::Arc::new(services::chat::dictation::Dictation::default()))
         // The MongoDB page's clients, one per connection string, kept.
-        .manage(std::sync::Arc::new(infra::mongo_client::MongoClients::default()))
+        .manage(std::sync::Arc::new(infra::mongo::mongo_client::MongoClients::default()))
         // The Kafka page's pools, one per saved connection, kept.
-        .manage(std::sync::Arc::new(infra::kafka_client::KafkaClients::default()))
-        .manage(std::sync::Arc::new(services::kafka::KafkaLive::default()))
+        .manage(std::sync::Arc::new(infra::kafka::kafka_client::KafkaClients::default()))
+        .manage(std::sync::Arc::new(services::pages::kafka::KafkaLive::default()))
         // The index of the open folder, and the one embedding model every
         // folder shares. Built in `setup` because the model's location is
         // Tauri's to know: the resource directory of the installed app.
@@ -181,433 +181,433 @@ pub fn run() {
             use tauri::Manager;
             // A chat's processes and helper runs are kept in `chats.db` as well,
             // so a chat reopened after a restart still lists them.
-            let runs: std::sync::Arc<dyn domain::runs::RunLog> = std::sync::Arc::new(infra::run_store::RunStore);
+            let runs: std::sync::Arc<dyn domain::chat::runs::RunLog> = std::sync::Arc::new(infra::stores::run_store::RunStore);
             // The MCP servers, kept running between turns. Here because their
             // starts and ends go out through the app.
-            app.manage(std::sync::Arc::new(services::mcp_servers::McpServers::new(
+            app.manage(std::sync::Arc::new(services::agents::mcp_servers::McpServers::new(
                 std::sync::Arc::new(|config, cwd, cancelled| {
                     Ok(match config.url {
-                        Some(_) => std::sync::Arc::new(infra::mcp_http::start(config, cancelled)?)
-                            as std::sync::Arc<dyn domain::mcp::McpClient>,
-                        None => std::sync::Arc::new(infra::mcp_stdio::start(config, cwd, cancelled)?),
+                        Some(_) => std::sync::Arc::new(infra::mcp::mcp_http::start(config, cancelled)?)
+                            as std::sync::Arc<dyn domain::agents::mcp::McpClient>,
+                        None => std::sync::Arc::new(infra::mcp::mcp_stdio::start(config, cwd, cancelled)?),
                     })
                 }),
-                commands::mcp::mcp_event_sink(app.handle()),
+                commands::agents::mcp::mcp_event_sink(app.handle()),
             )));
             // The pull request strip's server reads and its watcher. Here
             // because what changes goes out through the app.
-            app.manage(std::sync::Arc::new(services::pull_requests::PullRequests::new(
-                std::sync::Arc::new(infra::bitbucket_client::Bitbucket),
-                commands::pull_requests::pull_request_event_sink(app.handle()),
+            app.manage(std::sync::Arc::new(services::pages::pull_requests::PullRequests::new(
+                std::sync::Arc::new(infra::git::bitbucket_client::Bitbucket),
+                commands::workspace::pull_requests::pull_request_event_sink(app.handle()),
             )));
             // The Kubernetes page's watcher: while the page is on screen it
             // polls its target's lists and says so when they would differ —
             // here because that goes out through the app.
-            let clusters = app.state::<std::sync::Arc<infra::kube_client::Clusters>>().inner().clone();
-            app.manage(std::sync::Arc::new(services::kube_page::Following::new(
+            let clusters = app.state::<std::sync::Arc<infra::kube::kube_client::Clusters>>().inner().clone();
+            app.manage(std::sync::Arc::new(services::pages::kube_page::Following::new(
                 clusters,
-                commands::kube_page::kube_page_event_sink(app.handle()),
+                commands::pages::kube_page::kube_page_event_sink(app.handle()),
             )));
             // Every `explore` run, for the Agents tab; the record outlives the run.
-            app.manage(std::sync::Arc::new(domain::agents::Agents::with_log(
-                commands::agents::agent_event_sink(app.handle()),
+            app.manage(std::sync::Arc::new(domain::agents::agents::Agents::with_log(
+                commands::agents::agents::agent_event_sink(app.handle()),
                 std::sync::Arc::clone(&runs),
             )));
             // Helpers left running after their turn ended, and the thread
             // that wakes a chat when one of them finishes. The app is what
             // the executor starts a turn through; their folders stay busy
             // meanwhile, which the state of turns is told here.
-            let offers = std::sync::Arc::new(commands::wake::Offers::default());
-            let port: std::sync::Arc<dyn domain::wake::WakePort> = std::sync::Arc::new(commands::wake::AppWake::new(
+            let offers = std::sync::Arc::new(commands::agents::wake::Offers::default());
+            let port: std::sync::Arc<dyn domain::agents::wake::WakePort> = std::sync::Arc::new(commands::agents::wake::AppWake::new(
                 app.handle().clone(),
-                app.state::<std::sync::Arc<commands::agent_state::AgentState>>().inner().clone(),
+                app.state::<std::sync::Arc<commands::agents::agent_state::AgentState>>().inner().clone(),
                 std::sync::Arc::clone(&offers),
             ));
-            let wake = std::sync::Arc::new(services::wake::Wake::new(port)?);
-            let helpers = std::sync::Arc::new(services::llm_chat::background_helpers::BackgroundHelpers::new(Some(std::sync::Arc::clone(&wake))));
-            app.state::<std::sync::Arc<commands::agent_state::AgentState>>().attach_helpers(std::sync::Arc::clone(&helpers));
+            let wake = std::sync::Arc::new(services::agents::wake::Wake::new(port)?);
+            let helpers = std::sync::Arc::new(services::chat::llm_chat::background_helpers::BackgroundHelpers::new(Some(std::sync::Arc::clone(&wake))));
+            app.state::<std::sync::Arc<commands::agents::agent_state::AgentState>>().attach_helpers(std::sync::Arc::clone(&helpers));
             app.manage(helpers);
             // Background processes the agent started; they outlive turns.
             // Here because what they report goes out through the app, and
             // because their ends wake the chat that started them.
-            app.manage(std::sync::Arc::new(infra::background::Processes::with_log(
-                commands::processes::process_event_sink(app.handle(), std::sync::Arc::clone(&wake)),
+            app.manage(std::sync::Arc::new(infra::process::background::Processes::with_log(
+                commands::window::processes::process_event_sink(app.handle(), std::sync::Arc::clone(&wake)),
                 runs,
             )));
             // Kafka waits the agent started (`op: wait`): their end wakes the
             // chat that started them, and stops with the feature or the app.
-            let kafka_clients = app.state::<std::sync::Arc<infra::kafka_client::KafkaClients>>().inner().clone();
-            app.manage(std::sync::Arc::new(infra::kafka_waiters::Waits::new(
+            let kafka_clients = app.state::<std::sync::Arc<infra::kafka::kafka_client::KafkaClients>>().inner().clone();
+            app.manage(std::sync::Arc::new(infra::kafka::kafka_waiters::Waits::new(
                 kafka_clients,
-                commands::kafka::kafka_wait_sink(std::sync::Arc::clone(&wake)),
+                commands::pages::kafka::kafka_wait_sink(std::sync::Arc::clone(&wake)),
             )));
             app.manage(wake);
             app.manage(offers);
             // The Assistant's board, for its `board` tool and the Board page.
-            app.manage(std::sync::Arc::new(infra::board_store::Board::in_app_dir(
-                commands::board::board_event_sink(app.handle()),
+            app.manage(std::sync::Arc::new(infra::stores::board_store::Board::in_app_dir(
+                commands::pages::board::board_event_sink(app.handle()),
             )));
             // The user's own shells, in the Terminal tab.
-            app.manage(std::sync::Arc::new(infra::terminal::Terminals::new(
-                commands::terminal::terminal_event_sink(app.handle()),
+            app.manage(std::sync::Arc::new(infra::process::terminal::Terminals::new(
+                commands::window::terminal::terminal_event_sink(app.handle()),
             )));
             // The update the strip offers and the plugin behind it. Off in a
             // dev build: its product name is the release's, and it has no
             // version of its own to be newer than.
-            app.manage(std::sync::Arc::new(services::app_update::AppUpdate::new(
-                std::sync::Arc::new(infra::updater::Plugin::new(commands::updates::updater_factory(app.handle()))),
-                commands::updates::update_event_sink(app.handle()),
+            app.manage(std::sync::Arc::new(services::pages::app_update::AppUpdate::new(
+                std::sync::Arc::new(infra::updater::Plugin::new(commands::window::updates::updater_factory(app.handle()))),
+                commands::window::updates::update_event_sink(app.handle()),
                 !tauri::is_dev(),
             )));
             // Its six-hour clock, for a window left open all day.
-            let updates = app.state::<std::sync::Arc<services::app_update::AppUpdate>>().inner().clone();
+            let updates = app.state::<std::sync::Arc<services::pages::app_update::AppUpdate>>().inner().clone();
             updates.watch();
             let resources = app.path().resource_dir().ok();
-            let model = infra::local_embeddings::LocalEmbeddings::new(
-                infra::local_embeddings::bundled_model_dir(resources.as_deref()),
-                infra::local_embeddings::DEFAULT_IDLE_UNLOAD,
+            let model = infra::llm::local_embeddings::LocalEmbeddings::new(
+                infra::llm::local_embeddings::bundled_model_dir(resources.as_deref()),
+                infra::llm::local_embeddings::DEFAULT_IDLE_UNLOAD,
             );
             let index_dir = infra::app_dir::ensure()?.join("index");
-            app.manage(std::sync::Arc::new(services::workspace_index::WorkspaceIndex::new(
+            app.manage(std::sync::Arc::new(services::index::workspace_index::WorkspaceIndex::new(
                 index_dir,
                 std::sync::Arc::new(model),
             )));
             // The main window, or a viewer per Markdown file the launch was
             // for: on the command line, or — macOS — sent before `Ready`.
-            let mut files = app.state::<std::sync::Arc<commands::viewer::Viewers>>().take_early();
+            let mut files = app.state::<std::sync::Arc<commands::window::viewer::Viewers>>().take_early();
             let cwd = std::env::current_dir().unwrap_or_default();
-            files.extend(commands::viewer::markdown_args(std::env::args_os(), &cwd));
+            files.extend(commands::window::viewer::markdown_args(std::env::args_os(), &cwd));
             open_launch(app.handle(), files);
             #[cfg(debug_assertions)]
             prototype_probe::start(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::viewer::viewer_file,
-            commands::prototype::prototype_reveal,
-            commands::prototype::prototype_restore,
-            commands::prototype::prototype_canvas,
-            commands::prototype::prototype_layout_save,
-            commands::prototype::prototype_export,
-            commands::prototype::prototype_assets,
-            commands::prototype::prototype_asset_add,
-            commands::prototype::prototype_asset_remove,
-            commands::http::http_send,
-            commands::http::http_response_last,
-            commands::http::http_response_save,
-            commands::http::http_collection_list,
-            commands::http::http_collection_new,
-            commands::http::http_collection_delete,
-            commands::http::http_request_save,
-            commands::http::http_script_save,
-            commands::http::http_item_add,
-            commands::http::http_item_rename,
-            commands::http::http_item_delete,
-            commands::http::http_item_move,
-            commands::http::http_item_shift,
-            commands::http::http_set,
-            commands::http::http_set_row_save,
-            commands::http::http_set_row_delete,
-            commands::http::http_set_key_rename,
-            commands::http::http_set_rename,
-            commands::http::http_set_delete,
-            commands::http::http_import,
-            commands::http::http_export_collection,
-            commands::http::http_export_environment,
-            commands::http::http_environment_list,
-            commands::http::http_environment_save,
-            commands::http::http_environment_delete,
-            commands::http::http_certs,
-            commands::http::http_cert_add,
-            commands::http::http_cert_delete,
-            commands::http::http_cert_export,
-            commands::http::http_cert_fetch,
-            commands::http::http_environment_secret,
-            commands::http::http_history_list,
-            commands::http::http_cookies,
-            commands::http::http_cookie_delete,
-            commands::http::http_cookies_clear,
-            commands::http::http_scripts,
-            commands::http::http_scripts_set,
-            commands::http::http_drafts,
-            commands::http::http_draft_apply,
-            commands::http::http_draft_reject,
-            commands::http::http_parse_curl,
-            commands::artifacts::artifact_list,
-            commands::artifacts::artifact_free_space,
-            commands::artifacts::artifact_files,
-            commands::artifacts::artifact_read,
-            commands::artifacts::artifact_save_as,
-            commands::artifacts::artifact_rename,
-            commands::artifacts::artifact_reveal,
-            commands::viewer::viewer_text_scale_get,
-            commands::viewer::viewer_text_scale_set,
-            commands::viewer::viewer_ui_language_get,
-            commands::updates::app_update_status,
-            commands::updates::app_update_auto,
-            commands::updates::app_update_check,
-            commands::updates::app_update_download,
-            commands::updates::app_update_install,
-            commands::workspace::workspaces_restore,
-            commands::workspace::workspace_add,
-            commands::workspace::workspace_close,
-            commands::workspace::workspaces_list,
-            commands::workspace::workspace_current,
-            commands::workspace::workspace_branch,
-            commands::workspace::workspace_worktree_of,
-            commands::git::git_changes,
-            commands::git::git_totals,
-            commands::git::git_stage,
-            commands::git::git_unstage,
-            commands::git::git_commit,
-            commands::git::git_commit_message,
-            commands::git::git_history,
-            commands::git::git_branches,
-            commands::git::git_checkout,
-            commands::git::git_worktree_add,
-            commands::git::git_worktree_check,
-            commands::git::git_worktree_remove,
-            commands::git::file_view,
-            commands::files::workspace_list,
-            commands::files::file_write,
-            commands::images::image_prepare,
-            commands::images::image_prepare_file,
-            commands::workspace::workspace_recent,
-            commands::workspace::workspace_forget,
-            commands::workspace::workspace_index_status,
-            commands::chat::chat_start,
-            commands::chat::chat_resume,
-            commands::chat::chat_cancel,
-            commands::wake::chat_adopt_turn,
-            commands::chat::chat_preview,
-            commands::rewind::rewind_preview,
-            commands::rewind::rewind_apply,
-            commands::chat::chat_compact,
-            commands::chat::chat_branch_summary,
-            commands::chat::chat_steer,
-            commands::chat::chat_cancel_steer,
-            commands::approval::approval_always_allow,
-            commands::approval::approval_set_mode,
-            commands::approval::approval_restore,
-            commands::approval::approval_remember_get,
-            commands::approval::approval_remember_set,
-            commands::approval::chat_set_mode,
-            commands::approval::chat_mode,
-            commands::chat::next_prompt_log,
-            commands::chat::next_prompt_sent,
-            commands::chat::chat_context_usage,
-            commands::plain_chat::plain_chat_roles,
-            commands::plain_chat::plain_chat_send,
-            commands::plain_chat::plain_chat_resume,
-            commands::plain_chat::plain_chat_always_allow,
-            commands::plain_chat::plain_chat_preview,
-            commands::plain_chat::plain_chat_cancel,
-            commands::plain_chat::plain_chat_list,
-            commands::plain_chat::plain_chat_save,
-            commands::plain_chat::plain_chat_context_usage,
-            commands::plain_chat::plain_chat_compact,
-            commands::chat_history::chat_list,
-            commands::chat_history::chat_load,
-            commands::chat_history::chat_save,
-            commands::chat_history::chat_journal_blocks,
-            commands::chat_history::chat_move_to_worktree,
-            commands::chat_history::chat_continue_in_worktree,
-            commands::chat_history::chat_generate_title,
-            commands::chat_history::chat_set_archived,
-            commands::chat_history::chat_model_set,
-            commands::chat_history::chat_set_pinned,
-            commands::chat_history::chat_group_list,
-            commands::chat_history::chat_group_create,
-            commands::chat_history::chat_group_rename,
-            commands::chat_history::chat_group_delete,
-            commands::chat_history::chat_set_group,
-            commands::chat_history::chat_delete,
-            commands::chat_history::chat_export,
-            commands::settings::llm_settings_get,
-            commands::settings::onboarding_set,
-            commands::settings::llm_provider_save,
-            commands::settings::llm_provider_remove,
-            commands::settings::llm_api_key_save,
-            commands::settings::web_search_backend_get,
-            commands::settings::web_search_backend_set,
-            commands::settings::shell_choices_get,
-            commands::settings::shell_set,
-            commands::settings::web_search_searxng_url_get,
-            commands::settings::web_search_searxng_url_set,
-            commands::settings::web_search_key_status,
-            commands::settings::web_search_key_save,
-            commands::settings::web_search_usage,
-            commands::settings::llm_key_store_set,
-            commands::settings::llm_active_provider_set,
-            commands::settings::llm_debug_logging_set,
-            commands::settings::llm_reply_language_set,
-            commands::settings::llm_agent_prompt_set,
-            commands::settings::llm_turn_limits_set,
-            commands::settings::ui_language_get,
-            commands::settings::ui_language_set,
-            commands::settings::kube_settings_get,
-            commands::settings::kubeconfig_save,
-            commands::settings::kubeconfig_remove,
-            commands::settings::kubeconfig_production_set,
-            commands::settings::kubeconfig_pick,
-            commands::settings::kube_contexts,
-            commands::settings::kube_namespaces,
-            commands::settings::kube_namespace_remember,
-            commands::settings::kube_changes,
-            commands::settings::kube_runbooks,
-            commands::kube_page::kube_page_pin,
-            commands::kube_page::kube_page_pin_set,
-            commands::kube_page::kube_page_setup,
-            commands::kube_page::kube_page_pods,
-            commands::kube_page::kube_page_deployments,
-            commands::kube_page::kube_page_pod,
-            commands::kube_page::kube_page_logs,
-            commands::kube_page::kube_log_live,
-            commands::kube_page::kube_log_control,
-            commands::kube_page::kube_page_manifest,
-            commands::kube_page::kube_page_scale_preview,
-            commands::kube_page::kube_page_scale,
-            commands::kube_page::kube_page_restart_preview,
-            commands::kube_page::kube_page_restart,
-            commands::kube_page::kube_page_apply_preview,
-            commands::kube_page::kube_page_apply,
-            commands::kube_page::kube_page_follow,
-            commands::kube_page::kube_page_unfollow,
-            commands::settings::llm_models_list,
-            commands::settings::llm_models_probe,
-            commands::settings::provider_meter,
-            commands::skills::skills_list,
-            commands::skills::skill_read,
-            commands::catalog::catalog_list,
-            commands::catalog::catalog_install,
-            commands::catalog::catalog_remove,
-            commands::catalog::catalog_preview,
-            commands::catalog::catalog_update_preview,
-            commands::catalog::catalog_update,
-            commands::slash_commands::slash_commands_list,
-            commands::folder_trust::folder_trust_get,
-            commands::folder_trust::folder_trust_set,
-            commands::mcp::mcp_config_get,
-            commands::mcp::mcp_config_save,
-            commands::mcp::mcp_server_set_enabled,
-            commands::mcp::mcp_tool_set_shown,
-            commands::mcp::mcp_server_connect,
-            commands::mcp::mcp_prompts,
-            commands::mcp::mcp_prompts_start,
-            commands::mcp::mcp_prompt_get,
-            commands::chat::chat_answer_mcp_question,
-            commands::hooks::hooks_config_get,
-            commands::hooks::hooks_config_save,
-            commands::processes::processes_list,
-            commands::processes::processes_running,
-            commands::processes::process_stop,
-            commands::agents::agents_list,
-            commands::board::board_list,
-            commands::board::board_change,
-            commands::meeting::meeting_list,
-            commands::meeting::meeting_get,
-            commands::meeting::meeting_delete,
-            commands::meeting::meeting_rename_speaker,
-            commands::meeting::meeting_voices,
-            commands::meeting::meeting_voice_delete,
-            commands::meeting::meeting_process,
-            commands::meeting::meeting_summarize,
-            commands::meeting::meeting_write_document,
-            commands::meeting::meeting_delete_document,
-            commands::meeting::meeting_stop,
-            commands::dictation::dictation_start,
-            commands::dictation::dictation_stop,
-            commands::dictation::dictation_cancel,
-            commands::meeting::meeting_job,
-            commands::meeting::meeting_record_start,
-            commands::meeting::meeting_record_stop,
-            commands::meeting::meeting_record_mute,
-            commands::meeting::meeting_recording,
-            commands::meeting::meeting_recordings,
-            commands::meeting::meeting_process_recording,
-            commands::meeting::meeting_recording_delete,
-            commands::meeting::meeting_recording_access,
-            commands::meeting::meeting_recording_access_request,
-            commands::meeting::meeting_recording_access_settings,
-            commands::meeting::meeting_denoise_get,
-            commands::meeting::meeting_denoise_set,
-            commands::meeting::meeting_microphones,
-            commands::meeting::meeting_microphone_get,
-            commands::meeting::meeting_microphone_set,
-            commands::meeting::meeting_auto_process_get,
-            commands::meeting::meeting_auto_process_set,
-            commands::features::features_list,
-            commands::features::features_set,
-            commands::features::features_set_tools,
-            commands::features::features_set_layout_switch,
-            commands::features::features_delete_data,
-            commands::keyboard_layout::keyboard_layout_set,
-            commands::kafka::kafka_connections,
-            commands::kafka::kafka_connection_save,
-            commands::kafka::kafka_connection_delete,
-            commands::kafka::kafka_connection_check,
-            commands::kafka::kafka_topics,
-            commands::kafka::kafka_set_favorite,
-            commands::kafka::kafka_messages,
-            commands::kafka::kafka_produce,
-            commands::kafka::kafka_live_start,
-            commands::kafka::kafka_live_stop,
-            commands::pull_requests::code_hosts,
-            commands::pull_requests::code_host_save,
-            commands::pull_requests::code_host_delete,
-            commands::pull_requests::code_host_detect,
-            commands::pull_requests::code_host_fetch_cert,
-            commands::pull_requests::pull_request,
-            commands::pull_requests::pull_request_create,
-            commands::pull_requests::pull_request_approve,
-            commands::pull_requests::pull_request_merge,
-            commands::pull_requests::pull_request_set_draft,
-            commands::pull_requests::pull_request_last,
-            commands::pull_requests::pull_request_git_changed,
-            commands::pull_requests::pull_request_watch,
-            commands::pull_requests::pull_request_unwatch,
-            commands::mongo::mongo_connections,
-            commands::mongo::mongo_connection_save,
-            commands::mongo::mongo_connection_delete,
-            commands::mongo::mongo_disconnect,
-            commands::mongo::mongo_connection_string,
-            commands::mongo::mongo_connection_test,
-            commands::mongo::mongo_databases,
-            commands::mongo::mongo_collections,
-            commands::mongo::mongo_find,
-            commands::mongo::mongo_find_more,
-            commands::mongo::mongo_find_close,
-            commands::mongo::mongo_count,
-            commands::mongo::mongo_aggregate,
-            commands::mongo::mongo_insert,
-            commands::mongo::mongo_replace,
-            commands::mongo::mongo_set_fields,
-            commands::mongo::mongo_filter_add,
-            commands::mongo::mongo_delete,
-            commands::mongo::mongo_indexes,
-            commands::mongo::mongo_index_create,
-            commands::mongo::mongo_index_drop,
-            commands::mongo::mongo_collection_create,
-            commands::mongo::mongo_collection_drop,
-            commands::agents::agent_stop,
-            commands::terminal::terminal_open,
-            commands::terminal::terminal_list,
-            commands::terminal::terminal_attach,
-            commands::terminal::terminal_detach,
-            commands::terminal::terminal_write,
-            commands::terminal::terminal_resize,
-            commands::terminal::terminal_close,
-            commands::skills::skills_set_enabled,
-            commands::skills::skills_set_source_enabled,
-            commands::skills::rules_list,
-            commands::skills::rules_set_enabled,
-            commands::tool_log::tool_log_query,
-            commands::tool_log::tool_log_clear,
-            commands::tool_log::tool_log_enabled_get,
-            commands::tool_log::tool_log_enabled_set,
-            commands::metrics::daily_metrics,
-            commands::logs::frontend_log_append,
-            commands::logs::logs_path,
+            commands::window::viewer::viewer_file,
+            commands::agents::prototype::prototype_reveal,
+            commands::agents::prototype::prototype_restore,
+            commands::agents::prototype::prototype_canvas,
+            commands::agents::prototype::prototype_layout_save,
+            commands::agents::prototype::prototype_export,
+            commands::agents::prototype::prototype_assets,
+            commands::agents::prototype::prototype_asset_add,
+            commands::agents::prototype::prototype_asset_remove,
+            commands::pages::http::http_send,
+            commands::pages::http::http_response_last,
+            commands::pages::http::http_response_save,
+            commands::pages::http::http_collection_list,
+            commands::pages::http::http_collection_new,
+            commands::pages::http::http_collection_delete,
+            commands::pages::http::http_request_save,
+            commands::pages::http::http_script_save,
+            commands::pages::http::http_item_add,
+            commands::pages::http::http_item_rename,
+            commands::pages::http::http_item_delete,
+            commands::pages::http::http_item_move,
+            commands::pages::http::http_item_shift,
+            commands::pages::http::http_set,
+            commands::pages::http::http_set_row_save,
+            commands::pages::http::http_set_row_delete,
+            commands::pages::http::http_set_key_rename,
+            commands::pages::http::http_set_rename,
+            commands::pages::http::http_set_delete,
+            commands::pages::http::http_import,
+            commands::pages::http::http_export_collection,
+            commands::pages::http::http_export_environment,
+            commands::pages::http::http_environment_list,
+            commands::pages::http::http_environment_save,
+            commands::pages::http::http_environment_delete,
+            commands::pages::http::http_certs,
+            commands::pages::http::http_cert_add,
+            commands::pages::http::http_cert_delete,
+            commands::pages::http::http_cert_export,
+            commands::pages::http::http_cert_fetch,
+            commands::pages::http::http_environment_secret,
+            commands::pages::http::http_history_list,
+            commands::pages::http::http_cookies,
+            commands::pages::http::http_cookie_delete,
+            commands::pages::http::http_cookies_clear,
+            commands::pages::http::http_scripts,
+            commands::pages::http::http_scripts_set,
+            commands::pages::http::http_drafts,
+            commands::pages::http::http_draft_apply,
+            commands::pages::http::http_draft_reject,
+            commands::pages::http::http_parse_curl,
+            commands::agents::artifacts::artifact_list,
+            commands::agents::artifacts::artifact_free_space,
+            commands::agents::artifacts::artifact_files,
+            commands::agents::artifacts::artifact_read,
+            commands::agents::artifacts::artifact_save_as,
+            commands::agents::artifacts::artifact_rename,
+            commands::agents::artifacts::artifact_reveal,
+            commands::window::viewer::viewer_text_scale_get,
+            commands::window::viewer::viewer_text_scale_set,
+            commands::window::viewer::viewer_ui_language_get,
+            commands::window::updates::app_update_status,
+            commands::window::updates::app_update_auto,
+            commands::window::updates::app_update_check,
+            commands::window::updates::app_update_download,
+            commands::window::updates::app_update_install,
+            commands::workspace::workspace::workspaces_restore,
+            commands::workspace::workspace::workspace_add,
+            commands::workspace::workspace::workspace_close,
+            commands::workspace::workspace::workspaces_list,
+            commands::workspace::workspace::workspace_current,
+            commands::workspace::workspace::workspace_branch,
+            commands::workspace::workspace::workspace_worktree_of,
+            commands::workspace::git::git_changes,
+            commands::workspace::git::git_totals,
+            commands::workspace::git::git_stage,
+            commands::workspace::git::git_unstage,
+            commands::workspace::git::git_commit,
+            commands::workspace::git::git_commit_message,
+            commands::workspace::git::git_history,
+            commands::workspace::git::git_branches,
+            commands::workspace::git::git_checkout,
+            commands::workspace::git::git_worktree_add,
+            commands::workspace::git::git_worktree_check,
+            commands::workspace::git::git_worktree_remove,
+            commands::workspace::git::file_view,
+            commands::workspace::files::workspace_list,
+            commands::workspace::files::file_write,
+            commands::chat::images::image_prepare,
+            commands::chat::images::image_prepare_file,
+            commands::workspace::workspace::workspace_recent,
+            commands::workspace::workspace::workspace_forget,
+            commands::workspace::workspace::workspace_index_status,
+            commands::chat::chat::chat_start,
+            commands::chat::chat::chat_resume,
+            commands::chat::chat::chat_cancel,
+            commands::agents::wake::chat_adopt_turn,
+            commands::chat::chat::chat_preview,
+            commands::chat::rewind::rewind_preview,
+            commands::chat::rewind::rewind_apply,
+            commands::chat::chat::chat_compact,
+            commands::chat::chat::chat_branch_summary,
+            commands::chat::chat::chat_steer,
+            commands::chat::chat::chat_cancel_steer,
+            commands::chat::approval::approval_always_allow,
+            commands::chat::approval::approval_set_mode,
+            commands::chat::approval::approval_restore,
+            commands::chat::approval::approval_remember_get,
+            commands::chat::approval::approval_remember_set,
+            commands::chat::approval::chat_set_mode,
+            commands::chat::approval::chat_mode,
+            commands::chat::chat::next_prompt_log,
+            commands::chat::chat::next_prompt_sent,
+            commands::chat::chat::chat_context_usage,
+            commands::chat::plain_chat::plain_chat_roles,
+            commands::chat::plain_chat::plain_chat_send,
+            commands::chat::plain_chat::plain_chat_resume,
+            commands::chat::plain_chat::plain_chat_always_allow,
+            commands::chat::plain_chat::plain_chat_preview,
+            commands::chat::plain_chat::plain_chat_cancel,
+            commands::chat::plain_chat::plain_chat_list,
+            commands::chat::plain_chat::plain_chat_save,
+            commands::chat::plain_chat::plain_chat_context_usage,
+            commands::chat::plain_chat::plain_chat_compact,
+            commands::chat::chat_history::chat_list,
+            commands::chat::chat_history::chat_load,
+            commands::chat::chat_history::chat_save,
+            commands::chat::chat_history::chat_journal_blocks,
+            commands::chat::chat_history::chat_move_to_worktree,
+            commands::chat::chat_history::chat_continue_in_worktree,
+            commands::chat::chat_history::chat_generate_title,
+            commands::chat::chat_history::chat_set_archived,
+            commands::chat::chat_history::chat_model_set,
+            commands::chat::chat_history::chat_set_pinned,
+            commands::chat::chat_history::chat_group_list,
+            commands::chat::chat_history::chat_group_create,
+            commands::chat::chat_history::chat_group_rename,
+            commands::chat::chat_history::chat_group_delete,
+            commands::chat::chat_history::chat_set_group,
+            commands::chat::chat_history::chat_delete,
+            commands::chat::chat_history::chat_export,
+            commands::window::settings::llm_settings_get,
+            commands::window::settings::onboarding_set,
+            commands::window::settings::llm_provider_save,
+            commands::window::settings::llm_provider_remove,
+            commands::window::settings::llm_api_key_save,
+            commands::window::settings::web_search_backend_get,
+            commands::window::settings::web_search_backend_set,
+            commands::window::settings::shell_choices_get,
+            commands::window::settings::shell_set,
+            commands::window::settings::web_search_searxng_url_get,
+            commands::window::settings::web_search_searxng_url_set,
+            commands::window::settings::web_search_key_status,
+            commands::window::settings::web_search_key_save,
+            commands::window::settings::web_search_usage,
+            commands::window::settings::llm_key_store_set,
+            commands::window::settings::llm_active_provider_set,
+            commands::window::settings::llm_debug_logging_set,
+            commands::window::settings::llm_reply_language_set,
+            commands::window::settings::llm_agent_prompt_set,
+            commands::window::settings::llm_turn_limits_set,
+            commands::window::settings::ui_language_get,
+            commands::window::settings::ui_language_set,
+            commands::window::settings::kube_settings_get,
+            commands::window::settings::kubeconfig_save,
+            commands::window::settings::kubeconfig_remove,
+            commands::window::settings::kubeconfig_production_set,
+            commands::window::settings::kubeconfig_pick,
+            commands::window::settings::kube_contexts,
+            commands::window::settings::kube_namespaces,
+            commands::window::settings::kube_namespace_remember,
+            commands::window::settings::kube_changes,
+            commands::window::settings::kube_runbooks,
+            commands::pages::kube_page::kube_page_pin,
+            commands::pages::kube_page::kube_page_pin_set,
+            commands::pages::kube_page::kube_page_setup,
+            commands::pages::kube_page::kube_page_pods,
+            commands::pages::kube_page::kube_page_deployments,
+            commands::pages::kube_page::kube_page_pod,
+            commands::pages::kube_page::kube_page_logs,
+            commands::pages::kube_page::kube_log_live,
+            commands::pages::kube_page::kube_log_control,
+            commands::pages::kube_page::kube_page_manifest,
+            commands::pages::kube_page::kube_page_scale_preview,
+            commands::pages::kube_page::kube_page_scale,
+            commands::pages::kube_page::kube_page_restart_preview,
+            commands::pages::kube_page::kube_page_restart,
+            commands::pages::kube_page::kube_page_apply_preview,
+            commands::pages::kube_page::kube_page_apply,
+            commands::pages::kube_page::kube_page_follow,
+            commands::pages::kube_page::kube_page_unfollow,
+            commands::window::settings::llm_models_list,
+            commands::window::settings::llm_models_probe,
+            commands::window::settings::provider_meter,
+            commands::agents::skills::skills_list,
+            commands::agents::skills::skill_read,
+            commands::window::catalog::catalog_list,
+            commands::window::catalog::catalog_install,
+            commands::window::catalog::catalog_remove,
+            commands::window::catalog::catalog_preview,
+            commands::window::catalog::catalog_update_preview,
+            commands::window::catalog::catalog_update,
+            commands::chat::slash_commands::slash_commands_list,
+            commands::workspace::folder_trust::folder_trust_get,
+            commands::workspace::folder_trust::folder_trust_set,
+            commands::agents::mcp::mcp_config_get,
+            commands::agents::mcp::mcp_config_save,
+            commands::agents::mcp::mcp_server_set_enabled,
+            commands::agents::mcp::mcp_tool_set_shown,
+            commands::agents::mcp::mcp_server_connect,
+            commands::agents::mcp::mcp_prompts,
+            commands::agents::mcp::mcp_prompts_start,
+            commands::agents::mcp::mcp_prompt_get,
+            commands::chat::chat::chat_answer_mcp_question,
+            commands::agents::hooks::hooks_config_get,
+            commands::agents::hooks::hooks_config_save,
+            commands::window::processes::processes_list,
+            commands::window::processes::processes_running,
+            commands::window::processes::process_stop,
+            commands::agents::agents::agents_list,
+            commands::pages::board::board_list,
+            commands::pages::board::board_change,
+            commands::agents::meeting::meeting_list,
+            commands::agents::meeting::meeting_get,
+            commands::agents::meeting::meeting_delete,
+            commands::agents::meeting::meeting_rename_speaker,
+            commands::agents::meeting::meeting_voices,
+            commands::agents::meeting::meeting_voice_delete,
+            commands::agents::meeting::meeting_process,
+            commands::agents::meeting::meeting_summarize,
+            commands::agents::meeting::meeting_write_document,
+            commands::agents::meeting::meeting_delete_document,
+            commands::agents::meeting::meeting_stop,
+            commands::agents::dictation::dictation_start,
+            commands::agents::dictation::dictation_stop,
+            commands::agents::dictation::dictation_cancel,
+            commands::agents::meeting::meeting_job,
+            commands::agents::meeting::meeting_record_start,
+            commands::agents::meeting::meeting_record_stop,
+            commands::agents::meeting::meeting_record_mute,
+            commands::agents::meeting::meeting_recording,
+            commands::agents::meeting::meeting_recordings,
+            commands::agents::meeting::meeting_process_recording,
+            commands::agents::meeting::meeting_recording_delete,
+            commands::agents::meeting::meeting_recording_access,
+            commands::agents::meeting::meeting_recording_access_request,
+            commands::agents::meeting::meeting_recording_access_settings,
+            commands::agents::meeting::meeting_denoise_get,
+            commands::agents::meeting::meeting_denoise_set,
+            commands::agents::meeting::meeting_microphones,
+            commands::agents::meeting::meeting_microphone_get,
+            commands::agents::meeting::meeting_microphone_set,
+            commands::agents::meeting::meeting_auto_process_get,
+            commands::agents::meeting::meeting_auto_process_set,
+            commands::window::features::features_list,
+            commands::window::features::features_set,
+            commands::window::features::features_set_tools,
+            commands::window::features::features_set_layout_switch,
+            commands::window::features::features_delete_data,
+            commands::window::keyboard_layout::keyboard_layout_set,
+            commands::pages::kafka::kafka_connections,
+            commands::pages::kafka::kafka_connection_save,
+            commands::pages::kafka::kafka_connection_delete,
+            commands::pages::kafka::kafka_connection_check,
+            commands::pages::kafka::kafka_topics,
+            commands::pages::kafka::kafka_set_favorite,
+            commands::pages::kafka::kafka_messages,
+            commands::pages::kafka::kafka_produce,
+            commands::pages::kafka::kafka_live_start,
+            commands::pages::kafka::kafka_live_stop,
+            commands::workspace::pull_requests::code_hosts,
+            commands::workspace::pull_requests::code_host_save,
+            commands::workspace::pull_requests::code_host_delete,
+            commands::workspace::pull_requests::code_host_detect,
+            commands::workspace::pull_requests::code_host_fetch_cert,
+            commands::workspace::pull_requests::pull_request,
+            commands::workspace::pull_requests::pull_request_create,
+            commands::workspace::pull_requests::pull_request_approve,
+            commands::workspace::pull_requests::pull_request_merge,
+            commands::workspace::pull_requests::pull_request_set_draft,
+            commands::workspace::pull_requests::pull_request_last,
+            commands::workspace::pull_requests::pull_request_git_changed,
+            commands::workspace::pull_requests::pull_request_watch,
+            commands::workspace::pull_requests::pull_request_unwatch,
+            commands::pages::mongo::mongo_connections,
+            commands::pages::mongo::mongo_connection_save,
+            commands::pages::mongo::mongo_connection_delete,
+            commands::pages::mongo::mongo_disconnect,
+            commands::pages::mongo::mongo_connection_string,
+            commands::pages::mongo::mongo_connection_test,
+            commands::pages::mongo::mongo_databases,
+            commands::pages::mongo::mongo_collections,
+            commands::pages::mongo::mongo_find,
+            commands::pages::mongo::mongo_find_more,
+            commands::pages::mongo::mongo_find_close,
+            commands::pages::mongo::mongo_count,
+            commands::pages::mongo::mongo_aggregate,
+            commands::pages::mongo::mongo_insert,
+            commands::pages::mongo::mongo_replace,
+            commands::pages::mongo::mongo_set_fields,
+            commands::pages::mongo::mongo_filter_add,
+            commands::pages::mongo::mongo_delete,
+            commands::pages::mongo::mongo_indexes,
+            commands::pages::mongo::mongo_index_create,
+            commands::pages::mongo::mongo_index_drop,
+            commands::pages::mongo::mongo_collection_create,
+            commands::pages::mongo::mongo_collection_drop,
+            commands::agents::agents::agent_stop,
+            commands::window::terminal::terminal_open,
+            commands::window::terminal::terminal_list,
+            commands::window::terminal::terminal_attach,
+            commands::window::terminal::terminal_detach,
+            commands::window::terminal::terminal_write,
+            commands::window::terminal::terminal_resize,
+            commands::window::terminal::terminal_close,
+            commands::agents::skills::skills_set_enabled,
+            commands::agents::skills::skills_set_source_enabled,
+            commands::agents::skills::rules_list,
+            commands::agents::skills::rules_set_enabled,
+            commands::chat::tool_log::tool_log_query,
+            commands::chat::tool_log::tool_log_clear,
+            commands::chat::tool_log::tool_log_enabled_get,
+            commands::chat::tool_log::tool_log_enabled_set,
+            commands::window::metrics::daily_metrics,
+            commands::window::logs::frontend_log_append,
+            commands::window::logs::logs_path,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -615,7 +615,7 @@ pub fn run() {
             // A file opened with the app, at launch or while it runs.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = &event {
-                commands::viewer::open(app, commands::viewer::markdown_urls(urls));
+                commands::window::viewer::open(app, commands::window::viewer::markdown_urls(urls));
             }
             // The Dock icon, clicked with only viewers open.
             #[cfg(target_os = "macos")]
@@ -630,13 +630,13 @@ pub fn run() {
             // and exit, and this does not leave that to them.
             if let tauri::RunEvent::Exit = event {
                 use tauri::Manager;
-                app.state::<std::sync::Arc<services::mcp_servers::McpServers>>().stop_all();
-                app.state::<std::sync::Arc<infra::background::Processes>>().stop_all();
-                app.state::<std::sync::Arc<infra::terminal::Terminals>>().close_all();
+                app.state::<std::sync::Arc<services::agents::mcp_servers::McpServers>>().stop_all();
+                app.state::<std::sync::Arc<infra::process::background::Processes>>().stop_all();
+                app.state::<std::sync::Arc<infra::process::terminal::Terminals>>().close_all();
                 // The recognition process would also see its stdin close; a kill is
                 // now. A recording gets its sizes put in, or it reads as nothing.
-                app.state::<std::sync::Arc<services::meeting_notes::MeetingNotes>>().stop_all();
-                app.state::<std::sync::Arc<services::dictation::Dictation>>().close();
+                app.state::<std::sync::Arc<services::pages::meeting_notes::MeetingNotes>>().stop_all();
+                app.state::<std::sync::Arc<services::chat::dictation::Dictation>>().close();
             }
         });
 }

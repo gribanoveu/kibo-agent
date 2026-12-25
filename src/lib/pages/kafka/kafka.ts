@@ -2,16 +2,16 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "../../ui/backend";
 
-// The Kafka page's IPC, one wrapper per command in `src-tauri/src/commands/kafka.rs`.
+// The Kafka page's IPC, one wrapper per command in `src-tauri/src/commands/pages/kafka.rs`.
 
-/** Mirrors `domain::kafka::SaslMechanism`. */
+/** Mirrors `domain::pages::kafka::SaslMechanism`. */
 export type SaslMechanism = "plain" | "scramSha256" | "scramSha512";
 
-/** Mirrors `domain::kafka::Sasl` — the password only ever travels one way. */
+/** Mirrors `domain::pages::kafka::Sasl` — the password only ever travels one way. */
 export type Sasl = { mechanism: SaslMechanism; username: string; password: string };
 
 /**
- * Mirrors `domain::kafka::Connection`: what the form sends and the sealed file
+ * Mirrors `domain::pages::kafka::Connection`: what the form sends and the sealed file
  * keeps. An edit with an empty password keeps the saved one; no `sasl` at all
  * turns the login off.
  */
@@ -26,7 +26,7 @@ export type Connection = {
   agent: boolean;
 };
 
-/** Mirrors `domain::kafka::ConnectionView`: never the password. */
+/** Mirrors `domain::pages::kafka::ConnectionView`: never the password. */
 export type ConnectionView = {
   id: string;
   name: string;
@@ -39,7 +39,7 @@ export type ConnectionView = {
   agent: boolean;
 };
 
-/** Mirrors `domain::kafka::PartitionView`. `earliest` is the first offset still stored. */
+/** Mirrors `domain::pages::kafka::PartitionView`. `earliest` is the first offset still stored. */
 export type PartitionView = {
   partition: number;
   leader: number | null;
@@ -49,16 +49,16 @@ export type PartitionView = {
   latest: number;
 };
 
-/** Mirrors `domain::kafka::TopicView`. */
+/** Mirrors `domain::pages::kafka::TopicView`. */
 export type TopicView = { name: string; internal: boolean; partitions: PartitionView[] };
 
-/** How many topics one page carries — `services::kafka::PAGE_SIZE`. */
+/** How many topics one page carries — `services::pages::kafka::PAGE_SIZE`. */
 export const TOPIC_PAGE = 100;
 
-/** Mirrors `domain::kafka::TopicList`: one page, and how many matched in all. */
+/** Mirrors `domain::pages::kafka::TopicList`: one page, and how many matched in all. */
 export type TopicList = { topics: TopicView[]; total: number; favorites: string[] };
 
-/** What a message's bytes turned out to be (mirrors `domain::kafka::ValueView`). */
+/** What a message's bytes turned out to be (mirrors `domain::pages::kafka::ValueView`). */
 export type ValueView =
   | { kind: "empty" }
   | { kind: "json"; text: string; truncated: boolean }
@@ -66,7 +66,7 @@ export type ValueView =
   | { kind: "text"; text: string; truncated: boolean }
   | { kind: "hex"; text: string; size: number; truncated: boolean };
 
-/** Mirrors `domain::kafka::MessageView`. */
+/** Mirrors `domain::pages::kafka::MessageView`. */
 export type MessageView = {
   partition: number;
   offset: number;
@@ -77,7 +77,7 @@ export type MessageView = {
   headers: { name: string; value: string | null }[];
 };
 
-/** What to read (mirrors `domain::kafka::ReadSpec`): empty `partitions` is all of them. */
+/** What to read (mirrors `domain::pages::kafka::ReadSpec`): empty `partitions` is all of them. */
 export type ReadSpec = { topic: string; partitions: number[]; from: number | null; count: number };
 
 /** The text of a value, whichever way it was read. */
@@ -109,10 +109,10 @@ export async function kafkaTopics(connection: string, name?: string | null, page
   return invoke<TopicList>("kafka_topics", { connection, name: name ?? null, page, refresh });
 }
 
-/** What one send carries (mirrors `domain::kafka::ProduceSpec`): the value is text. */
+/** What one send carries (mirrors `domain::pages::kafka::ProduceSpec`): the value is text. */
 export type ProduceSpec = { topic: string; partition: number | null; key: string | null; headers: [string, string][]; value: string };
 
-/** Where a sent record landed (mirrors `domain::kafka::Produced`). */
+/** Where a sent record landed (mirrors `domain::pages::kafka::Produced`). */
 export type Produced = { partition: number; offset: number };
 
 /** Sends one record. A connection marked read-only refuses it. */
@@ -120,7 +120,7 @@ export async function kafkaProduce(connection: string, spec: ProduceSpec): Promi
   return invoke<Produced>("kafka_produce", { connection, spec });
 }
 
-/** One tick of a live read (mirrors `domain::kafka::LiveBatch`). */
+/** One tick of a live read (mirrors `domain::pages::kafka::LiveBatch`). */
 export type LiveBatch = { messages: MessageView[]; more: number; failed: string | null };
 
 /** Starts a live read; batches arrive at `onBatch`. Answers the id that stops it. */
@@ -144,7 +144,7 @@ export async function kafkaMessages(connection: string, spec: ReadSpec): Promise
  * The agent sent a record from a turn: a topic's messages changed outside the
  * page. A signal to re-read, not the new state — the payload names the
  * connection only (the backend's copy of this name is `KAFKA_EVENT` in
- * `commands/kafka.rs`).
+ * `commands/pages/kafka.rs`).
  */
 export const KAFKA_EVENT = "kafka:changed";
 

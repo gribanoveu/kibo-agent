@@ -8,7 +8,7 @@
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Runtime};
 
-use crate::domain::settings::UiLanguage;
+use crate::domain::ui::settings::UiLanguage;
 
 /// The menu bar's Quit, given to the window to decide (`lib.rs` answers it).
 pub const QUIT: &str = "quit";
@@ -42,7 +42,7 @@ const MENU_KEYS: &[&str] = &[
 
 /// The menu in the language the setting picks, `auto` following the system.
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let language = crate::infra::settings_store::load().unwrap_or_default().ui_language;
+    let language = crate::infra::stores::settings_store::load().unwrap_or_default().ui_language;
     build_in(app, language.resolve(sys_locale::get_locale().as_deref()))
 }
 

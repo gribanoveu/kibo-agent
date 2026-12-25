@@ -10,14 +10,14 @@
 
 ## Что уже есть
 
-- `src-tauri/src/infra/mongo_client.rs` — `MongoClients`: клиент на соединение, создаётся
+- `src-tauri/src/infra/mongo/mongo_client.rs` — `MongoClients`: клиент на соединение, создаётся
   лениво при первом вызове (`client`, строки 111–119); `forget(connection)` (123–126) уже
   сбрасывает клиент и открытые find'ы соединения; `forget_all` — при удалении данных функции.
   То есть «disconnect» на уровне инфраструктуры уже есть, не хватает команды и кнопки.
-- `src-tauri/src/services/mongo.rs` — `client()` (108–110) читает URI из sealed-хранилища
+- `src-tauri/src/services/pages/mongo.rs` — `client()` (108–110) читает URI из sealed-хранилища
   только при первом обращении; `databases`/`collections`/… идут через него. `save_connection`
   и `delete_connection` уже зовут `clients.forget`.
-- `src-tauri/src/commands/mongo.rs` — команды страницы; `mongo_find_close` показывает образец
+- `src-tauri/src/commands/pages/mongo.rs` — команды страницы; `mongo_find_close` показывает образец
   «закрыть то, что страница больше не читает». Отдельной команды disconnect нет.
 - `src/hooks/useMongo.ts` — `useMongoTree(connection, server)`: `useEffect` на
   `[connection, server]` сразу зовёт `refresh([])` → `mongoDatabases` → клиент. Именно это
@@ -28,8 +28,8 @@
 - `src/lib/mongo.ts` — обёртки команд; `forgetHistory(connection)` чистит localStorage.
 - `Dropdown` (`src/components/Dropdown.tsx`) — готовое меню для «⋯»; `MoreHorizontal` из
   lucide уже используется в страницах (Artifacts, Mongo-документы).
-- Тесты: `services/mongo.rs` — «a client is kept per connection until forgotten»;
-  `infra/mongo_client.rs` — `a_client_is_kept_per_connection_until_forgotten`;
+- Тесты: `services/pages/mongo.rs` — «a client is kept per connection until forgotten»;
+  `infra/mongo/mongo_client.rs` — `a_client_is_kept_per_connection_until_forgotten`;
   страница — `src/__tests__/mongo*.test.tsx`.
 - `docs/44-mongodb.md` — исходный план функции (M-1…M-8 сделаны); этот план — его
   продолжение по жизненному циклу клиента, не переписывает его решения.
@@ -67,7 +67,7 @@ URI (`server`) переводят дерево в «спящее» состоя�
 
 ### 3. Disconnect сбрасывает клиент и закрывает то, что читало соединение
 
-Команда `mongo_disconnect(connection)` → `services::mongo::disconnect` →
+Команда `mongo_disconnect(connection)` → `services::pages::mongo::disconnect` →
 `clients.forget(connection)` (клиент + открытые find'ы). Фронтенд при disconnect закрывает
 вкладки этого соединения, сворачивает строку и чистит базы/коллекции; следующее раскрытие
 подключает заново. `forgetHistory` не зовётся (история фильтров переживает disconnect).
@@ -141,8 +141,8 @@ nothing не уходит. Отвергнуто: копировать маску
 
 ## Слои
 
-- `services/mongo.rs` — `disconnect(clients, connection)` (сценарий: forget).
-- `commands/mongo.rs` — `mongo_disconnect`, async через `blocking`; регистрация в `lib.rs`.
+- `services/pages/mongo.rs` — `disconnect(clients, connection)` (сценарий: forget).
+- `commands/pages/mongo.rs` — `mongo_disconnect`, async через `blocking`; регистрация в `lib.rs`.
 - `src/lib/mongo.ts` — `mongoDisconnect(connection)`.
 - `src/hooks/useMongo.ts` — `useMongoTree`: состояние `connected`, `connect()`,
   `disconnect()`; эффект без авто-`refresh`.
@@ -152,8 +152,8 @@ nothing не уходит. Отвергнуто: копировать маску
 
 ## Нарезка
 
-**LC-1. Backend: disconnect и строка для копирования — сделано.** `services::mongo::disconnect`,
-`services::mongo::connection_string`, команды `mongo_disconnect` и `mongo_connection_string`,
+**LC-1. Backend: disconnect и строка для копирования — сделано.** `services::pages::mongo::disconnect`,
+`services::pages::mongo::connection_string`, команды `mongo_disconnect` и `mongo_connection_string`,
 обёртки `mongoDisconnect` / `mongoConnectionString`. Тесты: сервис —
 disconnect сбрасывает клиент соединения и его find'ы, чужие клиенты остаются;
 `connection_string` возвращает сохранённую строку и ошибку для чужого id;
@@ -161,7 +161,7 @@ architecture и data_policy зелёные; команды в манифесте
 Мутационная проверка: 4 мутанта, все пойманы (disconnect — no-op; disconnect сбрасывает все;
 копирование отдаёт маску; копирование отдаёт пустое умолчание).
 Ревью сабагентом: 1 medium — абсолютные обещания «окно не видит пароль/URI» стали ложными;
-исправлено в заголовках `mongo_store.rs`/`services/mongo.rs`, описании фичи `features.rs`
+исправлено в заголовках `mongo_store.rs`/`services/pages/mongo.rs`, описании фичи `features.rs`
 и локалях en/ru (включая `ui.mongo.no_connections`): окно видит маску, полная строка —
 лишь при явном копировании. Метод хука и UI — в LC-2.
 Не проверено: живой сервер (`live_server`, `#[ignore]`) — сброс find'ов при disconnect

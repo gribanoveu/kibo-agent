@@ -3,7 +3,7 @@ import { inTauri, requireBackend } from "../ui/backend";
 
 // The user's hooks: their configuration, for the Hooks tab.
 
-/** Mirrors `domain::hooks::HookItem`. `problem` is why it will not run as written. */
+/** Mirrors `domain::agents::hooks::HookItem`. `problem` is why it will not run as written. */
 export type HookItem = {
   event: string;
   matcher: string;

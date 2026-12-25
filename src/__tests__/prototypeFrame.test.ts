@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { waitFor } from "@testing-library/react";
-import { connectFrame } from "../../src-tauri/src/infra/prototype_frame.js";
+import { connectFrame } from "../../src-tauri/src/infra/prototype/prototype_frame.js";
 
 function mount(deck: boolean) {
   const frame = document.createElement("section");
@@ -181,7 +181,7 @@ test("canvas comments follow the target, survive remount and stop reporting when
 });
 
 test("canvas comments read the nearest JSX source and the actual click from the injected pointer", async () => {
-  const script = await Bun.file(import.meta.dir + "/../../src-tauri/src/infra/prototype_pointer.js").text();
+  const script = await Bun.file(import.meta.dir + "/../../src-tauri/src/infra/prototype/prototype_pointer.js").text();
   const messages: unknown[] = [];
   const parent = { postMessage: (data: unknown) => messages.push(data) };
   const page = document.createElement("section");

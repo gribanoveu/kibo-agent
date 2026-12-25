@@ -22,8 +22,8 @@ English или Русский — и всё, что приложение пиш�
   ещё ~30 `format!` с текстом прямо в команде («the turn thread failed: …»), 189 команд с
   `Result<_, String>`. Фронтенд показывает это как есть (`String(e)` в хуках, больше всего
   в `useMeetings`, `usePlainChat`, `useAgentTurn`). Ошибки приходят и в событиях:
-  `IndexEvent::Failed { error: String }`, ошибка хода в `domain/turn.rs`.
-- **Тексты, которые пишет Rust для экрана:** описания функций в `domain/features.rs`
+  `IndexEvent::Failed { error: String }`, ошибка хода в `domain/chat/turn.rs`.
+- **Тексты, которые пишет Rust для экрана:** описания функций в `domain/ui/features.rs`
   (Catalog показывает `feature.description` как есть) и меню macOS — `Menu::default` в
   `lib.rs` (`app_menu`), из которого заменён только Quit. Меню Tauri не переводит: его
   пункты — английские строки muda.
@@ -33,7 +33,7 @@ English или Русский — и всё, что приложение пиш�
   отдельной работы на бэкенде не нужно.
 - **Даты и числа** форматируются со вшитой локалью `"en-US"`/`"en"`: `lib/mongo.ts`
   (включая `Intl.RelativeTimeFormat`), `lib/settings.ts`, `lib/usage.ts`.
-- **Настройки** — `domain::settings::AppSettings` в `settings.json`, в llm-секции уже лежит
+- **Настройки** — `domain::ui::settings::AppSettings` в `settings.json`, в llm-секции уже лежит
   `reply_language`; меняются через `settings_store::update`. Окно Markdown читает своё через
   собственные команды (`viewer_text_scale_get`, разрешение `allow-viewer-*` в
   `capabilities/viewer.json`).
@@ -97,7 +97,7 @@ English или Русский — и всё, что приложение пиш�
 ### 4. Язык — в `settings.json`, по умолчанию «как в системе»
 
 Новое поле `ui_language: auto | english | russian` — верхнее поле
-`domain::settings::AppSettings` (`reply_language` лежит в llm-секции и относится к модели,
+`domain::ui::settings::AppSettings` (`reply_language` лежит в llm-секции и относится к модели,
 не к интерфейсу), по умолчанию `auto` — язык системы (`navigator.language` во фронтенде,
 крейт `sys-locale` в Rust для меню); не русский и не английский — значит английский.
 Почему в файле настроек, а не в `localStorage`: язык нужен и Rust (меню), и второму окну
@@ -133,7 +133,7 @@ English или Русский — и всё, что приложение пиш�
 
 ### 6. Ошибки: `UiError` на границе, коды — у доменных перечислений
 
-- `domain/ui_error.rs`: `UiError { code, params: BTreeMap, message }` (LC-5 перенёс тип
+- `domain/ui/ui_error.rs`: `UiError { code, params: BTreeMap, message }` (LC-5 перенёс тип
   сюда из `commands/`: он нужен и событиям в `domain/`, а домен не может зависеть от
   границы). `impl From<String>`
   (код `raw`), чтобы 189 команд переходили с `Result<_, String>` механически и `?` с
@@ -198,14 +198,14 @@ English или Русский — и всё, что приложение пиш�
 
 ## Слои
 
-- `domain/settings.rs` — `UiLanguage`, поле `ui_language`.
-- `domain/ui_text.rs` — трейт `UiText`; реализации — рядом с каждым перечислением ошибок.
-- `domain/ui_error.rs` — `UiError`, `From<E: UiText>` и `From<String>`; `commands/ui_error.rs` —
+- `domain/ui/settings.rs` — `UiLanguage`, поле `ui_language`.
+- `domain/ui/ui_text.rs` — трейт `UiText`; реализации — рядом с каждым перечислением ошибок.
+- `domain/ui/ui_error.rs` — `UiError`, `From<E: UiText>` и `From<String>`; `commands/ui_error.rs` —
   переходные `From` для областей без кодов (LC-8, LC-9); команды меняют тип ошибки.
-- `lib.rs` — меню из каталога, пересборка по смене языка; `commands/settings.rs` —
+- `lib.rs` — меню из каталога, пересборка по смене языка; `commands/window/settings.rs` —
   сохранение языка, пересборка меню и сигнал `ui-language:changed` (`pub const`).
-- `commands/settings.rs`/`viewer.rs` — чтение языка для каждого окна.
-- `commands/viewer.rs` — `viewer_ui_language_get`, разрешение в `capabilities/viewer.json`.
+- `commands/window/settings.rs`/`viewer.rs` — чтение языка для каждого окна.
+- `commands/window/viewer.rs` — `viewer_ui_language_get`, разрешение в `capabilities/viewer.json`.
 - Фронтенд: `src/lib/i18n.ts` (хранилище языка, `useT`, `t`, `errorText`, `onUiLanguageChanged`,
   локаль для `Intl`),
   `src/locales/{en,ru}.json`, выбор языка в `components/Settings.tsx` через `Dropdown`.
@@ -221,9 +221,9 @@ English или Русский — и всё, что приложение пиш�
 
 **LC-1. Бэкенд: язык в настройках.** `UiLanguage` (`auto | english | russian`, по образцу
 `ReplyLanguage`) верхним полем `AppSettings`, по умолчанию `auto`;
-`ui_language_get`/`ui_language_set` в `commands/settings.rs` (запись через
+`ui_language_get`/`ui_language_set` в `commands/window/settings.rs` (запись через
 `settings_store::update`, сигнал `ui-language:changed` — `pub const` с тестом);
-`viewer_ui_language_get` в `commands/viewer.rs` и разрешение в `capabilities/viewer.json`;
+`viewer_ui_language_get` в `commands/window/viewer.rs` и разрешение в `capabilities/viewer.json`;
 типизированные обёртки в `src/lib/` — без UI. Тесты: serde по умолчанию и round-trip,
 сохранение и чтение настройки, имя канала; доступ окна viewer держит `architecture.rs`.
 — **сделано 2026-11-25.** Мутационная проверка: 8 мутантов, все пойманы (один не собрался
@@ -233,7 +233,7 @@ get отдаёт auto вместо сохранённого, set не сохра
 поля изменены. Ревью сабагентом: замечаний нет. Не проверено руками: UI-потребителя ещё нет
 (LC-5).
 
-**LC-2. Бэкенд: коды ошибок.** Трейт `UiText` в `domain/ui_text.rs`, исчерпывающие
+**LC-2. Бэкенд: коды ошибок.** Трейт `UiText` в `domain/ui/ui_text.rs`, исчерпывающие
 реализации у перечислений самых видимых мест: папки, настройки и ключи, провайдер, MCP,
 индекс, ход. Каталог `src/locales/en.json` с ключами `<область>.<вариант>`. Команды пока
 возвращают `String`. Тесты: каждый код `UiText` есть в `en.json`, параметры совпадают с
@@ -241,8 +241,8 @@ get отдаёт auto вместо сохранённого, set не сохра
 
 Уточнено по коду 2026-11-26:
 
-- **У папок нет перечисления** — ошибки собраны строками в `commands/workspace.rs` и
-  `commands/agent_state.rs`. Появляется `domain::workspace::WorkspaceError` (cannot_open,
+- **У папок нет перечисления** — ошибки собраны строками в `commands/workspace/workspace.rs` и
+  `commands/agents/agent_state.rs`. Появляется `domain::workspace::workspace::WorkspaceError` (cannot_open,
   not_a_folder, not_open, not_open_for_chat, cannot_use, no_folder_open, turn_running,
   folder_busy, lock_poisoned, recent_save); команды строят его и превращают в строку там же,
   тексты байт в байт прежние, сигнатуры помощников (`Result<_, String>`) не меняются.
@@ -316,7 +316,7 @@ debug-бандла: `Resources/ru.lproj/InfoPlist.strings`, `models/…`, `proto
 
 — **сделано 2026-11-28.** Что изменилось против записанного:
 
-- **`UiError` живёт в `domain/ui_error.rs`** (перенос из `commands/`): тот же тип нужен
+- **`UiError` живёт в `domain/ui/ui_error.rs`** (перенос из `commands/`): тот же тип нужен
   `IndexEvent::Failed` и `TurnFailure`, а `domain` не может зависеть от границы. Параметры —
   объект (`BTreeMap`), а не список: `t(code, params)` подставляет по имени. `message` —
   английский текст `#[error]`, его видит лог и запасной путь окна.
@@ -608,8 +608,8 @@ running», `[from]`, `[what to focus on]`, «— from {server}» для пром
 `GitChangesError`, `MeetingError`, `MongoError`, `PrototypeError`, `ToolCallLogError`), и у
 `KubeError`, `SkillError`, `FileTreeError`, `HooksConfigError`, `ToolError`, `WebSearchError` нет
 `UiText` вовсе — это следующий шаг, по одному enum'у с ключами и тестом на варианты; три отказа
-строкой (`commands/viewer.rs`, `commands/chat_history.rs`, `commands/meeting.rs`) ждут того же;
-заметки хода через `append_note` (`services/llm_chat/notes.rs`) идут без строки `[Reply in …]`;
+строкой (`commands/window/viewer.rs`, `commands/chat/chat_history.rs`, `commands/agents/meeting.rs`) ждут того же;
+заметки хода через `append_note` (`services/chat/llm_chat/notes.rs`) идут без строки `[Reply in …]`;
 `/review` читает язык из настроек в момент вызова, а ход держит его в сессии.
 
 Правило записано в `AGENTS.md` (раздел UI). **Не сделано:** запись в `CHANGELOG.md` — она уходит с
@@ -633,7 +633,7 @@ running», `[from]`, `[what to focus on]`, «— from {server}» для пром
 
 ## Остатки: LC-11…LC-15
 
-- **LC-11. Отказы без кода — сделано 2026-11-30.** `domain/viewer.rs` завёл `ViewerError::NoFile`
+- **LC-11. Отказы без кода — сделано 2026-11-30.** `domain/ui/viewer.rs` завёл `ViewerError::NoFile`
   (код `viewer.no_file`) вместо `ok_or("this window has no file")`; отказ «папка чата не на ветке git»
   стал `WorktreeError::NoBranch` (`worktree.no_branch`) — он и по смыслу про worktree. Оба в
   `ui_samples()` и в списке `architecture.rs`, ключи в обоих каталогах. Мутант: код, которого нет в
@@ -659,7 +659,7 @@ running», `[from]`, `[what to focus on]`, «— from {server}» для пром
   `an array of conditions` — они наши, но их перевод требует вариантов у `ParseError` и enum'а полей:
   это отдельный шаг, LC-12d.
 - **LC-12c. Остальные области — сделано 2026-11-30.** `MeetingError` (24 кода, вместе с новым
-  вариантом `NoSystemSetting` вместо отказа строкой в `commands/meeting.rs`), `ArtifactError`
+  вариантом `NoSystemSetting` вместо отказа строкой в `commands/agents/meeting.rs`), `ArtifactError`
   (делегирует вложенным ошибкам встречи и прототипа), `DictationError`, `CodeHostError`,
   `DailyMetricsError` и `ToolCallLogError` — 64 ключа. **С этим список `untranslated!` опустел, и
   `commands/ui_error.rs` удалён**: граница больше не знает ни одной «переходной» области, `?` везде
@@ -702,7 +702,7 @@ running», `[from]`, `[what to focus on]`, «— from {server}» для пром
   (1) *high*: `reply_language` стал всегда `Some(...)`, и заметки встреч, читавшие `None` как «на языке
   встречи», на английском окне писали русский созвон по-английски. У сессии теперь два вопроса:
   `reply_language` (что сказать модели — всегда язык) и `notes_language` (что выбрал пользователь,
-  `Auto` → `None`, то есть язык записи); `services/meeting_notes.rs` берёт второй. Тест на разные
+  `Auto` → `None`, то есть язык записи); `services/pages/meeting_notes.rs` берёт второй. Тест на разные
   вопросы: заметки и документ встречи при `English` + `Auto` просят язык встречи.
   (2) *medium*: из `BadInput`/`BadValue` ушло имя поля. `BadValue` его вернул (`{field}` — это ключ
   пользователя, данные), а инструменту `mongo` добавлен `ToolError::MongoArgument { argument, error }`:
@@ -720,7 +720,7 @@ running», `[from]`, `[what to focus on]`, «— from {server}» для пром
   `errorText` форм не выбирает, поэтому фраза перестроена так, чтобы число не стояло перед
   исчисляемым (`git_branch.unreachable`, `board.*_too_long`, `dictation.*`, `kube.timeout`,
   `meeting.too_long`). (3) «точнее фильтр» → «более узкий фильтр». (4) Коды `mongo.partly_inserted`
-  и `mongo.unconfirmed` до окна не доходили: `services/mongo.rs::outcome` складывал их в `String`.
+  и `mongo.unconfirmed` до окна не доходили: `services/pages/mongo.rs::outcome` складывал их в `String`.
   `Inserted.refused` теперь `Option<UiError>` — окно переводит его через `errorText`, как любой отказ;
   заодно поправлена сама фраза («вставлено 1 из 3 — остальные отклонены»).
   Мутанты: 2/2 по отказам вставки, отдельно проверен мутант английского префикса в `ru.json`.

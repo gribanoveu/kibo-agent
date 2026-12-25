@@ -11,11 +11,11 @@ use std::time::Duration;
 use serde::Deserialize;
 use url::Url;
 
-use crate::domain::embeddings::EmbeddingProvider;
-use crate::domain::web_search::{
+use crate::domain::workspace::embeddings::EmbeddingProvider;
+use crate::domain::pages::web_search::{
     passages, PageQuery, TimeRange, PASSAGE_CHARS, Web, WebFetchFn, WebHit, WebPage, WebQuery, WebSearchError, WebSearchFn,
 };
-use crate::infra::http_agent::{self, TlsError};
+use crate::infra::http::http_agent::{self, TlsError};
 
 /// Sites answer a browser; some answer nothing else.
 const USER_AGENT: &str =
@@ -541,8 +541,8 @@ mod tests {
     struct NoModel;
 
     impl EmbeddingProvider for NoModel {
-        fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::embeddings::Embedding>, crate::domain::embeddings::EmbeddingError> {
-            Err(crate::domain::embeddings::EmbeddingError::Invalid("none".into()))
+        fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::workspace::embeddings::Embedding>, crate::domain::workspace::embeddings::EmbeddingError> {
+            Err(crate::domain::workspace::embeddings::EmbeddingError::Invalid("none".into()))
         }
 
         fn dimensions(&self) -> usize {
@@ -633,7 +633,7 @@ mod tests {
     #[test]
     #[ignore]
     fn open_web_live() {
-        use crate::infra::local_embeddings::{bundled_model_dir, LocalEmbeddings, DEFAULT_IDLE_UNLOAD};
+        use crate::infra::llm::local_embeddings::{bundled_model_dir, LocalEmbeddings, DEFAULT_IDLE_UNLOAD};
         let model: Arc<dyn EmbeddingProvider> = Arc::new(LocalEmbeddings::new(bundled_model_dir(None), DEFAULT_IDLE_UNLOAD));
         let base = std::env::var("KIBO_SEARXNG").unwrap_or_else(|_| "http://localhost:8080/".into());
         let web = web(searxng(Url::parse(&base).unwrap(), Arc::clone(&model)).unwrap(), model).unwrap();

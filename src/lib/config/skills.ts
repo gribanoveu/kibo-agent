@@ -4,7 +4,7 @@ import { inTauri, requireBackend } from "../ui/backend";
 // Skills and the open folder's rules, as the Rules and Skills tabs show them.
 
 /**
- * Mirrors `domain::skills::SkillListItem`: one skill folder, the open
+ * Mirrors `domain::agents::skills::SkillListItem`: one skill folder, the open
  * folder's (`.claude/skills`, `.agents/skills`) or the user's (the app's,
  * `~/.agents/skills`, `~/.claude/skills`). `error` is set when its SKILL.md did
  * not parse. The switch is by name — two rows can share one — and `path` tells
@@ -21,7 +21,7 @@ export type SkillListItem = {
 };
 
 /**
- * Mirrors `domain::skills::SkillSourceItem`: a folder skills are read from —
+ * Mirrors `domain::agents::skills::SkillSourceItem`: a folder skills are read from —
  * `project` (the repository's, `path` its root, empty with no folder open),
  * `app`, `agents`, `claude` — and whether it is read at all.
  */
@@ -41,7 +41,7 @@ export async function skillRead(path: string, workspace: string | null): Promise
   return invoke<string>("skill_read", { path, workspace });
 }
 
-/** A command the user wrote in `.kibo/commands`. Mirrors `domain::slash_commands::CommandFile`. */
+/** A command the user wrote in `.kibo/commands`. Mirrors `domain::chat::slash_commands::CommandFile`. */
 export type CommandFile = {
   name: string;
   description: string;

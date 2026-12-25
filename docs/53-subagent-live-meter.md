@@ -16,17 +16,17 @@
   Живая скорость — `liveSpeed` (`src/lib/chatTurnReducer.ts`): символы стрима ÷
   chars/token завершённых раундов (иначе 3.5) ÷ время с первого токена; первую секунду —
   `null`. Копятся `streamSince`, `streamChars`, `speed { last, tokens, ms, chars }`.
-- Обёртка событий сабагента в `run_helper` (`src-tauri/src/services/llm_chat/helpers.rs`)
+- Обёртка событий сабагента в `run_helper` (`src-tauri/src/services/chat/llm_chat/helpers.rs`)
   уже получает весь его стрим — `Delta`, `Reasoning`, `RoundStarted`, `ContextUsage` —
   но обрабатывает только `ToolCall`/`WrapUpReminded`/`ContextUsage` (→ `Agents::spent`),
   остальное отбрасывает. Данных для оценки не хватает только в записи бега.
-- `domain/agents.rs` — `AgentInfo { id, task, state, steps, tokens, answer }`,
+- `domain/agents/agents.rs` — `AgentInfo { id, task, state, steps, tokens, answer }`,
   `AgentTokens::add` по концу раунда, сигнал `AgentChanged { id }` на каждое изменение;
-  канал `agents:changed` (`commands/agents.rs`), фронт перечитывает `agents_list` через
+  канал `agents:changed` (`commands/agents/agents.rs`), фронт перечитывает `agents_list` через
   `useAgents` (`src/hooks/useAgents.ts`, shape `useLiveRead`). Беги чата сохраняются в
-  `RunLog` (`infra/run_store.rs`) и читаются после перезапуска.
+  `RunLog` (`infra/stores/run_store.rs`) и читаются после перезапуска.
 - Токены сабагента в UI сегодня — `tokensSpent` в `AgentSheet`, раз в раунд; скорости нет.
-- Троттлинг быстрого источника у источника — `infra/background.rs` `watch`, сигнал не
+- Троттлинг быстрого источника у источника — `infra/process/background.rs` `watch`, сигнал не
   чаще раза в 100 мс (правило AGENTS.md).
 - Токены сабагента сознательно не входят в контекст чата («its tokens are not this
   chat's context», `helpers.rs`) — слияние счётчиков противоречило бы этому.
@@ -70,14 +70,14 @@ UI — «subagent». Токены чата — его контекст, токе
 
 ### 5. Новые поля — с `#[serde(default)]`
 
-Сохранённые беги (`infra/run_store.rs`) читаются и после обновления: у старых записей
+Сохранённые беги (`infra/stores/run_store.rs`) читаются и после обновления: у старых записей
 `progress` нулевой, у завершённых он и не нужен.
 
 ### 6. «Subagents tokens» в Overview — отдельный счётчик метрики, не сумма записей
 
 Решено пользователем: под «Session tokens» добавить строку токенов сабагентов с
 иконкой-подсказкой. «Session tokens» — `Metric::ChatTokens`, который `Counted`
-(`services/llm_session.rs`) пишет на каждый запрос; сессия у сабагента общая с чатом, так
+(`services/chat/llm_session.rs`) пишет на каждый запрос; сессия у сабагента общая с чатом, так
 что его токены уже входят в сессионные (это же говорит `resolve_for`). Сумма записей
 `agents_list` не годится: список хранит последние 50 бегов, а сессия считает все.
 Поэтому новый `Metric::SubagentTokens` пишется там же, где сабагент сообщает usage
@@ -98,12 +98,12 @@ UI — «subagent». Токены чата — его контекст, токе
 
 ## Слои
 
-- `domain/agents.rs` — чистое: `AgentProgress` и правила накопления (раунд начался,
+- `domain/agents/agents.rs` — чистое: `AgentProgress` и правила накопления (раунд начался,
   символы пришли, раунд закрылся usage'ом), троттлинг сигнала в `Agents`; время —
   параметр.
-- `services/llm_chat/helpers.rs` — обёртка `run_helper` передаёт `Delta`/`Reasoning`/
+- `services/chat/llm_chat/helpers.rs` — обёртка `run_helper` передаёт `Delta`/`Reasoning`/
   `RoundStarted`/`ContextUsage` в запись; `now` берёт здесь.
-- `commands/agents.rs` — без изменений: канал и сигнал те же.
+- `commands/agents/agents.rs` — без изменений: канал и сигнал те же.
 - Фронт: `src/lib/agents.ts` — тип `progress` и хелпер оценки; `ChatPanel.tsx` —
   строка в `WorkingClock` (бегущие сабагенты через `useAgents`, включён пока ход идёт);
   `AgentSheet.tsx` — скорость рядом с `tokensSpent`. CSS — токенами, как соседние
@@ -115,7 +115,7 @@ UI — «subagent». Токены чата — его контекст, токе
 ([11-mutation-testing.md](11-mutation-testing.md)).
 
 **HL-1. Бэкенд: живой прогресс в записи сабагента — сделано.** `AgentProgress` в `AgentInfo`
-(serde default), правила накопления и троттлинг в `domain/agents.rs`, обёртка
+(serde default), правила накопления и троттлинг в `domain/agents/agents.rs`, обёртка
 `run_helper` кормит их стримом. Тесты: накопление символов и времени, отношение
 chars/token из завершённых раундов, сброс раундом, троттлинг 100 мс (шаг и конец раунда
 сигналят сразу), старый сохранённый бег читается без `progress`; в
@@ -142,7 +142,7 @@ reasoning ловит байты); осиротевший хелпер `costing` 
 запущенной программе — живого провайдера здесь нет.
 
 **HL-3. «Subagents tokens» в Overview и InfoTip — сделано.** `Metric::SubagentTokens`
-(`domain/metrics.rs`, тест пинов списка), запись в обёртке `run_helper` под чатом
+(`domain/ui/metrics.rs`, тест пинов списка), запись в обёртке `run_helper` под чатом
 записи, `Agents::chat`; фронт — тип метрики и чтение в `src/lib/usage.ts`, компонент
 `InfoTip`, строка в `ContextDetails` под «Session tokens», данные в Overview через тот
 же триггер, что `spent`. Тесты: метрика пишется только под чатом сабагента и не

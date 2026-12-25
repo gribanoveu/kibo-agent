@@ -166,13 +166,13 @@ export function liveSpeed(state: TurnState, now: number): number | null {
  */
 export const WOKEN = "ui.chat.woken";
 
-/** How a Kafka wait ended. Mirrors `domain::kafka::WaitOutcome`. */
+/** How a Kafka wait ended. Mirrors `domain::pages::kafka::WaitOutcome`. */
 export type WaitOutcomeView =
   | { kind: "arrived"; partition: number; offset: number; key: string | null }
   | { kind: "timedOut" }
   | { kind: "failed"; reason: string };
 
-/** A Kafka wait that ended. Mirrors `domain::kafka::WaitEnded`. */
+/** A Kafka wait that ended. Mirrors `domain::pages::kafka::WaitEnded`. */
 export type WaitEndedView = {
   chat: string;
   id: string;

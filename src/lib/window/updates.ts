@@ -3,7 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { t, type UiError } from "../ui/i18n";
 import { inTauri } from "../ui/backend";
 
-/** A release the endpoint offers (`domain::updates::AvailableUpdate`). */
+/** A release the endpoint offers (`domain::ui::updates::AvailableUpdate`). */
 export type AvailableUpdate = {
   version: string;
   /** The announcement; null when the manifest carries none. */
@@ -17,7 +17,7 @@ export type AvailableUpdate = {
 };
 
 /**
- * The update's one state, whole (`domain::updates::UpdateState`): the strip
+ * The update's one state, whole (`domain::ui::updates::UpdateState`): the strip
  * redraws from it rather than patching, so a lost event costs nothing.
  */
 export type UpdateState =

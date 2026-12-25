@@ -48,7 +48,7 @@
 
 ### AR-2. Обработать повтор события до закрытия разрыва
 
-**Где.** [chatTurnReducer.ts](../src/lib/chatTurnReducer.ts#L388), [chatTurnReducer.test.ts](../src/__tests__/chatTurnReducer.test.ts#L197), [useAgentTurn.ts](../src/hooks/useAgentTurn.ts), [chat_events.rs](../src-tauri/src/commands/chat_events.rs).
+**Где.** [chatTurnReducer.ts](../src/lib/chatTurnReducer.ts#L388), [chatTurnReducer.test.ts](../src/__tests__/chatTurnReducer.test.ts#L197), [useAgentTurn.ts](../src/hooks/useAgentTurn.ts), [chat_events.rs](../src-tauri/src/commands/chat/chat_events.rs).
 
 Сначала добавить красный тест с двумя отдельно десериализованными копиями события 2. Сейчас удаление по ссылке оставляет вторую копию в очереди. Сохранять максимум одно событие на номер в рамках хода. При продвижении курсора, включая восстановление из checkpoint, удалять устаревшие элементы. Сохранить особый порядок обработки `commandOutput`, `mcpQuestion` и `mcpQuestionClosed`.
 
@@ -62,7 +62,7 @@
 
 **Приёмка.** Через fast-check либо генератор с фиксированным seed сравнить результат полной доставки с упорядоченным эталоном при одинаковом времени. После каждого шага номера в очереди уникальны и больше курсора. Сохранять минимальную последовательность при падении. Возврат старой логики должен ломать тест.
 
-**Отдельная граница.** Безвозвратная потеря события требует решения на уровне транспорта. В [адаптере](../src-tauri/src/commands/chat_events.rs#L49) результат отправки сейчас отбрасывается. Добавить тест с потерей номера и локальную диагностику разрыва без содержимого сообщений. Не продвигать курсор по таймауту без подтверждённого снимка состояния. Если нужны повторная доставка или восстановление из снимка, оценить их отдельным этапом.
+**Отдельная граница.** Безвозвратная потеря события требует решения на уровне транспорта. В [адаптере](../src-tauri/src/commands/chat/chat_events.rs#L49) результат отправки сейчас отбрасывается. Добавить тест с потерей номера и локальную диагностику разрыва без содержимого сообщений. Не продвигать курсор по таймауту без подтверждённого снимка состояния. Если нужны повторная доставка или восстановление из снимка, оценить их отдельным этапом.
 
 ### AR-3. Проверять тестовые данные компилятором
 
@@ -84,7 +84,7 @@
 
 ### AR-5. Проверить контракт ChatTurnEvent от Rust до окна
 
-**Где.** [turn.rs](../src-tauri/src/domain/turn.rs), [chat_events.rs](../src-tauri/src/commands/chat_events.rs), [chat.ts](../src/lib/chat.ts), [architecture.rs](../src-tauri/src/architecture.rs).
+**Где.** [turn.rs](../src-tauri/src/domain/chat/turn.rs), [chat_events.rs](../src-tauri/src/commands/chat/chat_events.rs), [chat.ts](../src/lib/chat.ts), [architecture.rs](../src-tauri/src/architecture.rs).
 
 Сериализовать реальные примеры всех вариантов события через тот же `WithTurn`, что использует приложение. Проверить их TypeScript-типами и пропустить через reducer с ожидаемым результатом. Отдельно проверить отсутствующее поле, явный null, camelCase и вложенный payload. В CI проверять актуальность примеров по повторной генерации. Для пилота сравнить ts-rs и specta на фактической сериализации Serde.
 
@@ -92,7 +92,7 @@
 
 ### AR-6. Сделать режим подтверждения непротиворечивым
 
-**Где.** [approval.rs в domain](../src-tauri/src/domain/tools/approval.rs), [состояние агента](../src-tauri/src/commands/agent_state.rs), [команды](../src-tauri/src/commands/approval.rs), [матрица режимов](79-approval-modes.md).
+**Где.** [approval.rs в domain](../src-tauri/src/domain/chat/tools/approval.rs), [состояние агента](../src-tauri/src/commands/agents/agent_state.rs), [команды](../src-tauri/src/commands/chat/approval.rs), [матрица режимов](79-approval-modes.md).
 
 Два публичных флага допускают четыре комбинации при трёх режимах. Сначала закрепить в тестах действующую семантику Ask, Auto и Full для смены чата, папки, восстановления и делегирования. Затем использовать существующий ApprovalMode в снимке политики. Проверить согласованное чтение режима и области действия при одновременной смене контекста. Само наличие отдельных блокировок не доказывает гонку.
 
@@ -100,7 +100,7 @@
 
 ### AR-7. Сверить описание инструмента с исполнением
 
-**Где.** [tool_schema.rs](../src-tauri/src/domain/tool_schema.rs), [parse.rs](../src-tauri/src/services/ai_tools/parse.rs), [тесты схем](../src-tauri/src/services/llm_chat/tests/schema.rs).
+**Где.** [tool_schema.rs](../src-tauri/src/domain/chat/tool_schema.rs), [parse.rs](../src-tauri/src/services/agents/ai_tools/parse.rs), [тесты схем](../src-tauri/src/services/chat/llm_chat/tests/schema.rs).
 
 Взять из `9ec151be` расхождение исправленного вызова с историей и из `3704a703` изменение уже допустимого значения. Через proptest генерировать входы для списков задач, альтернатив схемы и необязательных полей. Сравнить независимый валидатор JSON Schema и Kibo на общем поддерживаемом подмножестве. Расширения Kibo проверить отдельно через тестовый исполнитель.
 
@@ -108,7 +108,7 @@
 
 ### AR-8. Проверить восстановление при остановке процесса
 
-**Где.** [turn_journal.rs](../src-tauri/src/domain/turn_journal.rs), [chat_recovery.rs](../src-tauri/src/services/chat_recovery.rs), [chat_store.rs](../src-tauri/src/infra/chat_store.rs), [тесты журнала](../src-tauri/src/services/llm_chat/tests/journal.rs).
+**Где.** [turn_journal.rs](../src-tauri/src/domain/chat/turn_journal.rs), [chat_recovery.rs](../src-tauri/src/services/chat/chat_recovery.rs), [chat_store.rs](../src-tauri/src/infra/stores/chat_store.rs), [тесты журнала](../src-tauri/src/services/chat/llm_chat/tests/journal.rs).
 
 На временной базе воспроизвести остановку после записи журнала, во время транзакции сохранения и после фиксации. Повторно открыть чат дважды. Для Running, Paused и Crashed использовать отдельные ожидаемые состояния из [протокола журнала](57-turn-journal.md). Внешние действия заменить счётчиком вызовов.
 
@@ -116,7 +116,7 @@
 
 ### AR-9. Измерить качество инструкций на исторических задачах
 
-**Где.** [Agent Bench](../src-tauri/src/services/agent_bench.rs), [задачи](../src-tauri/bench/agent-tasks/README.md), [AGENTS.md](../AGENTS.md), [CLAUDE.md](../CLAUDE.md), [промпт ревью](../.claude/skills/feature/review-prompt.md).
+**Где.** [Agent Bench](../src-tauri/src/services/bench/agent_bench.rs), [задачи](../src-tauri/bench/agent-tasks/README.md), [AGENTS.md](../AGENTS.md), [CLAUDE.md](../CLAUDE.md), [промпт ревью](../.claude/skills/feature/review-prompt.md).
 
 Подготовить изолированные мини-репозитории. Скрытые проверки хранить вне рабочей копии. Начать с четырёх задач.
 

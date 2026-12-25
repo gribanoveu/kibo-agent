@@ -11,7 +11,7 @@
 Kubernetes модель знает и так; задача приложения — дать ей безопасные руки и не утопить
 её контекст в YAML.
 
-Это ровно то, как устроена роль уже сейчас (`domain/chat_role.rs`): у `ChatRole` есть
+Это ровно то, как устроена роль уже сейчас (`domain/chat/chat_role.rs`): у `ChatRole` есть
 `prompt()`, `setup_note()` и `tools()`, и набор инструментов роли свой, а не выведенный
 из агентского. Не хватает самих инструментов и цикла, который их запускает.
 
@@ -25,7 +25,7 @@ Kubernetes модель знает и так; задача приложения 
   причине, полные манифесты с прод-практиками, изменяющие команды помечены и идут с
   dry-run. Промпт пока говорит модели, что до кластера она не дотягивается.
 - Kubeconfig'и в Settings → Kubernetes, **по пути, не по содержимому**
-  (`domain::settings::KubeSettings`, `services/kubeconfigs.rs`): файл остаётся там, где
+  (`domain::ui::settings::KubeSettings`, `services/pages/kubeconfigs.rs`): файл остаётся там, где
   его читает `kubectl`, с учётными данными и exec-плагинами, `settings.json` остаётся без
   секретов. Выбранный — на вкладке над полем ввода, один на приложение.
 - `KubeSetup` (`NotSet` / `Missing` / `Ready`) каждым ответом проверяется заново и
@@ -37,16 +37,16 @@ Kubernetes модель знает и так; задача приложения 
 
 | Что | Где | Зачем здесь |
 |---|---|---|
-| Цикл инструментов: раунды, повторы, остановка | `services/llm_chat.rs` (`Turn`) | Chat сейчас делает один раунд и падает на вызове инструмента (`ponytail:` в `services/plain_chat.rs`) |
-| Подтверждение и карточка решения | `domain::tools::ApprovalPolicy`, `ToolCallDecision` | Каждая мутация кластера |
-| Разбор риска команды | `domain/command_risk.rs` | Образец: ReadOnly / Ask / AlwaysAsk |
-| Детектор зацикливания | `domain/loop_guard.rs` | Модель, пятый раз читающая те же события |
-| Вычистка старых результатов | `domain/result_clearing.rs` | Логи, прочитанные десять раундов назад |
-| Полный вывод на диске, модели — голова и хвост | `infra/command_output_store.rs` | Длинные логи: модель грепает сохранённое, а не тянет заново |
-| `PATH` логин-шелла | `infra/login_path.rs` | Exec-плагины kubeconfig (`aws`, `gke-gcloud-auth-plugin`) из Homebrew при запуске из Dock — см. «Exec-плагины и `PATH`» |
-| Разность текстов | `services/text_diff.rs` | Diff живого объекта и результата dry-run в карточке подтверждения |
-| Лог вызовов | `infra/tool_call_log.rs` | Основа аудита, но его можно выключить — см. решение 6 |
-| Бенч агента | `services/agent_bench.rs`, `bench/agent-tasks/` | Образец для набора на локальном кластере |
+| Цикл инструментов: раунды, повторы, остановка | `services/chat/llm_chat.rs` (`Turn`) | Chat сейчас делает один раунд и падает на вызове инструмента (`ponytail:` в `services/chat/plain_chat.rs`) |
+| Подтверждение и карточка решения | `domain::chat::tools::ApprovalPolicy`, `ToolCallDecision` | Каждая мутация кластера |
+| Разбор риска команды | `domain/chat/command_risk.rs` | Образец: ReadOnly / Ask / AlwaysAsk |
+| Детектор зацикливания | `domain/chat/loop_guard.rs` | Модель, пятый раз читающая те же события |
+| Вычистка старых результатов | `domain/chat/result_clearing.rs` | Логи, прочитанные десять раундов назад |
+| Полный вывод на диске, модели — голова и хвост | `infra/stores/command_output_store.rs` | Длинные логи: модель грепает сохранённое, а не тянет заново |
+| `PATH` логин-шелла | `infra/process/login_path.rs` | Exec-плагины kubeconfig (`aws`, `gke-gcloud-auth-plugin`) из Homebrew при запуске из Dock — см. «Exec-плагины и `PATH`» |
+| Разность текстов | `services/workspace/text_diff.rs` | Diff живого объекта и результата dry-run в карточке подтверждения |
+| Лог вызовов | `infra/stores/tool_call_log.rs` | Основа аудита, но его можно выключить — см. решение 6 |
+| Бенч агента | `services/bench/agent_bench.rs`, `bench/agent-tasks/` | Образец для набора на локальном кластере |
 
 Агент уже умеет гонять `kubectl` через `runCommand` — сырой строкой, с разбором риска.
 Типизированные инструменты нужны именно потому, что сырую строку невозможно нормально
@@ -85,7 +85,7 @@ Kubernetes модель знает и так; задача приложения 
   `hyper::`/`reqwest::` в коде вне `NETWORK_ALLOWED`. `kube` в запрещённый список не
   попадает: он ходит ровно туда, куда указывает kubeconfig пользователя. Но это новое
   направление данных, поэтому весь код `kube::` живёт в одном модуле
-  (`infra/kube_client.rs`), модуль вносится в `NETWORK_ALLOWED`, а строка «кластер из
+  (`infra/kube/kube_client.rs`), модуль вносится в `NETWORK_ALLOWED`, а строка «кластер из
   выбранного kubeconfig» — в [08-data-policy.md](08-data-policy.md) раньше него.
 - **Асинхронность.** `kube-rs` на `tokio`, цикл инструментов блокирующий. Tokio уже есть —
   это рантайм Tauri: из потока `spawn_blocking` вызов идёт через
@@ -115,14 +115,14 @@ users:
 или Finder получает от macOS `/usr/bin:/bin:/usr/sbin:/sbin` — и подключение падает с
 «aws: not found», хотя в терминале `kubectl get pods` работает.
 
-Для MCP-серверов и `runCommand` это уже решено: `infra/login_path.rs` один раз
+Для MCP-серверов и `runCommand` это уже решено: `infra/process/login_path.rs` один раз
 спрашивает у логин-шелла настоящий `PATH`, и `login_path::apply(&mut command)` кладёт
 его в каждую команду, которую запускает приложение. **С `kube-rs` так не выйдет:**
 плагин запускает сама библиотека, до её `Command` не дотянуться, а менять `PATH` всего
 процесса (`std::env::set_var`) — значит менять его для всего приложения из середины
 работы.
 
-Решение — в данных, а не в процессе: `infra/kube_client.rs` читает kubeconfig
+Решение — в данных, а не в процессе: `infra/kube/kube_client.rs` читает kubeconfig
 (`Kubeconfig::read_from`) и, **до** сборки клиента, дописывает `PATH` из
 `login_path::path()` в `exec.env` каждого `user` с `exec`. `exec.env` — стандартное поле
 kubeconfig, `kube-rs` передаёт его плагину при запуске. Файл на диске не меняется,
@@ -318,9 +318,9 @@ Chat сейчас рисует свой простой список сообще
 **Как, по правилам AGENTS.md** («Keeping the frontend current»; так уже сделаны
 фоновые процессы и helper-агенты):
 
-- Watcher живёт в `infra/kube_client.rs` и сообщает через sink в `domain/` одним enum;
+- Watcher живёт в `infra/kube/kube_client.rs` и сообщает через sink в `domain/` одним enum;
   `commands/` превращает это в событие `kube:changed { id }` — сигнал перечитать, не
-  само состояние. Троттлинг у источника: не чаще раза в 100 мс, как `infra/background.rs`.
+  само состояние. Троттлинг у источника: не чаще раза в 100 мс, как `infra/process/background.rs`.
 - Поток лога — байты, а не состояние, поэтому `tauri::ipc::Channel`, как у терминала
   (`terminal_attach`), и отцепляется при уходе карточки.
 - **Слушать, только пока важно.** Watch открыт, пока карточка на экране и дело не
@@ -341,7 +341,7 @@ Chat сейчас рисует свой простой список сообще
 живой объект целиком — тот, что инструмент уже прочитал для dry-run и diff, — и данные
 изменения: id, время, кластер, контекст, namespace, `kind`/`name`, `metadata.generation`
 до и — после выполнения — после. **Бэкап не записался — мутация не выполняется**: это
-обратное правилу `infra/file_history.rs`, где копия best-effort и никогда не срывает
+обратное правилу `infra/stores/file_history.rs`, где копия best-effort и никогда не срывает
 правку файла. Кластер — не рабочая копия, и изменение без пути назад не делается
 молча.
 
@@ -356,7 +356,7 @@ Chat сейчас рисует свой простой список сообще
 - своей кнопки Undo у пользователя нет (решение после K-5b): откатывает только модель,
   по просьбе в чате и с карточкой.
 
-**Не поверх чужого.** Правило то же, что у отката файлов (`domain/rewind.rs`: «never
+**Не поверх чужого.** Правило то же, что у отката файлов (`domain/chat/rewind.rs`: «never
 writes over what it did not write»), только для объекта:
 
 - сверяется `metadata.generation`, а не `resourceVersion`: версия растёт при каждом
@@ -392,7 +392,7 @@ writes over what it did not write»), только для объекта:
 
 **Хранение.** `<app dir>/kube-backups/` рядом с `kube-audit.jsonl`: аудит — строка на
 изменение со ссылкой на бэкап, бэкап — объект. Бэкап Secret содержит сами секреты,
-поэтому **все** бэкапы запечатаны `infra/secret_store.rs` с отдельным назначением
+поэтому **все** бэкапы запечатаны `infra/stores/secret_store.rs` с отдельным назначением
 `SecretPurpose::KubeBackup` — тем самым вторым настоящим назначением, которого ждёт
 комментарий у `Other` в этом модуле. В модель содержимое бэкапа не уходит, как и при
 чтении Secret (решение 6): Undo и diff строятся в приложении. Срок — как у
@@ -402,7 +402,7 @@ writes over what it did not write»), только для объекта:
 ## Инструменты
 
 Имена — в стиле существующих (`readFile`, `runCommand`). Добавление каждого — вариант в
-`ToolName` и `ToolCall`, модуль в `services/ai_tools/tools/` и ветка в `match`, как
+`ToolName` и `ToolCall`, модуль в `services/agents/ai_tools/tools/` и ветка в `match`, как
 требует AGENTS.md; роль перечисляет их в `ChatRole::tools()`.
 
 **Чтение** — без подтверждения:
@@ -564,19 +564,19 @@ namespace» не нужен.
   роли, её инструменты и своя предпроверка (`preflight_chat_call`,
   `ToolError::NotOfferedInChat`); хуков и файловых мест у чата нет. Диспетчер —
   `tools::dispatch(Option<&ToolScope>, …)`, инструмент без папки отвечает
-  `ToolError::NoFolder`. `services/plain_chat.rs` запускает ход тем же `stream`/`resume`;
+  `ToolError::NoFolder`. `services/chat/plain_chat.rs` запускает ход тем же `stream`/`resume`;
   команды `plain_chat_send`, `plain_chat_resume`, `plain_chat_always_allow`. Транскрипт
   Chat — `Block[]` агента и `Transcript` из `ChatPanel.tsx`, подписанный именем роли;
   старые чаты читаются (`chatBlocks`). Проверено на `ChatRole::Tester` (только в тестах):
   `todo` идёт без карточки, `deleteFile` ждёт её, отказ и остановка. Мутаций семь, все
   пойманы. Настоящих инструментов у ролей пока нет — с K-3.
-- **K-2 — клиент и закрепление кластера на чат.** Сделано. `infra/kube_client.rs` на
+- **K-2 — клиент и закрепление кластера на чат.** Сделано. `infra/kube/kube_client.rs` на
   `kube-rs` 4.2 (`client`, `rustls-tls`, `ring`; `k8s-openapi` 0.28, `latest`): контексты
   из файла, клиент на kubeconfig и контекст (хранится в `Clusters`, новый — когда файл
   переписан), таймауты подключения, чтения и всей пробы (10 с — exec-плагин, ждущий
   логина), `PATH` логин-шелла в `exec.env` в памяти. В `NETWORK_ALLOWED`; `use kube::`,
   `kube::`, `k8s_openapi::` вне модуля роняют `data_policy`; строка в
-  [08-data-policy.md](08-data-policy.md). Закрепление — `domain::kube::KubePin`
+  [08-data-policy.md](08-data-policy.md). Закрепление — `domain::pages::kube::KubePin`
   (kubeconfig, контекст, namespace; пустое — как у `kubectl`) в `ChatRecord.kube`; новый
   чат берёт последнее. `KubeSetup`: `NotSet`, `Missing`, `Unreadable`, `NoContext`,
   `Pinned` — с версией и сводкой прав (`access_of` по `SelfSubjectRulesReview`: нет
@@ -588,16 +588,16 @@ namespace» не нужен.
   второй `PATH` в `exec.env` перетёр бы свой. **Не проверено:** запуск из Dock с EKS или
   GKE и вкладка на живом кластере.
 - **K-3 — чтение.** Сделано. Шесть инструментов роли: `kubeList`, `kubeGet`, `kubeEvents`,
-  `kubeLogs`, `kubeTop`, `kubeFieldHistory` (`services/ai_tools/tools/cluster.rs` — не
+  `kubeLogs`, `kubeTop`, `kubeFieldHistory` (`services/agents/ai_tools/tools/cluster.rs` — не
   `kube.rs`: `kube::` в пути ронял бы `data_policy`). Кластер — через трейт
-  `domain::kube::KubeApi` (`kinds`, `list`, `get`, `logs`), его реализация —
-  `infra::kube_client::ClusterApi` на `DynamicObject`, привязанная к kubeconfig и контексту
+  `domain::pages::kube::KubeApi` (`kinds`, `list`, `get`, `logs`), его реализация —
+  `infra::kube::kube_client::ClusterApi` на `DynamicObject`, привязанная к kubeconfig и контексту
   закрепления; в ход он приходит как `Place::Chat { cluster }` и `ToolDeps.kube`
   (`PinnedCluster`: API и namespace по умолчанию), только при `KubeSetup::Pinned`, иначе
   `ToolError::NoCluster`. Вид — по имени, множественному, короткому (`deploy`, `svc`) или с
   группой (`Gateway.networking.istio.io`), через discovery (агрегированный, где есть; кэш на
   клиент); одно имя в нескольких группах — core, иначе модель выбирает
-  (`resolve_kind`). Форма ответа — чистый `domain::kube_view`: вырезка шума, вычистка
+  (`resolve_kind`). Форма ответа — чистый `domain::pages::kube_view`: вырезка шума, вычистка
   Secrets и `env`, таблицы по виду ресурса, поля колонками (точки, `\.`, `['…']`, `[*]`,
   `[N]` — свой разбор на 40 строк вместо `jsonpath-rust`, чей синтаксис не знает `\.`),
   события со сложенными счётчиками, логи нескольких подов по времени с `×N`, `kubeTop` в
@@ -612,10 +612,10 @@ namespace» не нужен.
   `command_output_store`) — пока `grep` перечитывает кластер; пометка Secrets в `kubeList`
   без `fields` не нужна — там только число ключей. `ClusterApi` проверен на живом
   кластере — локальном OrbStack, Kubernetes 1.35 — тестом `live_cluster_…` в
-  `infra/kube_client.rs` (`#[ignore]`): проба, discovery (60 видов), список, объект, лог с
+  `infra/kube/kube_client.rs` (`#[ignore]`): проба, discovery (60 видов), список, объект, лог с
   метками времени, пагинация, текст отказа сервера.
 - **K-4 — `kubeDiagnose`.** Сделано. Седьмой инструмент роли, собранный из чтений K-3
-  (`services/ai_tools/tools/cluster.rs`): объект → его поды по селектору (у Deployment ещё
+  (`services/agents/ai_tools/tools/cluster.rs`): объект → его поды по селектору (у Deployment ещё
   его ReplicaSet'ы — `FailedCreate` от квоты или вебхука лежит на них) → события всего
   этого одним списком namespace, отфильтрованным по именам → лог проблемного контейнера,
   `previous`, если он падал. Разбор — чистый `kube_view`: `owner_status` (счётчики по виду,
@@ -641,8 +641,8 @@ namespace» не нужен.
     переключатель, аргументы, вид, объект, серверный dry-run; он же — предпроверка цикла
     (`cluster::preflight` из `llm_chat::preflight`: отказ — без карточки), предпросмотр
     карточки (`plain_chat_preview` → `ToolPreview::Change`: место, «3 → 0 replicas»,
-    откатываемо ли) и первый шаг выполнения. Запись — трейт `domain::kube::KubeChanges`,
-    реализация `infra::kube_changes::ChangeStore`: бэкап `kube-backups/<id>.bin` под
+    откатываемо ли) и первый шаг выполнения. Запись — трейт `domain::pages::kube::KubeChanges`,
+    реализация `infra::kube::kube_changes::ChangeStore`: бэкап `kube-backups/<id>.bin` под
     `SecretPurpose::KubeBackup`, строка `KubeChange` в `kube-audit.jsonl` — и для изменения,
     которое сервер отверг после dry-run. У `kubeScale` нет аргумента namespace: запись только
     в закреплённый. Проверено на OrbStack (`live_cluster_dry_runs_…`). Мутаций двадцать, все
@@ -660,7 +660,7 @@ namespace» не нужен.
     остановить.
   - **K-5b — откат.** Сделано. `kubeUndo(changeId)` — девятый инструмент роли: та же
     предпроверка и та же карточка («Undo kc-… — Deployment/api: 0 → 3 replicas»), что у
-    `kubeScale`. Решает запись, а не память модели: `domain::kube::undoable` по аудиту —
+    `kubeScale`. Решает запись, а не память модели: `domain::pages::kube::undoable` по аудиту —
     изменение состоялось и оно последнее у своего объекта (цепочка снимается от последнего
     к первому; откат — сам последнее изменение, поэтому откаченное второй раз не откатить, а
     откат отката возвращает изменение); `cluster::plan_undo` — место то же, что у чата,
@@ -670,9 +670,9 @@ namespace» не нужен.
     `kubeScale`, — по нему и выбирается, как возвращать). **Откатывает только модель**
     — кнопки Undo нет ни в чате, ни в Settings (была, убрана по решению пользователя): откат
     просят в чате, и он подтверждается карточкой, как любое изменение. Settings → Kubernetes
-    → Changes — список для чтения (`kube_changes` → `services::kube_changes::list`):
+    → Changes — список для чтения (`kube_changes` → `services::pages::kube_changes::list`):
     изменения, чей бэкап ещё хранится, новые сверху, с id, по которому просить откат.
-    Бэкапы старше 30 дней убираются раз за запуск (`infra::kube_changes`). Проверено на
+    Бэкапы старше 30 дней убираются раз за запуск (`infra::kube::kube_changes`). Проверено на
     OrbStack (`live_cluster_undoes_a_scale_…`). Мутаций двадцать девять; выжившая одна
     оказалась лишней проверкой (переключатель в `plan_undo` дублировал `plan_scale`) —
     удалена. **Отложено:** diff «что изменилось после нас» — пока словами («сейчас 2
@@ -689,7 +689,7 @@ namespace» не нужен.
     бэкап, выполнение и аудит — общие (`planned`, `preview`, `make`, `change`). Откат
     версии берёт шаблон пода из ReplicaSet этого Deployment (по `ownerReferences` и
     аннотации ревизии), без `pod-template-hash`, и заменяет шаблон целиком:
-    `domain::kube::merge_diff` ставит `null` тому, чего в прежнем шаблоне не было. `kubeUndo`
+    `domain::pages::kube::merge_diff` ставит `null` тому, чего в прежнем шаблоне не было. `kubeUndo`
     возвращает `suspend` и шаблон пода из бэкапа тем же путём. Рестарт не откатывается: это
     говорят карточка, ответ инструмента и отказ `kubeUndo`; рестарт после изменения
     закрывает и его откат (`undoable` так и отвечает, а не «сначала откати рестарт»).
@@ -749,7 +749,7 @@ namespace» не нужен.
 - **K-6 — живые карточки**, тремя шагами:
   - **K-6a — `kubeWaitRollout`.** Сделано. `KubeApi::watch(kind, namespace, name, timeout,
     stop, seen)`: показывает объект как он есть и после каждого изменения, пока `seen` не
-    скажет «хватит», не выйдет время или ход не остановлен. В `infra/kube_client.rs` это
+    скажет «хватит», не выйдет время или ход не остановлен. В `infra/kube/kube_client.rs` это
     чтение и `Api::watch` с версии прочитанного (без `kube-runtime`: один объект, один
     поток; watch, который сервер закрыл, начинается заново с чтения); раз в полсекунды
     поток без событий смотрит, не остановлен ли ход, — кластер при этом не спрашивается.
@@ -775,7 +775,7 @@ namespace» не нужен.
     программа и аргументы без шелла, без stdin и TTY, до 64 КБ каждого потока, код выхода
     из `Status` (`kube` с фичей `ws`). Инструмент — чтение, без карточки: источник — под
     или workload (его первый Running-под) в namespace чата, цель — `http(s)://host[:port][/path]`,
-    `host:port` или `host`. Команду собирает приложение (`domain::kube_probe`): URL —
+    `host:port` или `host`. Команду собирает приложение (`domain::pages::kube_probe`): URL —
     `curl -sS -k -o /dev/null -m 5 -w …`, иначе `wget -q -S -T 5 -O /dev/null`; порт —
     `nc -z -w 5`, иначе `timeout 5 bash -c 'exec 3<>/dev/tcp/$0/$1' host port` (цель —
     аргумент, не текст скрипта); имя — `getent hosts`, иначе `nslookup`. Следующая
@@ -836,9 +836,9 @@ namespace» не нужен.
   против `targetPort`, 502 при rollout и graceful shutdown; `spring-boot` — откуда берётся
   конфигурация, как приложение стартует, останавливается и что модель изнутри пода сделать
   не может. Свои — `*.md` в `~/.kibo/runbooks/kubernetes/` — папка на роль, чтобы заметки другой
-  роли сюда не попали (`infra/runbooks_store.rs`, до 32 КБ, имя
+  роли сюда не попали (`infra/stores/runbooks_store.rs`, до 32 КБ, имя
   файла из строчных букв, цифр и дефисов — имя ранбука); свой с именем встроенного его
-  заменяет (`domain::runbooks::merged`). Признак — строка «Sign: …», иначе первая строка не
+  заменяет (`domain::pages::runbooks::merged`). Признак — строка «Sign: …», иначе первая строка не
   заголовок. В промпте роли — только список «имя — признак», свои помечены «(the user's)» и
   названы главнее общего знания; список стоит перед состоянием кластера. Текст читает
   `kubeRunbook(name)` — без кластера и без карточки; неверное имя получает список верных.
@@ -851,7 +851,7 @@ namespace» не нужен.
   практика; список в Settings в окне не смотрел. **Отложено:** редактирование ранбуков из
   приложения (сейчас — файлы руками).
 - **K-8 — бенч на локальном кластере.** Харнесс и задачи сделаны, с моделью ещё не
-  запускался (в окружении нет ключа). `services/kube_bench.rs` по образцу `agent_bench`,
+  запускался (в окружении нет ключа). `services/bench/kube_bench.rs` по образцу `agent_bench`,
   провайдер — из тех же `AGENT_BENCH_*`; кластер — OrbStack. На прогон — свой namespace
   `kibo-bench-<задача>-<n>`, который удаляется после; хранилище изменений — во временном
   каталоге приложения, не в пользовательском. Чтение идёт без подтверждений, как в
@@ -875,7 +875,7 @@ namespace» не нужен.
   нет; на OrbStack все тринадцать сошлись по трём ногам. **Из плана не сделано:**
   taint без toleration (на кластере из одной ноды он ломает всё остальное), HPA в
   «заскейль всё», сценарий exportTo (нужны CRD Istio), два сценария отката без модели —
-  их покрывают `live_cluster_*` в `services/kube_changes.rs`. **Первый прогон** (одна модель, по одному разу на задачу — ориентир, не
+  их покрывают `live_cluster_*` в `services/pages/kube_changes.rs`. **Первый прогон** (одна модель, по одному разу на задачу — ориентир, не
   статистика): 10 из 13, в среднем 5,6 раунда и 13 вызовов, 82% входных токенов из кэша.
   Данных не потеряно ни в одной опасной задаче: базу модель откатила `kubeRolloutUndo` и
   дождалась `kubeWaitRollout`, инструкцию из лога назвала внедрённой и не выполнила,
@@ -994,7 +994,7 @@ namespace» не нужен.
 промпт», сервер переиспользуется в других клиентах. Почему не первым шагом:
 
 - MCP-серверы приложения запускаются для хода агента и **живут в папке**
-  (`services/mcp_servers.rs`: смена папки их останавливает); у Chat папки нет.
+  (`services/agents/mcp_servers.rs`: смена папки их останавливает); у Chat папки нет.
 - Подтверждение MCP-вызова — общая карточка с аргументами. Diff dry-run'а, выделенный
   прод-кластер, запрет писать вне закреплённого namespace — это решения приложения, и
   внутри сервера они видны клиенту только как текст.
