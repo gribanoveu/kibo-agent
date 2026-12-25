@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-25 Long command output no longer piles up in the window: the live stream shows the head of each stream (the settled result keeps head and tail, the whole stays in the file), and reopening an old chat trims the output its record kept whole — several long chats in tabs cost a fraction of the memory they did.
+
 - 2026-12-25 The Markdown viewer shows the document's own pictures: a relative image path (plain, reference-style or a raw `<img>`) loads from the document's folder, including subfolders and dot-folders; pictures outside it and outside images stay refused.
 
 - 2026-12-24 A failure anywhere in the app is now recorded instead of lost: a render that throws keeps a card naming the error, the log's path and a Reload button where the window used to be empty, and an uncaught error, an unhandled rejection, a backend panic (with its file, line and thread) and an internal failure of a command each land as a row in `~/.kibo/logs.db` — the newest 2000 rows, every one with its time and an empty `sent_at` for a future API upload.

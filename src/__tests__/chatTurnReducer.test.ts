@@ -586,6 +586,22 @@ describe("background processes", () => {
 
     expect(state.blocks).toEqual([{ kind: "processEnded", id: "ended:0", process: ended }]);
   });
+
+  /// Old records kept a command's whole live output — tens of megabytes of
+  /// it. Reopening one keeps a head and a tail: the settled result is the
+  /// authoritative text, and a helper's last step is in the tail.
+  test("a restored flood of command output keeps a head and a tail", () => {
+    const flood = "x".repeat(100_000);
+    const state = restoredTurn([
+      { kind: "tool", id: "t1", round: 1, name: "runCommand", arguments: "{}", status: "done", output: `${flood}\nlast step` },
+      { kind: "tool", id: "t2", round: 1, name: "runCommand", arguments: "{}", status: "done", output: "short" },
+    ]);
+    const [big, small] = state.blocks as Extract<Block, { kind: "tool" }>[];
+    expect(big.output.length).toBeLessThan(31_000);
+    expect(big.output.startsWith("x".repeat(100))).toBe(true);
+    expect(big.output.endsWith("last step")).toBe(true);
+    expect(small.output).toBe("short");
+  });
 });
 
 describe("a user message", () => {

@@ -319,15 +319,23 @@ fn collect(
     let reader = thread::spawn(move || {
         let mut buffer = [0u8; 8192];
         let mut decoder = Utf8Decoder::default();
-        let deliver = |chunk: String| {
+        let mut live = 0usize;
+        let mut deliver = |chunk: String| {
             if chunk.is_empty() {
                 return;
             }
             match &mut *lock(&to) {
                 Target::Keep(text) => {
                     text.push_str(&chunk);
+                    // The window gets a head, not the flood: past the cap it
+                    // hears nothing more until the result lands — head and
+                    // tail, the whole in the file. The buffer keeps it all;
+                    // the last chunk may overshoot the cap by one read.
                     if let Some(events) = &events {
-                        events(CommandEvent { stream, chunk });
+                        if live < MAX_OUTPUT_CHARS {
+                            live += chunk.chars().count();
+                            events(CommandEvent { stream, chunk });
+                        }
                     }
                 }
                 Target::Feed(feed) => feed(Some(&chunk)),
@@ -541,6 +549,27 @@ mod tests {
             assert!(saved.contains("\n10000\n"));
 
             assert_eq!(run_in(&dir, "echo short").full_output, None);
+        });
+    }
+
+    /// The live stream is a head: past the cap the window hears no more,
+    /// while the result still keeps the head and tail of the whole.
+    #[cfg(unix)]
+    #[test]
+    fn the_live_stream_stops_at_the_cap() {
+        crate::testing::with_app_dir("cmd-live-cap", || {
+            let dir = temp_dir("cmd-live-cap");
+            let heard = Arc::new(Mutex::new(0usize));
+            let sink: CommandSink = {
+                let heard = Arc::clone(&heard);
+                Arc::new(move |event: CommandEvent| *heard.lock().unwrap() += event.chunk.chars().count())
+            };
+            let out = run(&Shell::default(), &ask("seq 1 20000", Some(10)), &dir, Some(&sink)).expect("runs");
+            let live = *heard.lock().unwrap();
+            assert!(live >= MAX_OUTPUT_CHARS, "the head was heard: {live}");
+            assert!(live <= MAX_OUTPUT_CHARS + 8192, "the flood was not: {live}");
+            assert!(out.truncated);
+            assert!(out.stdout.starts_with("1\n") && out.stdout.trim_end().ends_with("20000"));
         });
     }
 
