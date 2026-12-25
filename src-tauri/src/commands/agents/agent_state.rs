@@ -185,10 +185,6 @@ pub struct AgentState {
     /// for a folder no longer in the registry, or the reverse. Async: held
     /// across the index's open, which reads the store.
     pub(crate) folder_change: tokio::sync::Mutex<()>,
-    /// Auto (`skip_all`): one for the app, as the composer's one chip is
-    /// (F-8, decisions). Its "always allow" sets stay empty — those are
-    /// `allowed`, by folder.
-    pub(crate) approval: Mutex<ApprovalPolicy>,
     /// "Always allow" answers, by the folder of the turn whose card was
     /// answered (F-8.5): a permission given in one's own project does not
     /// carry over to a stranger's repository open beside it. Only the two
@@ -532,25 +528,24 @@ impl AgentState {
         self.picked().into()
     }
 
-    /// The policy a turn of `chat` in `root` runs under: Auto as the app has
-    /// it, "always allow" as given in that folder, and Full access as turned
-    /// on in that chat. Full access is Auto and more, so the turn runs
-    /// unattended even while the chip shows another chat's Ask.
-    pub(crate) fn approval(&self, root: &std::path::Path, chat: Option<&str>) -> Result<ApprovalPolicy, UiError> {
-        let mut policy = self
-            .approval
-            .lock()
-            .map_err(|_| UiError::from(WorkspaceError::LockPoisoned { what: "approval".into() }))?
-            .clone();
-        let allowed = self.allowed.lock().unwrap_or_else(PoisonError::into_inner);
-        let here = allowed.get(root);
-        policy.always_allowed = here.map(|here| here.always_allowed.clone()).unwrap_or_default();
-        policy.always_allowed_mcp = here.map(|here| here.always_allowed_mcp.clone()).unwrap_or_default();
-        policy.full_access = self.full_access_for(root, chat);
-        if policy.full_access {
-            policy.skip_all = true;
-        }
-        Ok(policy)
+    /// The policy a turn of `chat` in `root` runs under: Ask or Auto as that
+    /// chat's own memory says (`ApprovalMemory` — Ask is the exception
+    /// written down, Auto what is not), "always allow" as given in that
+    /// folder, and Full access as turned on in that chat. Never the chip of
+    /// the tab that happens to be open: a running turn keeps its chat's mode
+    /// while another chat is looked at. Full access is Auto and more, so the
+    /// turn runs unattended under it. Settings that cannot be read leave the
+    /// turn asking, which is the safe side.
+    pub(crate) fn approval(&self, root: &std::path::Path, chat: Option<&str>) -> ApprovalPolicy {
+        let (always_allowed, always_allowed_mcp) = {
+            let allowed = self.allowed.lock().unwrap_or_else(PoisonError::into_inner);
+            allowed.get(root).map(|here| (here.always_allowed.clone(), here.always_allowed_mcp.clone())).unwrap_or_default()
+        };
+        let auto = crate::infra::stores::settings_store::load()
+            .map(|settings| settings.approval.is_auto(chat, &root.display().to_string()))
+            .unwrap_or(false);
+        let full = self.full_access_for(root, chat);
+        ApprovalPolicy { always_allowed, always_allowed_mcp, skip_all: auto || full, full_access: full, ..ApprovalPolicy::default() }
     }
 }
 

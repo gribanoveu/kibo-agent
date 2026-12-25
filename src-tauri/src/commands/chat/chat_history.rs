@@ -977,6 +977,8 @@ mod tests {
             crate::testing::spending_provider_on(crate::infra::llm::llm_providers::stub_server(format!("data: {call}\n\ndata: {usage}\n\ndata: [DONE]\n\n")));
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-pause-reopened-root")).unwrap();
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([{ "kind": "user", "id": "user:0", "text": "hi" }]), &[], None, None, None).unwrap();
+            // Left in Ask, so the write asks for a card.
+            crate::infra::stores::settings_store::update(|s| s.approval.ask_chats = vec!["c1".into()]).unwrap();
             let state = Arc::new(AgentState::default());
             state.register_open(root.clone());
             state.set_workspace_for_test(root.clone());
@@ -1116,6 +1118,8 @@ mod tests {
                 { "kind": "message", "id": "message:1:1", "round": 1, "text": "answered" }
             ]);
             chat_store::save("c2", &root.display().to_string(), &[LlmMessage::user("first"), LlmMessage::assistant("answered"), LlmMessage::user("go")], &blocks, &[], None, None, None).unwrap();
+            // Left in Ask, so the write asks for a card.
+            crate::infra::stores::settings_store::update(|s| s.approval.ask_chats = vec!["c2".into()]).unwrap();
             let state = Arc::new(AgentState::default());
             state.register_open(root.clone());
             state.set_workspace_for_test(root.clone());
