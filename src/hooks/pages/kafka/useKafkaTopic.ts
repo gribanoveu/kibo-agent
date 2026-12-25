@@ -27,6 +27,8 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
   const [living, setLiving] = useState(false);
   const [starting, setStarting] = useState(false);
   const [waiting, setWaiting] = useState(0);
+  /** Records the read dropped past its cap since the mode came on. */
+  const [missed, setMissed] = useState(0);
   const liveId = useRef<string | null>(null);
   const gone = useRef(false);
 
@@ -83,6 +85,7 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
     liveId.current = null;
     setLiving(false);
     setWaiting(0);
+    setMissed(0);
     if (id) await kafkaLiveStop(id);
   }, []);
 
@@ -99,6 +102,7 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
     setError(null);
     setOpened(null);
     setWaiting(0);
+    setMissed(0);
     setPage([]);
     setStarting(true);
     // A refusal can reach the channel before the start answers — a closed port
@@ -117,6 +121,7 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
         // A tick appends to what has arrived since the mode is on: the window
         // keeps the last 50, and says how much is still on its way.
         setWaiting(batch.more);
+        if (batch.missed > 0) setMissed((was) => was + batch.missed);
         setPage((current) => [...(current ?? []), ...batch.messages].slice(-KEPT));
       });
       if (gone.current || endedEarly) {
@@ -181,6 +186,7 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
     living,
     starting,
     waiting,
+    missed,
     /** The mode itself: the window empties, and what arrives is what it shows. */
     live,
     send,

@@ -12,6 +12,8 @@ let refusals: Record<string, string> = {};
 let findNext: number | null = 7;
 // What a find returns; `held` keeps the next one waiting until it is let go.
 let findDocs: unknown[];
+/** A queue of pages for `mongo_find_more`; null is the one Bob page. */
+let morePages: { documents: unknown[]; next: number | null }[] | null = null;
 let held: (() => void) | null = null;
 let holdNext = false;
 let heldCount: (() => void) | null = null;
@@ -85,6 +87,7 @@ function answer(command: string, args?: Record<string, unknown>): Promise<unknow
       return new Promise((resolve) => (held = () => resolve(page)));
     }
     case "mongo_find_more":
+      if (morePages) return Promise.resolve(structuredClone(morePages.shift() ?? { documents: [], next: null }));
       return Promise.resolve({ documents: [BOB], next: null });
     case "mongo_count":
       if (!holdCount) return Promise.resolve(41);
@@ -134,6 +137,7 @@ beforeEach(() => {
   refusals = {};
   findNext = 7;
   findDocs = [DOC];
+  morePages = null;
   held = null;
   holdNext = false;
   heldCount = null;
@@ -514,6 +518,32 @@ describe("a collection", () => {
     expect(screen.getByText('"Bob"')).toBeTruthy();
     expect(sent("mongo_find_more")).toHaveLength(1);
     expect(sent("mongo_find")).toHaveLength(2);
+  });
+
+  /// The kept pages are a window, not the whole find: past ten the oldest go,
+  /// and going back past them reads afresh from where they began.
+  test("pages past the kept window go, and going back past them reads afresh", async () => {
+    morePages = Array.from({ length: 12 }, (_, i) => ({ documents: [named(100 + i, `p${i}`)], next: 8 + i }));
+    await openOrders();
+    for (let i = 0; i < 12; i++) {
+      fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+      await settle();
+    }
+    expect(sent("mongo_find_more")).toHaveLength(12);
+    expect(screen.getByText("241–241")).toBeTruthy();
+
+    // Back among the kept ten asks for nothing.
+    const finds = sent("mongo_find").length;
+    for (let i = 0; i < 9; i++) fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(screen.getByText("61–61")).toBeTruthy();
+    expect(sent("mongo_find")).toHaveLength(finds);
+    expect(sent("mongo_find_more")).toHaveLength(12);
+
+    // One more back is past the window: a find of its own from there.
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    await settle();
+    expect(sent("mongo_find").at(-1)).toMatchObject({ request: { skip: 40 } });
+    expect(screen.getByText("41–41")).toBeTruthy();
   });
 
   test("a find left open is closed when another replaces it or the tab closes", async () => {

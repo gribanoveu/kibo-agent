@@ -554,9 +554,9 @@ pub fn live(clients: &KafkaClients, connection: &Connection, topic: &str, stop: 
                 if waiting.is_empty() {
                     continue;
                 }
-                let (batch, rest) = live_tick(std::mem::take(&mut waiting), LIVE_PER_TICK);
+                let (batch, rest, missed) = live_tick(std::mem::take(&mut waiting), LIVE_PER_TICK);
                 waiting = rest;
-                if !sink(LiveBatch { messages: batch.iter().map(Message::view).collect(), more: waiting.len(), failed: None }) {
+                if !sink(LiveBatch { messages: batch.iter().map(Message::view).collect(), more: waiting.len(), missed, failed: None }) {
                     // The window that was reading is gone: a reload, a closed tab.
                     break;
                 }
@@ -565,7 +565,7 @@ pub fn live(clients: &KafkaClients, connection: &Connection, topic: &str, stop: 
         })
     };
     if let Err(failure) = read() {
-        let _ = sink(LiveBatch { messages: Vec::new(), more: 0, failed: Some(failure.to_string()) });
+        let _ = sink(LiveBatch { messages: Vec::new(), more: 0, missed: 0, failed: Some(failure.to_string()) });
     }
 }
 /// Where a wait begins: the partitions it follows (as a read follows them)

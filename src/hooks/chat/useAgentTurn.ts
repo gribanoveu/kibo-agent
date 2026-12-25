@@ -131,7 +131,21 @@ type Session = {
    * and saves until the chat is opened again — and then it is read afresh.
    */
   stale: boolean;
+  /** Its tab closed while it was on screen: it goes when the next chat lands. */
+  dropping: boolean;
 };
+
+/** What keeps a closed tab's session: a turn in flight, an unwritten save,
+    words for the box — a draft, a queue, notes the turn never read. */
+const inFlight = (session: Session) =>
+  session.turn.status === "running" ||
+  session.turn.status === "awaitingApproval" ||
+  session.compacting ||
+  session.unsaved ||
+  session.writes.size > 0 ||
+  session.draft !== null ||
+  session.queued.length > 0 ||
+  session.sentNotes.length > 0;
 
 /** Whether a refusal says the agent went on with this chat on its own. */
 const isChanged = (e: unknown) => isUiError(e) && e.code === "turn.changed";
@@ -173,6 +187,7 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   chatModel: null,
   pausedTurnId: null,
   stale: false,
+  dropping: false,
 });
 
 const restored = (record: ChatRecord, paused?: PausedCard | null): Session => {
@@ -704,21 +719,43 @@ export function useAgentTurn({
   // A folder switch can be followed by another pick before the first load
   // finishes. Only activation makes the visible chat current again.
   const leavingFolder = useRef(false);
-  const activate = useCallback((session: Session) => {
-    leavingFolder.current = false;
-    openRequest.current += 1;
-    session.finished = false;
-    active.current = session;
-    redraw();
-  }, []);
+  const activate = useCallback(
+    (session: Session) => {
+      leavingFolder.current = false;
+      openRequest.current += 1;
+      // A chat whose tab closed while it was on screen goes now, once its
+      // replacement is here — unless a wake started a turn on it meanwhile.
+      const previous = active.current;
+      if (previous !== session && previous.dropping) {
+        previous.dropping = false;
+        if (!inFlight(previous)) {
+          stop(previous);
+          sessions.current.delete(previous.key);
+        }
+      }
+      // Reopened before the fallback landed: its tab is back, the mark goes.
+      session.dropping = false;
+      session.finished = false;
+      active.current = session;
+      redraw();
+    },
+    [stop],
+  );
 
   const reset = useCallback(() => {
     active.current.journaled = null;
+    // An empty fresh chat left behind — by "+" or a folder switch — has no
+    // record and no tab to evict it: it goes now, not into the map to linger.
+    const previous = active.current;
+    if (previous.chatId === null && previous.turn.blocks.length === 0 && !inFlight(previous)) {
+      stop(previous);
+      sessions.current.delete(previous.key);
+    }
     const session = fresh();
     sessions.current.set(session.key, session);
     activate(session);
     return true;
-  }, [activate]);
+  }, [activate, stop]);
 
   /** Opens a chat, and says whether it is the one on screen now: `false`
       when a newer open took over while it loaded, or its record could not be
@@ -864,6 +901,28 @@ export function useAgentTurn({
       return true;
     },
     [reset, stop],
+  );
+
+  /** A tab closed or pushed out of the strip: an idle chat's session goes,
+      its record stays — opening it reads afresh. What is in flight keeps it:
+      a running or paused turn, a fold under way, an unwritten save, words
+      for the box — a draft, a queue, notes the turn never read. The chat on
+      screen is marked and goes when its replacement lands (`activate`). */
+  const drop = useCallback(
+    (id: string) => {
+      const session = sessions.current.get(id);
+      if (!session || inFlight(session)) return;
+      if (session === active.current) {
+        // The fallback chat is still loading: this one is on screen until it
+        // lands, and `activate` lets it go then.
+        session.dropping = true;
+        return;
+      }
+      stop(session);
+      sessions.current.delete(id);
+      redraw();
+    },
+    [stop],
   );
 
   const queue = useCallback(
@@ -1182,6 +1241,7 @@ export function useAgentTurn({
     open,
     reset,
     discard,
+    drop,
     compact: (force: boolean) => compactSession(active.current, force),
     plan: livePlan ?? current.plan,
     editPlan,

@@ -123,7 +123,20 @@ type Session = {
   /** The provider and model this chat speaks with — its own pin; `null` until
    * the first save stamps it, and for chats saved before pins existed. */
   chatModel: ChatModel | null;
+  /** Its tab closed while it was on screen: it goes when the next chat lands. */
+  dropping: boolean;
 };
+
+/** What keeps a closed tab's session: a turn in flight, a fold under way,
+    an unwritten save, a draft handed back to the box. */
+const inFlight = (session: Session) =>
+  session.turn.status === "running" ||
+  session.turn.status === "awaitingApproval" ||
+  session.compacting ||
+  session.unsaved ||
+  session.savingAssets ||
+  session.writes.size > 0 ||
+  session.draft !== null;
 
 const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant", pinned: KubePin | null = null): Session => ({
   key,
@@ -150,6 +163,7 @@ const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant"
   writeTail: Promise.resolve(),
   finished: false,
   chatModel: null,
+  dropping: false,
 });
 
 const restored = (record: ChatRecord): Session => ({
@@ -373,12 +387,24 @@ export function usePlainChat(
   const activate = useCallback(
     (session: Session) => {
       openRequest.current += 1;
+      // A chat whose tab closed while it was on screen goes now, once its
+      // replacement is here — the same rule as the agent's `activate`.
+      const previous = active.current;
+      if (previous !== session && previous.dropping) {
+        previous.dropping = false;
+        if (!inFlight(previous)) {
+          stopListening(previous);
+          sessions.current.delete(previous.key);
+        }
+      }
+      // Reopened before the fallback landed: its tab is back, the mark goes.
+      session.dropping = false;
       session.finished = false;
       active.current = session;
       setOpenId(session.chatId);
       redraw();
     },
-    [setOpenId],
+    [setOpenId, stopListening],
   );
 
   const open = useCallback(
@@ -425,11 +451,16 @@ export function usePlainChat(
     // The role goes on, unless its feature was turned off: the menu no longer lists it.
     const needs = roles.find((r) => r.id === previous.role)?.feature;
     const role = needs && !featureOn(needs) ? "assistant" : previous.role;
+    // An empty fresh chat left behind has no record and no tab to evict it.
+    if (previous.chatId === null && previous.turn.blocks.length === 0 && !inFlight(previous)) {
+      stopListening(previous);
+      sessions.current.delete(previous.key);
+    }
     const session = fresh(crypto.randomUUID(), role, pinned);
     sessions.current.set(session.key, session);
     activate(session);
     return true;
-  }, [activate, roles, featureOn]);
+  }, [activate, roles, featureOn, stopListening]);
 
   const setRole = (next: ChatRoleId) => {
     const session = active.current;
@@ -707,6 +738,20 @@ export function usePlainChat(
     return true;
   };
 
+  /** A tab closed or pushed out of the strip: an idle chat's session goes,
+      its record stays — the same guards as the agent's `drop`. */
+  const drop = (id: string) => {
+    const session = sessions.current.get(id);
+    if (!session || inFlight(session)) return;
+    if (session === active.current) {
+      session.dropping = true;
+      return;
+    }
+    stopListening(session);
+    sessions.current.delete(id);
+    redraw();
+  };
+
   const archive = async (id: string, archived: boolean) => {
     try {
       await setChatArchived(id, archived);
@@ -781,6 +826,7 @@ export function usePlainChat(
     rewind,
     draft: current.draft,
     remove,
+    drop,
     archive,
     pin,
     move,

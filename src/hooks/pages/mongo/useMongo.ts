@@ -279,11 +279,15 @@ export function useMongoForest(connections: MongoConnection[], servers: Record<s
   };
 }
 
+/** How many pages of one find the window keeps; the oldest go past it. */
+const KEPT_PAGES = 10;
+
 /**
  * A collection's documents: the query bar's last find, read a page at a time
  * from a find the backend keeps open, so the next page goes on where the last
- * stopped. Pages read are kept — going back asks for nothing. The total is
- * counted only when asked: on a view it runs the whole pipeline.
+ * stopped. The last pages read are kept — going back among them asks for
+ * nothing, past them reads afresh. The total is counted only when asked: on a
+ * view it runs the whole pipeline.
  */
 export function useMongoDocuments(target: MongoTarget | null) {
   const key = keyOf(target);
@@ -292,7 +296,7 @@ export function useMongoDocuments(target: MongoTarget | null) {
   current.current = key;
   // `skip` is where the find began; its pages are read from there.
   const [request, setRequest] = useState<FindRequest>(EMPTY_FIND);
-  const [read, setRead] = useState<{ pages: MongoDocument[][]; at: number; next: number | null } | null>(null);
+  const [read, setRead] = useState<{ pages: MongoDocument[][]; at: number; from: number; next: number | null } | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [counting, setCounting] = useState(false);
   // The find kept open for the next page: let go when another replaces it, or the view goes.
@@ -329,7 +333,7 @@ export function useMongoDocuments(target: MongoTarget | null) {
     open.current = found.next;
     setRequest(next);
     setTotal(null);
-    setRead({ pages: [found.documents], at: 0, next: found.next });
+    setRead({ pages: [found.documents], at: 0, from: 0, next: found.next });
     return true;
   };
   const find = useCallback(
@@ -353,8 +357,8 @@ export function useMongoDocuments(target: MongoTarget | null) {
   }, [key]);
 
   const at = read?.at ?? 0;
-  /** Where the page shown starts. */
-  const skip = request.skip + at * request.limit;
+  /** Where the page shown starts: `from` counts the kept pages' dropped head. */
+  const skip = request.skip + ((read?.from ?? 0) + at) * request.limit;
 
   /**
    * A change, then the same find again from the page shown, refused or not:
@@ -388,7 +392,7 @@ export function useMongoDocuments(target: MongoTarget | null) {
     documents: read?.pages[at] ?? null,
     skip,
     hasNext: !!read && (at + 1 < read.pages.length || read.next !== null),
-    hasPrevious: at > 0 || request.skip > 0,
+    hasPrevious: at > 0 || skip > 0,
     total,
     counting,
     busy,
@@ -404,12 +408,18 @@ export function useMongoDocuments(target: MongoTarget | null) {
       if (!found) return;
       // `from` was used up by reading it; the backend holds only `found.next` now.
       open.current = found.next;
-      setRead((was) => was && { pages: [...was.pages, found.documents], at: was.pages.length, next: found.next });
+      setRead((was) => {
+        if (!was) return was;
+        const pages = [...was.pages, found.documents];
+        // Past the cap the oldest page goes; `from` keeps the skip honest.
+        const over = Math.max(0, pages.length - KEPT_PAGES);
+        return { pages: pages.slice(over), from: was.from + over, at: pages.length - 1 - over, next: found.next };
+      });
     },
     previous: () => {
       if (at > 0) return setRead(read && { ...read, at: at - 1 });
-      // Before where the find began: a find of its own from there.
-      if (request.skip > 0) void find({ ...request, skip: Math.max(0, request.skip - request.limit) });
+      // Before the kept pages, or before where the find began: a find of its own from there.
+      if (skip > 0) void find({ ...request, skip: Math.max(0, skip - request.limit) });
     },
     count: async () => {
       if (!target) return;

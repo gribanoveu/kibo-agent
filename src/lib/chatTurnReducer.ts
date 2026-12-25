@@ -405,12 +405,24 @@ function hookNotice({ event, message, blocked }: { event: string; message: strin
   }
 }
 
+/** Old records kept a command's whole live output; the stream now caps it.
+    A reopened flood costs what a fresh one does: a head and a tail. The
+    settled result is the authoritative text anyway — this is what a command
+    moved to the background, and a helper's steps, are read from. */
+const OUTPUT_HEAD = 10_000;
+const OUTPUT_TAIL = 20_000;
+
+function fitOutput(block: Block): Block {
+  if (block.kind !== "tool" || block.output.length <= OUTPUT_HEAD + OUTPUT_TAIL) return block;
+  return { ...block, output: `${block.output.slice(0, OUTPUT_HEAD)}\n…\n${block.output.slice(-OUTPUT_TAIL)}` };
+}
+
 /** A conversation reopened from disk: its transcript, and nothing in flight.
     A card left in the record is not in flight either — the question was the
     old window's, and it is drawn again only with a checkpoint to answer it
     (`PausedCard`). */
 export function restoredTurn(blocks: Block[]): TurnState {
-  return { ...emptyTurn(), blocks: blocks.filter((block) => block.kind !== "approval"), status: "done" };
+  return { ...emptyTurn(), blocks: blocks.filter((block) => block.kind !== "approval").map(fitOutput), status: "done" };
 }
 
 /**

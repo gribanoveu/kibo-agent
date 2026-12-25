@@ -541,6 +541,27 @@ describe("the Kafka page", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Last 50" })).toBeTruthy());
   });
 
+  test("a tick that dropped records past the cap says how many, and the count adds up", async () => {
+    render(<KafkaPage />);
+    fireEvent.click(await screen.findByText("orders"));
+    await pickWindow("Live");
+    await waitFor(() => expect(liveChannels).toHaveLength(1));
+    const msg = (offset: number) => ({ partition: 0, offset, timestamp: 1, key: null, value: { kind: "text", text: "live", truncated: false }, size: 4, headers: [] });
+    act(() => liveChannels[0].onmessage?.({ more: 0, missed: 500, failed: null, messages: [msg(40)] }));
+    expect(await screen.findByText(/500 records were dropped/)).toBeTruthy();
+    act(() => liveChannels[0].onmessage?.({ more: 0, missed: 200, failed: null, messages: [msg(41)] }));
+    expect(await screen.findByText(/700 records were dropped/)).toBeTruthy();
+  });
+
+  test("one dropped record is said in the singular", async () => {
+    render(<KafkaPage />);
+    fireEvent.click(await screen.findByText("orders"));
+    await pickWindow("Live");
+    await waitFor(() => expect(liveChannels).toHaveLength(1));
+    act(() => liveChannels[0].onmessage?.({ more: 0, missed: 1, failed: null, messages: [] }));
+    expect(await screen.findByText(/1 record was dropped/)).toBeTruthy();
+  });
+
   /// The model sent a record from a turn: the backend says so on `kafka:changed`,
   /// and the page reads its topics and the open topic's messages again — a
   /// signal to re-read, not the state.

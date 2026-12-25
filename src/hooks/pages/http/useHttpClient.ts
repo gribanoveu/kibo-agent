@@ -92,6 +92,9 @@ export function useHttpClient(historyShown = false) {
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [notSent, setNotSent] = useState<Record<string, string>>({});
   const [history, setHistory] = useState<HttpHistoryEntry[] | null>(null);
+  /** The history read's generation: a list overtaken by a close, a reopen or
+      a newer read writes nothing. */
+  const historyGen = useRef(0);
   // Each collection's scripts and whether they run, by collection id (HC-11a).
   const [scripts, setScripts] = useState<Record<string, HttpScriptState[]>>({});
   // The model's script drafts waiting for the user (HC-11d).
@@ -228,18 +231,48 @@ export function useHttpClient(historyShown = false) {
   );
 
   // A tab's saved response is read once, when it is first shown — not again on each edit while it is read.
-  const asked = useRef(new Set<string>());
+  /** The read asked for each tab, by generation: a tab closed and reopened
+      while a read was out gets a new one, and the old answer writes nothing. */
+  const asked = useRef(new Map<string, number>());
+  const readTicket = useRef(0);
   useEffect(() => {
     if (!active || active in saved || asked.current.has(active)) return;
     const found = findRequest(collections, active);
     if (!found) return;
-    asked.current.add(active);
+    const gen = ++readTicket.current;
+    asked.current.set(active, gen);
     lastHttpResponse(found.collection.id, active).then(
-      // A send that answered meanwhile is newer.
-      (view) => setSaved((s) => (active in s ? s : { ...s, [active]: view })),
-      (e) => setNotSent((n) => ({ ...n, [active]: `The saved response did not open: ${errorText(e)}` })),
+      // A send that answered meanwhile is newer; a read overtaken by the tab's
+      // close, or by a reopen's own read, is not this tab's answer anymore.
+      (view) => setSaved((s) => (active in s || asked.current.get(active) !== gen ? s : { ...s, [active]: view })),
+      (e) => {
+        if (asked.current.get(active) === gen) setNotSent((n) => ({ ...n, [active]: `The saved response did not open: ${errorText(e)}` }));
+      },
     );
   }, [active, collections, saved]);
+
+  // A response body is the window's to hold only while its tab is open: the
+  // backend keeps it sealed, and a tab reads it afresh when it opens again.
+  // Both ways a tab goes — the close button and the fifteenth pushing one out —
+  // land here. A send still out for a gone tab is overtaken: its answer, when
+  // it lands, writes nothing.
+  useEffect(() => {
+    const keep = new Set(tabs);
+    const gone = new Set(
+      [...Object.keys(saved), ...Object.keys(busy), ...Object.keys(notSent), ...asked.current.keys()].filter((id) => !keep.has(id)),
+    );
+    if (gone.size === 0) return;
+    for (const id of gone) {
+      asked.current.delete(id);
+      latest.current[id] = (latest.current[id] ?? 0) + 1;
+    }
+    const left = <T,>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([id]) => keep.has(id)));
+    setSaved(left);
+    setBusy(left);
+    setNotSent(left);
+    // What is pruned is read from the tabs alone; the records are this render's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabs]);
 
   // Only a request there is: a deleted one's id, from the history, opens nothing.
   const open = useCallback(
@@ -488,13 +521,25 @@ export function useHttpClient(historyShown = false) {
   }, [flush, reload, setEnvironmentId]);
 
   const loadHistory = useCallback(async () => {
+    const gen = ++historyGen.current;
     try {
-      setHistory((await listHttpHistory()).reverse());
+      const entries = (await listHttpHistory()).reverse();
+      if (historyGen.current === gen) setHistory(entries);
     } catch (e) {
-      setProblem(`The history did not open: ${errorText(e)}`);
+      if (historyGen.current === gen) setProblem(`The history did not open: ${errorText(e)}`);
     }
   }, []);
   const historyRead = history !== null;
+
+  // The log is the sheet's: closed, its entries go — reopened, they are read
+  // afresh, as a tab's response is.
+  useEffect(() => {
+    if (!historyShown) {
+      // A list still out for the closed sheet is overtaken too.
+      historyGen.current += 1;
+      setHistory(null);
+    }
+  }, [historyShown]);
 
   // While the log is on screen: read once listening, so that a send landing in between is in it.
   useEffect(() => {

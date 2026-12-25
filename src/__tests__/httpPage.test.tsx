@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { closeCompletion, currentCompletions } from "@codemirror/autocomplete";
 import type { HttpHistoryEntry, HttpResponseView, HttpScriptDraft, HttpScriptState } from "../lib/pages/http/httpCommands";
@@ -69,6 +69,12 @@ let savedTo: string | null = null;
 let saveDialog: { defaultPath?: string; filters?: { extensions: string[] }[] } | null = null;
 /** What `http_response_last` hands back when a tab or a save asks; null is nothing kept. */
 let stored: HttpResponseView | null = null;
+/** Reads held in flight, so a test can close the tab or the sheet first. */
+let holdResponse = false;
+const heldResponses: ((view: unknown) => void)[] = [];
+let holdHistory = false;
+const heldHistories: ((entries: unknown) => void)[] = [];
+const heldSends: ((view: unknown) => void)[] = [];
 /** A chat's post-response draft of "Create order", run on a send of it. */
 const DRAFT: HttpScriptDraft = {
   collection: "c",
@@ -116,7 +122,7 @@ mock.module("@tauri-apps/api/core", () => ({
     if (command === "http_collection_list")
       return Promise.resolve([{ id: "c", file: { ...structuredClone(FILE), variable: [...structuredClone(FILE.variable), ...structuredClone(collectionVariables)] }, error: null }]);
     if (command === "http_environment_list") return Promise.resolve({ environments: [forWindow(stage)], globals: [] });
-    if (command === "http_history_list") return Promise.resolve([ENTRY]);
+    if (command === "http_history_list") return holdHistory ? new Promise((resolve) => heldHistories.push(resolve)) : Promise.resolve([ENTRY]);
     if (command === "http_scripts") return Promise.resolve(structuredClone(states));
     if (command === "http_script_save" && scriptSaves) return new Promise((done) => scriptSaves!.push(() => done(null)));
     if (command === "http_script_save") {
@@ -158,9 +164,9 @@ mock.module("@tauri-apps/api/core", () => ({
     if (command === "http_collection_new") return Promise.resolve({ id: "c2", file: { info: { name: args!.name }, item: [] }, error: null });
     if (command === "http_send") {
       if (args!.requestId === "r3") return Promise.reject("a graphql body is kept from Postman and not sent yet");
-      return holdSends ? new Promise<HttpResponseView>(() => {}) : Promise.resolve(answer);
+      return holdSends ? new Promise<HttpResponseView>((resolve) => heldSends.push(resolve)) : Promise.resolve(answer);
     }
-    if (command === "http_response_last") return Promise.resolve(stored);
+    if (command === "http_response_last") return holdResponse ? new Promise((resolve) => heldResponses.push(resolve)) : Promise.resolve(stored);
     if (command === "http_set") {
       // As the backend: `hdr.<set>.<key>` rows by set — not a secret one — each with its count.
       const sets: { name: string; rows: { key: string; value: string; uses: number }[] }[] = [];
@@ -270,6 +276,7 @@ afterAll(() => {
 });
 
 const { HttpPage } = await import("../components/pages/http/HttpPage");
+const { useHttpClient } = await import("../hooks/pages/http/useHttpClient");
 const { IS_MAC } = await import("../lib/shortcuts");
 
 const MOD = IS_MAC ? { metaKey: true } : { ctrlKey: true };
@@ -300,6 +307,11 @@ beforeEach(() => {
   savedTo = null;
   saveDialog = null;
   stored = null;
+  holdResponse = false;
+  heldResponses.length = 0;
+  holdHistory = false;
+  heldHistories.length = 0;
+  heldSends.length = 0;
   collectionVariables = [];
   answer = reported({});
 });
@@ -1949,5 +1961,147 @@ describe("the API page", () => {
     expect(screen.getByText(/kept from Postman as it came/)).toBeDefined();
     await act(async () => fireEvent.click(sendButton()));
     expect(await screen.findByText("a graphql body is kept from Postman and not sent yet")).toBeDefined();
+  });
+});
+
+describe("the API page's memory", () => {
+  test("a closed tab's response goes with it; reopening reads it afresh", async () => {
+    stored = reported({});
+    const { result } = renderHook(() => useHttpClient());
+    await waitFor(() => expect(result.current.collections.length).toBe(1));
+    act(() => result.current.open("r2"));
+    await waitFor(() => expect(result.current.sent["r2"]?.view).toBeTruthy());
+    const reads = called("http_response_last").length;
+
+    act(() => result.current.close("r2"));
+    await waitFor(() => expect(result.current.sent["r2"]).toBeUndefined());
+
+    act(() => result.current.open("r2"));
+    await waitFor(() => expect(called("http_response_last").length).toBe(reads + 1));
+    await waitFor(() => expect(result.current.sent["r2"]?.view).toBeTruthy());
+  });
+
+  test("a response that lands after its tab closed does not refill the window", async () => {
+    stored = reported({});
+    holdResponse = true;
+    const { result } = renderHook(() => useHttpClient());
+    await waitFor(() => expect(result.current.collections.length).toBe(1));
+    act(() => result.current.open("r2"));
+    await waitFor(() => expect(heldResponses.length).toBe(1));
+    act(() => result.current.close("r2"));
+    await waitFor(() => expect(result.current.tabs).not.toContain("r2"));
+
+    await act(async () => {
+      heldResponses.shift()?.(stored);
+    });
+    expect(result.current.sent["r2"]).toBeUndefined();
+  });
+
+  test("a send that lands after its tab closed writes nothing", async () => {
+    holdSends = true;
+    const { result } = renderHook(() => useHttpClient());
+    await waitFor(() => expect(result.current.collections.length).toBe(1));
+    act(() => result.current.open("r2"));
+    act(() => result.current.send("r2"));
+    await waitFor(() => expect(heldSends.length).toBe(1));
+    act(() => result.current.close("r2"));
+
+    await act(async () => {
+      heldSends.shift()?.(reported({}));
+    });
+    expect(result.current.sent["r2"]).toBeUndefined();
+  });
+
+  test("a response for a still-open tab survives another tab opening", async () => {
+    holdSends = true;
+    const { result } = renderHook(() => useHttpClient());
+    await waitFor(() => expect(result.current.collections.length).toBe(1));
+    act(() => result.current.open("r2"));
+    act(() => result.current.send("r2"));
+    await waitFor(() => expect(heldSends.length).toBe(1));
+    act(() => result.current.open("r1"));
+
+    await act(async () => {
+      heldSends.shift()?.(reported({}));
+    });
+    await waitFor(() => expect(result.current.sent["r2"]?.view).toBeTruthy());
+  });
+
+  test("a read overtaken by close and reopen writes nothing", async () => {
+    holdResponse = true;
+    const { result } = renderHook(() => useHttpClient());
+    await waitFor(() => expect(result.current.collections.length).toBe(1));
+    act(() => result.current.open("r2"));
+    await waitFor(() => expect(heldResponses.length).toBe(1));
+    act(() => result.current.close("r2"));
+    act(() => result.current.open("r2"));
+    await waitFor(() => expect(heldResponses.length).toBe(2));
+
+    // The old read lands first, the reopen's own after it: the fresh one wins.
+    await act(async () => {
+      heldResponses[0]?.({ ...reported({}), body: "stale" });
+    });
+    await act(async () => {
+      heldResponses[1]?.({ ...reported({}), body: "fresh" });
+    });
+    expect(result.current.sent["r2"]?.view?.body).toBe("fresh");
+  });
+
+  test("a send landing while another tab closes keeps its answer", async () => {
+    stored = reported({});
+    const { result } = renderHook(() => useHttpClient());
+    await waitFor(() => expect(result.current.collections.length).toBe(1));
+    act(() => result.current.open("r1"));
+    await waitFor(() => expect(result.current.sent["r1"]?.view).toBeTruthy());
+    holdSends = true;
+    act(() => result.current.open("r2"));
+    act(() => result.current.send("r2"));
+    await waitFor(() => expect(heldSends.length).toBe(1));
+    act(() => result.current.close("r1"));
+
+    await act(async () => {
+      heldSends.shift()?.(reported({}));
+    });
+    await waitFor(() => expect(result.current.sent["r2"]?.view).toBeTruthy());
+  });
+
+  test("a history read overtaken by close and reopen writes nothing", async () => {
+    holdHistory = true;
+    const { result, rerender } = renderHook(({ shown }) => useHttpClient(shown), { initialProps: { shown: true } });
+    await waitFor(() => expect(heldHistories.length).toBe(1));
+    rerender({ shown: false });
+    rerender({ shown: true });
+    await waitFor(() => expect(heldHistories.length).toBe(2));
+
+    // The reopen's list lands first, the old empty one after it.
+    await act(async () => {
+      heldHistories[1]?.([ENTRY]);
+    });
+    await act(async () => {
+      heldHistories[0]?.([]);
+    });
+    expect(result.current.history?.length).toBe(1);
+  });
+
+  test("history that lands after its sheet closed does not refill the window", async () => {
+    holdHistory = true;
+    const { result, rerender } = renderHook(({ shown }) => useHttpClient(shown), { initialProps: { shown: true } });
+    await waitFor(() => expect(heldHistories.length).toBe(1));
+    rerender({ shown: false });
+
+    await act(async () => {
+      heldHistories.shift()?.([ENTRY]);
+    });
+    expect(result.current.history).toBeNull();
+  });
+
+  test("the history goes when its sheet closes, and is read afresh when it opens", async () => {
+    const { result, rerender } = renderHook(({ shown }) => useHttpClient(shown), { initialProps: { shown: true } });
+    await waitFor(() => expect(result.current.history).not.toBeNull());
+    const reads = called("http_history_list").length;
+    rerender({ shown: false });
+    await waitFor(() => expect(result.current.history).toBeNull());
+    rerender({ shown: true });
+    await waitFor(() => expect(called("http_history_list").length).toBe(reads + 1));
   });
 });
