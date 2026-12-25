@@ -143,6 +143,7 @@ fn in_place<T>(chat: &ChatTurn, run: impl FnOnce(&Turn) -> T) -> T {
             scope: chat.scope,
         },
         approval: chat.approval,
+        approval_now: None,
         cancelled: chat.cancelled,
         sleep: &sleep,
         shell: &shell,

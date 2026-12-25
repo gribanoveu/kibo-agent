@@ -157,7 +157,6 @@ pub async fn chat_save(
     // the folder it was typed in (`workspace`).
     let (workspace, _) = state.chat_workspace_in(&id, workspace.as_deref())?;
     let session = state.session(&id);
-    let state = Arc::clone(&state);
     blocking(move || {
         // Read here, beside the write, not before the queue: the next turn
         // may start while this save waits, and its journal must survive.
@@ -167,7 +166,6 @@ pub async fn chat_save(
             // on its own would write the old conversation over the new one.
             return Err(TurnBusy::Changed.into());
         }
-        let first = !chat_store::exists(&id).map_err(UiError::from)?;
         let branch = crate::infra::git::git_head::current_branch(&workspace);
         let saved = if mid_turn {
             chat_store::save_keep_journal(
@@ -203,9 +201,6 @@ pub async fn chat_save(
         // saved; an unpinned chat speaks through the active provider, as
         // every chat did before pins.
         let _ = crate::services::chat::chat_model::stamp_if_absent(&id);
-        if first {
-            crate::commands::chat::approval::remember_new_chat(&state, &id);
-        }
         Ok::<_, UiError>(summary)
     })
     .await
@@ -982,6 +977,8 @@ mod tests {
             crate::testing::spending_provider_on(crate::infra::llm::llm_providers::stub_server(format!("data: {call}\n\ndata: {usage}\n\ndata: [DONE]\n\n")));
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-pause-reopened-root")).unwrap();
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([{ "kind": "user", "id": "user:0", "text": "hi" }]), &[], None, None, None).unwrap();
+            // Left in Ask, so the write asks for a card.
+            crate::infra::stores::settings_store::update(|s| s.approval.ask_chats = vec!["c1".into()]).unwrap();
             let state = Arc::new(AgentState::default());
             state.register_open(root.clone());
             state.set_workspace_for_test(root.clone());
@@ -1121,6 +1118,8 @@ mod tests {
                 { "kind": "message", "id": "message:1:1", "round": 1, "text": "answered" }
             ]);
             chat_store::save("c2", &root.display().to_string(), &[LlmMessage::user("first"), LlmMessage::assistant("answered"), LlmMessage::user("go")], &blocks, &[], None, None, None).unwrap();
+            // Left in Ask, so the write asks for a card.
+            crate::infra::stores::settings_store::update(|s| s.approval.ask_chats = vec!["c2".into()]).unwrap();
             let state = Arc::new(AgentState::default());
             state.register_open(root.clone());
             state.set_workspace_for_test(root.clone());

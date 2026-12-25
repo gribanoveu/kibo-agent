@@ -217,7 +217,7 @@ impl<R: Runtime> WakePort for AppWake<R> {
         let prepared = Self::prepare(&self.state, chat)?;
         // No window drew this turn, so the line saying it ran without asking
         // is added to the record here. Read now, as the loop reads the policy.
-        let mode = self.state.approval(&prepared.workspace).ok().map(|policy| policy.mode());
+        let mode = self.state.approval(&prepared.workspace, Some(chat)).mode();
         // No window drew this turn: a window still holding the chat from
         // before must not write its older copy over what this one leaves.
         prepared.session.mark_changed();
@@ -242,7 +242,7 @@ impl<R: Runtime> WakePort for AppWake<R> {
         let settled = chat_recovery::settle(chat).map_err(refused)?;
         let mut blocks = settled.blocks.as_array().cloned().unwrap_or_default();
         // The mode the turn ran under, as a window's own turn says it.
-        if let Some((text, code)) = mode.and_then(mode_line) {
+        if let Some((text, code)) = mode_line(mode) {
             blocks.push(serde_json::json!({
                 "kind": "notice",
                 "id": format!("notice:{}", blocks.len()),
@@ -505,16 +505,17 @@ mod tests {
             assert_eq!(record.todos, todos);
             assert_eq!(record.plan.as_deref(), Some("# Plan"));
             let blocks = record.blocks.as_array().unwrap();
-            assert_eq!(blocks.len(), 3, "{blocks:?}");
-            assert_eq!(blocks[1]["kind"], "notice");
-            assert_eq!(blocks[1]["code"], "ui.chat.woken");
-            assert_eq!(blocks[1]["count"], 1);
-            assert!(blocks[1].get("params").is_none(), "a helper's line names no process: {}", blocks[1]);
+            assert_eq!(blocks.len(), 4, "{blocks:?}");
+            assert_eq!((blocks[1]["kind"].as_str(), blocks[1]["code"].as_str()), (Some("notice"), Some("ui.chat.turn_auto")));
+            assert_eq!(blocks[2]["kind"], "notice");
+            assert_eq!(blocks[2]["code"], "ui.chat.woken");
+            assert_eq!(blocks[2]["count"], 1);
+            assert!(blocks[2].get("params").is_none(), "a helper's line names no process: {}", blocks[2]);
             // Two marks, not one: the turn starting, and its record being
             // written. A window that loaded the chat in between saw neither
             // the turn nor the save, and is told so by the second.
             assert_eq!(state.session("c1").changed_count(), marks + 2, "the turn's own mark, and the one its save leaves");
-            assert_eq!(blocks[2]["text"], "hello");
+            assert_eq!(blocks[3]["text"], "hello");
             assert!(chat_store::journal_entries("c1").unwrap().is_empty(), "folded, as the window's save would");
         });
     }
@@ -530,7 +531,6 @@ mod tests {
             let port = crate::infra::llm::llm_providers::gated_server(crate::testing::spending_reply("hello", 10, 2), Arc::clone(&gate), arrived_tx);
             crate::testing::spending_provider_on(port);
             let state = state(&root);
-            state.approval.lock().unwrap().skip_all = true;
             let app = tauri::test::mock_app();
             let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
@@ -545,6 +545,29 @@ mod tests {
             let blocks = record.blocks.as_array().unwrap();
             let codes: Vec<&str> = blocks.iter().filter_map(|block| block["code"].as_str()).collect();
             assert_eq!(codes, ["ui.chat.turn_auto", "ui.chat.woken"], "{blocks:?}");
+        });
+    }
+
+    /// Full access is its chat's: a turn woken for the chat it was turned on
+    /// in says so in its record, and one of another chat does not.
+    #[test]
+    fn a_woken_turn_under_full_access_says_so_in_its_record() {
+        with_app_dir("wake-mode-full", || {
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-mode-full-ws")).unwrap();
+            let port = crate::infra::llm::llm_providers::stub_server(crate::testing::spending_reply("hello", 10, 2));
+            crate::testing::spending_provider_on(port);
+            let state = state(&root);
+            state.grant_full_access(&root, Some("c1")).unwrap();
+            let app = tauri::test::mock_app();
+            let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
+            chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            wake.start("c1", "the helper answered", helpers(1)).expect("the turn starts and ends");
+
+            let record = chat_store::load("c1").unwrap();
+            let blocks = record.blocks.as_array().unwrap();
+            let codes: Vec<&str> = blocks.iter().filter_map(|block| block["code"].as_str()).collect();
+            assert_eq!(codes, ["ui.chat.turn_full", "ui.chat.woken"], "{blocks:?}");
         });
     }
 
@@ -593,16 +616,17 @@ mod tests {
 
             let blocks = chat_store::load("c1").unwrap().blocks;
             let blocks = blocks.as_array().unwrap();
-            assert_eq!(blocks.len(), 3, "{blocks:?}");
-            assert_eq!((blocks[0]["kind"].as_str(), blocks[0]["code"].as_str()), (Some("notice"), Some("ui.chat.wokenProcess")));
-            assert!(blocks[0]["text"].as_str().unwrap().contains("#4"), "{blocks:?}");
+            assert_eq!(blocks.len(), 4, "{blocks:?}");
+            assert_eq!((blocks[0]["kind"].as_str(), blocks[0]["code"].as_str()), (Some("notice"), Some("ui.chat.turn_auto")));
+            assert_eq!((blocks[1]["kind"].as_str(), blocks[1]["code"].as_str()), (Some("notice"), Some("ui.chat.wokenProcess")));
+            assert!(blocks[1]["text"].as_str().unwrap().contains("#4"), "{blocks:?}");
             // What the window draws from: the number has to be a param, or
             // the line shows `{process}` where the number belongs.
-            assert_eq!(blocks[0]["params"]["process"], 4, "{blocks:?}");
-            assert_eq!(blocks[1]["kind"], "processEnded");
-            assert_eq!(blocks[1]["process"]["id"], 4, "the card carries the process the tab lists");
-            assert_eq!(blocks[1]["process"]["command"], "npm run dev");
-            assert_eq!(blocks[2]["text"], "it built");
+            assert_eq!(blocks[1]["params"]["process"], 4, "{blocks:?}");
+            assert_eq!(blocks[2]["kind"], "processEnded");
+            assert_eq!(blocks[2]["process"]["id"], 4, "the card carries the process the tab lists");
+            assert_eq!(blocks[2]["process"]["command"], "npm run dev");
+            assert_eq!(blocks[3]["text"], "it built");
         });
     }
 
@@ -628,11 +652,12 @@ mod tests {
             assert_eq!(record.worktree_base.as_deref(), Some("main"), "the move is the chat's to keep");
             let blocks = record.blocks;
             let blocks = blocks.as_array().unwrap();
-            assert_eq!(blocks.len(), 2, "the notice and the answer: {blocks:?}");
-            assert_eq!((blocks[0]["kind"].as_str(), blocks[0]["code"].as_str()), (Some("notice"), Some("ui.chat.wokenWorktree")));
-            assert_eq!(blocks[0]["text"], "The chat moved to a worktree — the agent goes on with its work");
-            assert!(blocks[0].get("params").is_none(), "{blocks:?}");
-            assert_eq!(blocks[1]["text"], "going on");
+            assert_eq!(blocks.len(), 3, "the mode, the notice and the answer: {blocks:?}");
+            assert_eq!((blocks[0]["kind"].as_str(), blocks[0]["code"].as_str()), (Some("notice"), Some("ui.chat.turn_auto")));
+            assert_eq!((blocks[1]["kind"].as_str(), blocks[1]["code"].as_str()), (Some("notice"), Some("ui.chat.wokenWorktree")));
+            assert_eq!(blocks[1]["text"], "The chat moved to a worktree — the agent goes on with its work");
+            assert!(blocks[1].get("params").is_none(), "{blocks:?}");
+            assert_eq!(blocks[2]["text"], "going on");
         });
     }
 
@@ -1229,9 +1254,6 @@ mod tests {
             crate::infra::llm::llm_credentials_store::save_api_key("local", &token).expect("key");
 
             let state = state(&root);
-            // The composer's Auto chip: a turn that runs unattended asks no
-            // window, and there is none here.
-            state.approval.lock().unwrap().skip_all = true;
             let app = tauri::test::mock_app();
             app.manage(Arc::clone(&state));
             app.manage(Arc::new(crate::domain::agents::agents::Agents::default()));

@@ -42,7 +42,7 @@ use crate::domain::agents::hooks::{HookEvent, Hooks, MAX_STOP_BLOCKS};
 use crate::domain::pages::background::BackgroundProcesses;
 use crate::domain::chat::command_exec::{CommandEvent, CommandSink, Shell};
 use crate::domain::chat::tools::{
-    ApprovalPolicy, CodeSearchFn, ReadFiles, Task, ToolDeps, ToolName, ToolResult, ToolScope,
+    ApprovalMode, ApprovalPolicy, CodeSearchFn, ReadFiles, Task, ToolDeps, ToolName, ToolResult, ToolScope,
     AFTER_DENIAL, TOOL_DENIED_PREFIX, TOOL_ERROR_PREFIX, TOOL_NOT_RUN_PREFIX,
 };
 use crate::domain::chat::turn::{
@@ -93,7 +93,14 @@ pub struct Turn<'a> {
     /// The open folder and its mode, or a chat's role — what the model is
     /// told and what it may call.
     pub place: Place<'a>,
+    /// The policy the turn started under — the policy alone where
+    /// `approval_now` is `None`.
     pub approval: &'a ApprovalPolicy,
+    /// Asked again at each decision when the turn has one: a mode picked in
+    /// the composer reaches the running turn's next gate instead of the next
+    /// turn. `None` is the snapshot alone — a helper, a chat-mode turn, a
+    /// test.
+    pub approval_now: Option<&'a (dyn Fn() -> ApprovalPolicy + Sync)>,
     /// Polled between rounds, after a round streams, between individual calls,
     /// and during a retry wait.
     pub cancelled: &'a (dyn Fn() -> bool + Sync),
@@ -203,6 +210,14 @@ pub struct Turn<'a> {
     /// Where `explore` with `background` leaves its helper running; `None`
     /// where there is nowhere to leave one, and the call says so.
     pub background: Option<Arc<BackgroundHelpers>>,
+}
+
+impl Turn<'_> {
+    /// The approval policy as it stands right now: the live one when the turn
+    /// has it, the snapshot the turn started with otherwise.
+    pub fn policy(&self) -> ApprovalPolicy {
+        self.approval_now.map(|now| now()).unwrap_or_else(|| self.approval.clone())
+    }
 }
 
 /// What this chat's prompt keeps saying: the files, the warning about the
@@ -621,16 +636,20 @@ fn run(
 ) -> Result<ChatStreamOutcome, TurnError> {
     let events = Events::new(turn.events, event_seq);
     let mut pass = Pass::default();
-
-    // The mode is said at the start of every pass that does not ask. A resumed
-    // pass says it again, because the chip may have moved while the card was
-    // up and the rest of the turn runs under what it says now; the window
-    // keeps the last one said and draws a line only when it is not the same.
-    if turn.approval.skip_all {
-        events.emit(state.round, None, ChatEventPayload::ApprovalMode { mode: turn.approval.mode() });
-    }
+    // The mode last said in the transcript. A pick reaches the running turn
+    // at its next round, and a resumed pass says it again because the chip
+    // may have moved while the card was up; the window keeps the last one
+    // said and draws a line only when it is not the same.
+    let mut said: Option<ApprovalMode> = None;
 
     loop {
+        // The mode is said at the start of every round that does not ask.
+        let policy = turn.policy();
+        let now = if policy.skip_all { Some(policy.mode()) } else { None };
+        if now.is_some() && now != said {
+            events.emit(state.round, None, ChatEventPayload::ApprovalMode { mode: policy.mode() });
+        }
+        said = now;
         // Checkpoint one. Before the ceiling check as well, so a turn the user
         // stopped reports as cancelled rather than as having run out of rounds.
         if (turn.cancelled)() {

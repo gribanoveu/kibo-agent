@@ -590,7 +590,7 @@ where
     R: Runtime,
     F: FnOnce(&Turn) -> Result<ChatStreamOutcome, TurnError> + Send + 'static,
 {
-    let approval = state.approval(&workspace)?;
+    let approval = state.approval(&workspace, Some(&chat_id));
     let mode = state.mode();
     let _running = running;
     let (processes, agents) = chats_own(
@@ -646,12 +646,18 @@ where
         let notes_typed = || session.steering.typed();
         let keep_steering = || session.steering.retain_turn(&turn_id);
         let parallel = || state.parallel_chats(&chat_id, &workspace);
+        // The composer's chip can move while the turn runs: each decision
+        // asks the state again, for this chat, so a pick reaches the next
+        // gate rather than the next turn — and another chat opened beside it
+        // does not change what this chat's turn reads.
+        let live = || state.approval(&workspace, Some(&chat_id));
         let folder = FolderTurn {
             chat_id: &chat_id,
             turn_id: &turn_id,
             workspace: &workspace,
             mode,
             approval,
+            approval_now: Some(&live),
             plan: plan.as_deref(),
             events: &events,
             cancelled: &cancelled,
@@ -1448,7 +1454,8 @@ mod tests {
     }
 
     /// F-8.5: a turn runs under the "always allow" of its own folder — not
-    /// the active one's — and under the app's one Auto.
+    /// the active one's. The chat is left in Ask, so the answers are what
+    /// decides its cards.
     #[test]
     fn a_turn_runs_under_its_folders_always_allow() {
         crate::testing::with_app_dir("cmd-turn-allowed", || {
@@ -1460,6 +1467,11 @@ mod tests {
             state.set_workspace_for_test(active.clone());
             state.allow_always(&background, "writeFile").unwrap();
             state.allow_always(&active, "delete").unwrap();
+            crate::infra::stores::settings_store::update(|s| {
+                s.approval.remember = crate::domain::ui::settings::RememberScope::Repository;
+                s.approval.ask_folders = vec![background.display().to_string()];
+            })
+            .unwrap();
             let app = tauri::test::mock_app();
             app.manage(Arc::clone(&state));
             let running = state.begin_running("c1", 3, &background).expect("the turn runs");
@@ -1485,6 +1497,167 @@ mod tests {
 
             assert!(outcome.is_err());
             assert_eq!(*seen.lock().unwrap(), Some((false, true)), "B's answer lets writeFile through, A's does not reach B");
+        });
+    }
+
+    /// Full access runs the turns of the chat it was turned on in, and only
+    /// those, after the window has looked at another chat: switching tabs
+    /// takes nothing away (2026-12-25).
+    #[test]
+    fn a_turn_runs_under_its_own_chats_full_access() {
+        use crate::commands::chat::approval::{approval_restore, approval_set_mode};
+        use crate::domain::chat::tools::ApprovalMode;
+        crate::testing::with_app_dir("cmd-turn-full", || {
+            crate::testing::spending_provider("unused", 10, 2);
+            let state = state();
+            let folder = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-turn-full-root")).unwrap();
+            state.register_open(folder.clone());
+            state.set_workspace_for_test(folder.clone());
+            for id in ["in-a", "in-a2"] {
+                crate::infra::stores::chat_store::save(id, &folder.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            }
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+            tauri::async_runtime::block_on(approval_set_mode(ApprovalMode::Full, Some("in-a".into()), app.state())).unwrap();
+            assert_eq!(
+                tauri::async_runtime::block_on(approval_restore(Some("in-a2".into()), app.state())).unwrap(),
+                ApprovalMode::Auto,
+                "the chat looked at last runs in Auto"
+            );
+
+            let policy_of = |chat: &str| {
+                let running = state.begin_running(chat, 3, &folder).expect("the turn runs");
+                let seen = Arc::new(Mutex::new(None));
+                let record = Arc::clone(&seen);
+                let outcome = tauri::async_runtime::block_on(run_off_the_event_loop(
+                    app.handle().clone(),
+                    Arc::clone(&state),
+                    state.session(chat),
+                    running,
+                    format!("{chat}/turn-1"),
+                    chat.to_string(),
+                    folder.clone(),
+                    None,
+                    None,
+                    move |turn| {
+                        *record.lock().unwrap() = Some((turn.approval.full_access, turn.approval.skip_all, turn.approval.mode()));
+                        Err(TurnError::BadResume("only looking".into()))
+                    },
+                ));
+                assert!(outcome.is_err());
+                let seen = *seen.lock().unwrap();
+                seen.expect("the turn was built")
+            };
+            assert_eq!(policy_of("in-a"), (true, true, ApprovalMode::Full), "its own chat runs under Full access after the tab switch");
+            assert_eq!(policy_of("in-a2"), (false, true, ApprovalMode::Auto), "the other chat is in Auto");
+
+            // The chip on the other tab left in Ask: this chat's turns still
+            // go on without asking.
+            tauri::async_runtime::block_on(approval_set_mode(ApprovalMode::Ask, Some("in-a2".into()), app.state())).unwrap();
+            assert_eq!(
+                tauri::async_runtime::block_on(approval_restore(Some("in-a2".into()), app.state())).unwrap(),
+                ApprovalMode::Ask
+            );
+            assert_eq!(policy_of("in-a"), (true, true, ApprovalMode::Full));
+            assert_eq!(policy_of("in-a2"), (false, false, ApprovalMode::Ask));
+        });
+    }
+
+    /// A mode picked while the turn runs reaches its next decision: the turn
+    /// asks the state again rather than keeping the policy it started with.
+    #[test]
+    fn a_running_turns_policy_follows_a_pick_made_mid_turn() {
+        use crate::commands::chat::approval::set_approval_mode;
+        use crate::domain::chat::tools::ApprovalMode;
+        crate::testing::with_app_dir("cmd-turn-live-policy", || {
+            crate::testing::spending_provider("unused", 10, 2);
+            let state = state();
+            let folder = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-turn-live-policy-root")).unwrap();
+            state.register_open(folder.clone());
+            state.set_workspace_for_test(folder.clone());
+            set_approval_mode(&state, ApprovalMode::Auto, Some("c1")).unwrap();
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+            let running = state.begin_running("c1", 3, &folder).expect("the turn runs");
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let record = Arc::clone(&seen);
+            let live_state = Arc::clone(&state);
+            let outcome = tauri::async_runtime::block_on(run_off_the_event_loop(
+                app.handle().clone(),
+                Arc::clone(&state),
+                state.session("c1"),
+                running,
+                "c1/turn-1".into(),
+                "c1".into(),
+                folder.clone(),
+                None,
+                None,
+                move |turn| {
+                    record.lock().unwrap().push((turn.policy().full_access, turn.policy().skip_all));
+                    set_approval_mode(&live_state, ApprovalMode::Full, Some("c1")).unwrap();
+                    record.lock().unwrap().push((turn.policy().full_access, turn.policy().skip_all));
+                    Err(TurnError::BadResume("only looking".into()))
+                },
+            ));
+            assert!(outcome.is_err());
+            assert_eq!(*seen.lock().unwrap(), [(false, true), (true, true)], "Full picked mid-turn is what the next decision reads");
+        });
+    }
+
+    /// A turn keeps its own chat's Ask/Auto while the window looks at another
+    /// chat: the chip of the tab that is open is not this turn's mode.
+    #[test]
+    fn a_turn_keeps_its_chats_mode_while_another_tab_is_open() {
+        use crate::commands::chat::approval::{approval_restore, approval_set_mode};
+        use crate::domain::chat::tools::ApprovalMode;
+        crate::testing::with_app_dir("cmd-turn-own-mode", || {
+            crate::testing::spending_provider("unused", 10, 2);
+            let state = state();
+            let folder = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-turn-own-mode-root")).unwrap();
+            state.register_open(folder.clone());
+            state.set_workspace_for_test(folder.clone());
+            for id in ["in-a", "in-b"] {
+                crate::infra::stores::chat_store::save(id, &folder.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            }
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+            let restore = |chat: &str| tauri::async_runtime::block_on(approval_restore(Some(chat.into()), app.state())).unwrap();
+            let policy_of = |chat: &'static str| -> (bool, bool) {
+                let running = state.begin_running(chat, 3, &folder).expect("the turn runs");
+                let seen = Arc::new(Mutex::new((false, false)));
+                let record = Arc::clone(&seen);
+                let outcome = tauri::async_runtime::block_on(run_off_the_event_loop(
+                    app.handle().clone(),
+                    Arc::clone(&state),
+                    state.session(chat),
+                    running,
+                    format!("{chat}/turn-1"),
+                    chat.into(),
+                    folder.clone(),
+                    None,
+                    None,
+                    move |turn| {
+                        let policy = turn.policy();
+                        *record.lock().unwrap() = (policy.full_access, policy.skip_all);
+                        Err(TurnError::BadResume("only looking".into()))
+                    },
+                ));
+                assert!(outcome.is_err());
+                let seen = *seen.lock().unwrap();
+                seen
+            };
+            tauri::async_runtime::block_on(approval_set_mode(ApprovalMode::Ask, Some("in-a".into()), app.state())).unwrap();
+
+            // in-a was left in Ask; opening in-b (Auto) while its turn runs
+            // takes nothing from it.
+            assert_eq!(restore("in-b"), ApprovalMode::Auto);
+            assert_eq!(policy_of("in-a"), (false, false), "in-a left in Ask still asks");
+            assert_eq!(policy_of("in-b"), (false, true), "in-b runs in Auto");
+
+            // And the other way: in-a on screen does not make in-b ask.
+            assert_eq!(restore("in-a"), ApprovalMode::Ask);
+            assert_eq!(policy_of("in-b"), (false, true), "in-b runs in Auto still");
+            assert_eq!(policy_of("in-a"), (false, false), "and in-a asks");
         });
     }
 
