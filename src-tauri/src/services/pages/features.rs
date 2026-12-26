@@ -28,6 +28,9 @@ pub struct FeatureView {
     /// What the build says it should be until the user chooses — the manifest's
     /// `enabled_by_default`, shown in the sheet so a feature that came on is not a mystery.
     pub default_on: bool,
+    /// On for everyone, whatever the settings say: the Catalog shows no card
+    /// for it, and has nothing to choose.
+    pub always_on: bool,
     /// What the model is given, as it is told.
     pub tools: Vec<FeatureTool>,
     /// Whether the model gets them while the feature is on.
@@ -65,6 +68,9 @@ pub fn list() -> Vec<FeatureView> {
 
 pub fn set(id: &str, on: bool) -> Result<(), FeatureError> {
     let feature = Feature::from_id(id).ok_or_else(|| FeatureError::Unknown(id.to_string()))?;
+    if feature.manifest().always_on {
+        return Err(FeatureError::AlwaysOn(feature.manifest().name.to_string()));
+    }
     settings_store::update(|s| s.features.insert(feature.manifest().id.to_string(), on))?;
     Ok(())
 }
@@ -133,6 +139,7 @@ fn views(settings: &AppSettings, app_dir: Option<&Path>) -> Vec<FeatureView> {
                 summary: manifest.summary.to_string(),
                 on: on.is_on(feature),
                 default_on: manifest.enabled_by_default,
+                always_on: manifest.always_on,
                 tools,
                 tools_on: settings.feature_tools.is_enabled(manifest.id),
                 layout_switch_on: settings.layout_correction_switch,
@@ -199,6 +206,20 @@ mod tests {
         assert_eq!(view("voice-memory").within.as_deref(), Some("meeting-notes"));
         assert_eq!(view("meeting-notes").within, None);
         assert_eq!(plain.iter().filter(|v| v.within.is_some()).map(|v| v.id.as_str()).collect::<Vec<_>>(), ["voice-memory"]);
+    }
+
+    /// The features of the app's own are on for everyone, and a choice to turn
+    /// one off is refused: the Catalog shows no card for them.
+    #[test]
+    fn the_always_on_features_are_on_and_refuse_a_choice() {
+        crate::testing::with_app_dir("features-always-on", || {
+            for id in ["deepseek-api", "pull-requests", "opencode-go"] {
+                assert!(set(id, false).unwrap_err().to_string().contains("always on"), "{id}");
+                let one = list().into_iter().find(|f| f.id == id).unwrap();
+                assert!(one.always_on && one.on, "{id}");
+            }
+            assert!(!list().iter().find(|f| f.id == "board").unwrap().always_on);
+        });
     }
 
     /// A mode is named only when it lists one of the tools: `runCommand`

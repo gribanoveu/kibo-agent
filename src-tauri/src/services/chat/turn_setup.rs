@@ -1132,7 +1132,6 @@ mod tests {
                 settings.features.insert("board".into(), on);
                 settings.features.insert("mongodb".into(), on);
                 settings.features.insert("http-client".into(), on);
-                settings.features.insert("pull-requests".into(), on);
                 crate::infra::stores::settings_store::save(&settings).unwrap();
                 let live = || ApprovalPolicy::default();
                 let folder = FolderTurn {
@@ -1191,7 +1190,7 @@ mod tests {
                 })
                 .map(|_| seen.expect("run was called"))
             };
-            assert_eq!(turn(false).unwrap(), (false, false, false, false), "the board, MongoDB, HTTP and pull requests are off until their features are");
+            assert_eq!(turn(false).unwrap(), (false, false, false, true), "the board, MongoDB and HTTP are off until their features are; pull requests are always on");
             assert_eq!(turn(true).unwrap(), (true, true, true, true));
 
             std::fs::write(crate::infra::process::hooks::path().unwrap(), "{ not json").unwrap();

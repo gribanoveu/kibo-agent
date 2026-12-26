@@ -20,13 +20,14 @@ const settings = (providers: ProviderView[] = []): LlmSettings => ({
   keyStore: "file",
 });
 
-const feature = (id: string, name: string, on: boolean, defaultOn: boolean, within: string | null = null): FeatureView => ({
+const feature = (id: string, name: string, on: boolean, defaultOn: boolean, within: string | null = null, alwaysOn = false): FeatureView => ({
   id,
   name,
   description: `${name} in a sentence or two`,
   summary: `${name} in one line`,
   on,
   defaultOn,
+  alwaysOn,
   tools: [],
   toolsOn: true,
   layoutSwitchOn: false,

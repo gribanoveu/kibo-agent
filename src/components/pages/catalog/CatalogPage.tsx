@@ -826,8 +826,9 @@ export function CatalogPage({ item }: PageContext) {
 
   const entries: Entry[] = (sources ?? []).flatMap((source) => source.items.map((item) => ({ item, source: source.url })));
   const found = entries.filter((entry) => matches(entry, query));
-  // A feature with `within` is a switch in another feature's panel, not a card of its own.
-  const featuresFound = tab === "all" || tab === "features" ? features.features.filter((f) => !f.within && featureMatches(f, query)) : [];
+  // A feature with `within` is a switch in another feature's panel, not a card of its own;
+  // an always-on one is one the app does for everyone — no card, nothing to choose.
+  const featuresFound = tab === "all" || tab === "features" ? features.features.filter((f) => !f.within && !f.alwaysOn && featureMatches(f, query)) : [];
   const shownFeature = features.features.find((f) => f.id === openFeature) ?? null;
   const sections = KINDS.filter(({ kind }) => tab === "all" || tab === kind)
     .map((k) => ({ ...k, entries: found.filter(({ item }) => item.kind === k.kind) }))

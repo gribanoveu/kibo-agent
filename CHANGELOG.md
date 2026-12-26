@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-26 Bitbucket, DeepSeek API and OpenCode Go are on for everyone: their cards are gone from the Catalog, and the features no longer depend on a choice there.
+
 - 2026-12-26 Chat mode shows the chat history right in the sidebar — the same search, filter, chat folders and chat list the history dialog had, always in view — while Agent mode keeps its projects in the sidebar and the history dialog behind the title bar's button.
 
 - 2026-12-25 The feature pages keep less in the window: the API page holds a response body only while its tab is open and the history only while its sheet is open (both are read afresh from the sealed store on reopen); a Kafka live read faster than the window can show drops the oldest records past a cap and says how many went; Mongo keeps the last ten pages of a find, and going back past them reads afresh.

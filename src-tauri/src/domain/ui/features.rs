@@ -36,6 +36,8 @@ pub enum Feature {
 pub enum FeatureError {
     #[error("no feature \"{0}\"")]
     Unknown(String),
+    #[error("{0} is always on")]
+    AlwaysOn(String),
     #[error(transparent)]
     Settings(#[from] SettingsError),
 }
@@ -50,6 +52,9 @@ pub struct Manifest {
     pub summary: &'static str,
     pub description: &'static str,
     pub enabled_by_default: bool,
+    /// On for everyone, whatever the choices in `settings.json` say — the
+    /// Catalog shows no card for it: there is nothing to choose.
+    pub always_on: bool,
     pub tools: &'static [ToolName],
     /// Its file or folder under the app directory, which "Delete data" removes.
     pub data: Option<&'static str>,
@@ -73,6 +78,7 @@ impl Feature {
                 description: "Cards for later: ask the model to remind you of something and it lands on the Board page, \
                     in To do, Doing and Done.",
                 enabled_by_default: true,
+                always_on: false,
                 tools: &[ToolName::Board],
                 data: Some("board.db"),
                 within: None,
@@ -86,7 +92,8 @@ impl Feature {
                     read again after each answer — and two tools for the model, deepseekSearch and deepseekFetch, DeepSeek's own \
                     web search and page reader, paid from the DeepSeek account set up in Settings → Models. Apart from the web \
                     search chosen in Settings.",
-                enabled_by_default: false,
+                enabled_by_default: true,
+                always_on: true,
                 tools: &[ToolName::DeepseekSearch, ToolName::DeepseekFetch],
                 data: None,
                 within: None,
@@ -101,6 +108,7 @@ impl Feature {
                     only the transcript goes to the model chosen in Settings. Each meeting keeps its own copy of the sound \
                     (16 kHz mono, about 115 MB an hour), not the file it came from.",
                 enabled_by_default: false,
+                always_on: false,
                 tools: &[],
                 data: Some("meetings"),
                 within: None,
@@ -115,6 +123,7 @@ impl Feature {
                     biometric data about the people on your calls, so have their consent. Kept on this computer only; \
                     Delete data removes every print.",
                 enabled_by_default: false,
+                always_on: false,
                 tools: &[],
                 data: Some("voices.json"),
                 within: Some("meeting-notes"),
@@ -131,6 +140,7 @@ impl Feature {
                     The agent reads the connections you open to it — finds a collection by its name, looks at its fields, \
                     finds, counts and aggregates — and writes nothing.",
                 enabled_by_default: false,
+                always_on: false,
                 tools: &[ToolName::Mongo],
                 data: Some("mongo_connections.enc"),
                 within: None,
@@ -147,6 +157,7 @@ impl Feature {
                     sends a single UTF-8 record through the approval card; a connection marked read-only refuses it, \
                     and it creates or deletes no topics.",
                 enabled_by_default: false,
+                always_on: false,
                 tools: &[ToolName::Kafka, ToolName::KafkaProduce],
                 data: Some("kafka_connections.enc"),
                 within: None,
@@ -162,6 +173,7 @@ impl Feature {
                     An environment you open to the agent it sends your saved requests into, its secrets kept from the model, \
                     and the cases you ask it to keep it adds beside them.",
                 enabled_by_default: false,
+                always_on: false,
                 tools: &[ToolName::HttpEnvironment, ToolName::HttpSend, ToolName::HttpReadRequest, ToolName::HttpSaveRequest, ToolName::HttpDraftScript],
                 data: Some("http"),
                 within: None,
@@ -174,6 +186,7 @@ impl Feature {
                 description: "Dictate into the message box: the microphone button beside Send, or hold the right Option or Alt key. \
                     Russian only. The speech is recognized on this computer and no sound is kept; the text goes nowhere until you send it.",
                 enabled_by_default: false,
+                always_on: false,
                 tools: &[],
                 data: None,
                 within: None,
@@ -186,6 +199,7 @@ impl Feature {
                 description: "The message boxes notice Russian or English typed in the other keyboard layout, including the wrong words in mixed prose, and offer the likely text. \
                     Nothing changes until you click Fix or press Cmd/Ctrl+F; ordinary Undo restores what you typed. On macOS and Windows, an optional switch also selects the corrected text's dominant installed layout.",
                 enabled_by_default: true,
+                always_on: false,
                 tools: &[],
                 data: None,
                 within: None,
@@ -203,6 +217,7 @@ impl Feature {
                     and why it cannot merge — and opens a pull request from the branch once you approve it on its card; \
                     merging and approving stay yours.",
                 enabled_by_default: true,
+                always_on: true,
                 tools: &[ToolName::PullRequestStatus, ToolName::PullRequestCreate],
                 data: Some("code_hosts.enc"),
                 within: None,
@@ -216,6 +231,7 @@ impl Feature {
                     three allowance windows — the five hours, the week's and the month's — is used and when each resets, \
                     in the model panel beside the model, read again after each answer with the provider's own key.",
                 enabled_by_default: true,
+                always_on: true,
                 tools: &[],
                 data: None,
                 within: None,
@@ -229,6 +245,7 @@ impl Feature {
                     Every change is confirmed first, backed up, and listed in Settings → Kubernetes. \
                     The Kubernetes role of Chat mode keeps its own tools whether this page is on or not.",
                 enabled_by_default: false,
+                always_on: false,
                 tools: &[],
                 data: None,
                 within: None,
@@ -265,6 +282,11 @@ impl Features {
             .copied()
             .filter(|f| {
                 let manifest = f.manifest();
+                // Some features are the app's own surface now: on for everyone,
+                // and besides, with no card in the Catalog there is nothing to choose.
+                if manifest.always_on {
+                    return true;
+                }
                 chosen.get(manifest.id).copied().unwrap_or_else(|| {
                     // A choice made under an id the feature used to have still counts.
                     manifest.legacy_ids.iter().any(|id| chosen.get(*id) == Some(&true)) || manifest.enabled_by_default
@@ -357,33 +379,37 @@ mod tests {
         let chosen = |pairs: &[(&str, bool)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect::<BTreeMap<_, _>>();
         // On until the user says otherwise, decided 2026-11-24.
         assert!(Features::from_settings(&chosen(&[])).is_on(Feature::Board), "the board is on until chosen");
-        assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::DeepseekApi), "a live call and paid search, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::MeetingNotes), "experimental, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::VoiceMemory), "voice prints, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Mongodb), "a network client, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kafka), "a network client, off until chosen");
         assert!(Features::from_settings(&chosen(&[])).is_on(Feature::LayoutCorrection), "written into the box, on until chosen");
-        assert!(Features::from_settings(&chosen(&[])).is_on(Feature::PullRequests), "a token sent to a server, on until chosen");
-        assert!(Features::from_settings(&chosen(&[])).is_on(Feature::OpencodeGo), "a read of the provider's own allowance, on until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kubernetes), "a page over a user's cluster, off until chosen");
         assert!(Features::from_settings(&chosen(&[("board", true)])).is_on(Feature::Board));
         assert!(!Features::from_settings(&chosen(&[("board", false)])).is_on(Feature::Board));
         // A choice to turn it off wins over a default that is on.
-        assert!(!Features::from_settings(&chosen(&[("pull-requests", false)])).is_on(Feature::PullRequests));
+        assert!(!Features::from_settings(&chosen(&[("layout-correction", false)])).is_on(Feature::LayoutCorrection));
         // An id from another build changes nothing here: no more than no choice at all.
         assert_eq!(Features::from_settings(&chosen(&[("timer", true)])), Features::from_settings(&chosen(&[])));
     }
 
-    /// DeepSeek's two features became one: a choice made under either old id
-    /// turns it on, and a choice made under the new one wins over both.
+    /// Bitbucket, DeepSeek API and OpenCode Go are the app's own surface: on
+    /// for everyone, whatever the settings say, and with no card in the
+    /// Catalog — there is nothing to choose.
     #[test]
-    fn a_choice_under_a_retired_id_still_counts() {
+    fn the_always_on_features_ignore_the_choice_and_have_no_card() {
         let chosen = |pairs: &[(&str, bool)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect::<BTreeMap<_, _>>();
-        for old in ["provider-balance", "deepseek-search"] {
-            assert!(Features::from_settings(&chosen(&[(old, true)])).is_on(Feature::DeepseekApi), "{old}");
+        let ids: Vec<&str> = Feature::ALL.iter().filter(|f| f.manifest().always_on).map(|f| f.manifest().id).collect();
+        assert_eq!(ids, ["deepseek-api", "pull-requests", "opencode-go"]);
+        for id in &ids {
+            let feature = Feature::from_id(id).unwrap();
+            assert!(feature.manifest().enabled_by_default, "{id}: always on is on by default too");
+            assert!(Features::from_settings(&chosen(&[])).is_on(feature), "{id}");
+            assert!(Features::from_settings(&chosen(&[(id, false)])).is_on(feature), "{id}: a choice does not turn it off");
         }
-        assert!(!Features::from_settings(&chosen(&[("provider-balance", false), ("deepseek-search", false)])).is_on(Feature::DeepseekApi));
-        assert!(!Features::from_settings(&chosen(&[("deepseek-search", true), ("deepseek-api", false)])).is_on(Feature::DeepseekApi), "the new choice wins");
+        // A choice under a retired id, or under its own, makes no difference either.
+        assert!(Features::from_settings(&chosen(&[("provider-balance", false), ("deepseek-search", false)])).is_on(Feature::DeepseekApi));
+        assert!(Features::from_settings(&chosen(&[("deepseek-search", true), ("deepseek-api", false)])).is_on(Feature::DeepseekApi));
     }
 
     #[test]

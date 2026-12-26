@@ -15,6 +15,8 @@ export type FeatureView = {
   on: boolean;
   /** What the build says it should be until the user chooses (`enabled_by_default`). */
   defaultOn: boolean;
+  /** On for everyone, whatever the settings say — no card in the Catalog: there is nothing to choose. */
+  alwaysOn: boolean;
   /** What the model is given, as it is told. */
   tools: { name: string; description: string }[];
   /** Whether the model gets them while the feature is on. */

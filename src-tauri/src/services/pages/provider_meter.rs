@@ -73,39 +73,32 @@ mod tests {
         settings_store::save(&settings).unwrap();
     }
 
-    /// Each `None` is said before the network: the keyless hosts below prove
-    /// the same paths otherwise go on to ask.
+    /// Each host is asked its own question — and only its own: a feature of
+    /// the app that ships always on asks without any choice made, and a
+    /// stored `false` does not stop it.
     #[test]
-    fn each_host_is_asked_its_own_question_and_only_while_its_feature_is_on() {
+    fn each_host_is_asked_its_own_question() {
         with_app_dir("meter-gate", || {
-            configure("https://api.deepseek.com", &[("deepseek-api", false)]);
-            assert_eq!(meter("p").unwrap(), None, "DeepSeek, its feature off");
-
-            configure("https://opencode.ai/inference/go/openai/v1", &[("opencode-go", false)]);
-            assert_eq!(meter("p").unwrap(), None, "Go, its feature off");
-
-            configure("https://opencode.ai/inference/go/openai/v1", &[("deepseek-api", true), ("opencode-go", false)]);
-            assert_eq!(meter("p").unwrap(), None, "Go, only DeepSeek's feature on");
-
-            configure("https://api.deepseek.com", &[("opencode-go", true)]);
-            assert_eq!(meter("p").unwrap(), None, "DeepSeek, only Go's feature on");
-
-            configure("https://opencode.ai/inference/openai/v1", &[("deepseek-api", true), ("opencode-go", true)]);
+            configure("https://opencode.ai/inference/openai/v1", &[]);
             assert_eq!(meter("p").unwrap(), None, "OpenCode without Go");
             assert_eq!(meter("nope").unwrap(), None, "not configured");
 
-            configure("https://api.deepseek.com", &[("deepseek-api", true)]);
+            // The keyless hosts below prove the host asked its question before any provider call.
+            configure("https://api.deepseek.com", &[]);
             let err = meter("p").unwrap_err();
             assert!(err.to_string().contains("API key"), "{err}");
 
-            configure("https://opencode.ai/inference/go/openai/v1", &[("opencode-go", true)]);
-            let err = meter("p").unwrap_err();
-            assert!(err.to_string().contains("API key"), "{err}");
-
-            // The feature ships on: a Go provider is asked without any choice made.
             configure("https://opencode.ai/inference/go/openai/v1", &[]);
             let err = meter("p").unwrap_err();
             assert!(err.to_string().contains("API key"), "{err}");
+
+            configure("https://api.deepseek.com", &[("deepseek-api", false)]);
+            let err = meter("p").unwrap_err();
+            assert!(err.to_string().contains("API key"), "{err}: a choice does not turn it off");
+
+            configure("https://opencode.ai/inference/go/openai/v1", &[("opencode-go", false)]);
+            let err = meter("p").unwrap_err();
+            assert!(err.to_string().contains("API key"), "{err}: a choice does not turn it off");
         });
     }
 }

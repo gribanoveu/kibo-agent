@@ -355,7 +355,8 @@ mod tests {
         let done = done(chat.start(ChatRole::Assistant, vec![LlmMessage::user("напомни создать заявку на память в wlbuh")]));
 
         let offered: Vec<String> = chat.asked()[0].tools.iter().map(|t| t.name.clone()).collect();
-        assert_eq!(offered, ["board"]);
+        // DeepSeek's two tools ship always on; the board is the one chosen here.
+        assert_eq!(offered, ["deepseekSearch", "deepseekFetch", "board"]);
         assert_eq!(done.result.text, "Записал на доску.");
         let cards = crate::domain::pages::board::TaskBoard::cards(board.as_ref()).unwrap();
         assert_eq!(cards.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Заявка на память в wlbuh"]);
@@ -403,7 +404,8 @@ mod tests {
         chat.features = crate::domain::ui::features::Features::from_settings(&[("board".to_string(), true)].into()).without_tools_of(&kept);
         let done = done(chat.start(ChatRole::Assistant, vec![LlmMessage::user("напомни")]));
 
-        assert!(chat.asked()[0].tools.is_empty());
+        let offered: Vec<String> = chat.asked()[0].tools.iter().map(|t| t.name.clone()).collect();
+        assert!(!offered.iter().any(|name| name == "board"), "{offered:?}");
         let result = tool_result(&done.history);
         assert!(result.contains("panel on the Catalog page") && !result.contains("turned off"), "{result}");
         assert!(!dir.join("board.db").exists(), "nothing was written");
