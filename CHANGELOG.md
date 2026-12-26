@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.21.0 — 2026-12-26
+
 - 2026-12-26 Board is on for everyone and no longer has a card in the Catalog: its cards and the model's `board` tool come with the app.
 
 - 2026-12-26 AlfaGen's context window defaults to 400 000 tokens instead of the app's 260 000, in Settings and for a provider that never set one.
