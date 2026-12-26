@@ -69,13 +69,27 @@ pub fn web_for(place: WebSearchPlace, embeddings: &Arc<dyn EmbeddingProvider>) -
     open_web::web(search, Arc::clone(embeddings)).map(Some).map_err(client)
 }
 
+/// Whether `deepseekSearch` and `deepseekFetch` have what they need: the
+/// feature is on and a provider on DeepSeek's address has a key saved. Without
+/// one the tools could only tell the model so, and a request leaves them out.
+pub fn deepseek_ready(features: &Features) -> bool {
+    if !features.is_on(Feature::DeepseekApi) {
+        return false;
+    }
+    settings_store::load().ok().is_some_and(|settings| {
+        settings.llm.providers.iter().filter(|p| is_deepseek(&p.base_url)).any(|provider| {
+            llm_credentials_store::get_api_key(&provider.id).ok().flatten().is_some()
+        })
+    })
+}
+
 /// What `deepseekSearch` and `deepseekFetch` reach the web with: DeepSeek's
 /// own, with the key of the first provider on DeepSeek's address that has
 /// one. `None` while the feature is off, or there is no such provider — the
 /// tools then tell the model where the user adds one. Apart from `web_for`:
 /// Settings → Web search does not decide it.
 pub fn deepseek_for(features: &Features, embeddings: &Arc<dyn EmbeddingProvider>) -> Option<Web> {
-    if !features.is_on(Feature::DeepseekApi) {
+    if !deepseek_ready(features) {
         return None;
     }
     let settings = settings_store::load().ok()?.llm;

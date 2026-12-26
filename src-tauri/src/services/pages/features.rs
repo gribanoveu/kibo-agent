@@ -55,10 +55,17 @@ pub struct FeatureTool {
 }
 
 /// What a turn reads once: an unreadable settings file is the defaults, as for
-/// every setting a turn reads.
+/// every setting a turn reads. DeepSeek's two tools are offered only while a
+/// provider on DeepSeek's address has a key to pay for them: without one they
+/// could only tell the model so, and their schemas cost every request.
 pub fn enabled() -> Features {
     let settings = settings_store::load().unwrap_or_default();
-    Features::from_settings(&settings.features).without_tools_of(&settings.feature_tools)
+    let features = Features::from_settings(&settings.features).without_tools_of(&settings.feature_tools);
+    if crate::services::pages::web_search::deepseek_ready(&features) {
+        features
+    } else {
+        features.without_tools_of_feature(Feature::DeepseekApi)
+    }
 }
 
 pub fn list() -> Vec<FeatureView> {
@@ -219,6 +226,30 @@ mod tests {
                 assert!(one.always_on && one.on, "{id}");
             }
             assert!(!list().iter().find(|f| f.id == "board").unwrap().always_on);
+        });
+    }
+
+    /// DeepSeek's two tools are offered only while a provider on DeepSeek's
+    /// address has a key; the feature itself stays on, so its balance row does.
+    #[test]
+    fn deepseeks_tools_need_a_deepseek_provider_and_its_key() {
+        use crate::domain::chat::tools::ToolName;
+        use crate::domain::ui::settings::ProviderConfig;
+        crate::testing::with_app_dir("features-deepseek-tools", || {
+            assert!(!enabled().offers(ToolName::DeepseekSearch), "no provider, no tools");
+            assert!(enabled().is_on(Feature::DeepseekApi), "the feature stays on");
+            settings_store::update(|s| {
+                s.llm.providers = vec![
+                    ProviderConfig { id: "gateway".into(), base_url: "https://gateway.example/v1".into(), ..Default::default() },
+                    ProviderConfig { id: "deepseek".into(), base_url: "https://api.deepseek.com".into(), ..Default::default() },
+                ]
+            })
+            .unwrap();
+            assert!(!enabled().offers(ToolName::DeepseekSearch), "a provider without a key cannot pay");
+            crate::infra::llm::llm_credentials_store::save_api_key("gateway", "sk-gw").unwrap();
+            assert!(!enabled().offers(ToolName::DeepseekSearch), "another host's key is not DeepSeek's");
+            crate::infra::llm::llm_credentials_store::save_api_key("deepseek", "sk-ds").unwrap();
+            assert!(enabled().offers(ToolName::DeepseekSearch) && enabled().offers(ToolName::DeepseekFetch));
         });
     }
 

@@ -355,12 +355,34 @@ mod tests {
         let done = done(chat.start(ChatRole::Assistant, vec![LlmMessage::user("напомни создать заявку на память в wlbuh")]));
 
         let offered: Vec<String> = chat.asked()[0].tools.iter().map(|t| t.name.clone()).collect();
-        // DeepSeek's two tools ship always on; the board is the one chosen here.
+        // The raw manifest keeps DeepSeek's feature always on; an offer without a
+        // DeepSeek provider is `features::enabled()`'s to drop (`deepseeks_tools_need_a_deepseek_provider`).
         assert_eq!(offered, ["deepseekSearch", "deepseekFetch", "board"]);
         assert_eq!(done.result.text, "Записал на доску.");
         let cards = crate::domain::pages::board::TaskBoard::cards(board.as_ref()).unwrap();
         assert_eq!(cards.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Заявка на память в wlbuh"]);
         assert!(tool_result(&done.history).contains("T1 Заявка на память в wlbuh"), "{}", tool_result(&done.history));
+    }
+
+    /// DeepSeek's two tools are offered only while a DeepSeek provider with a
+    /// key is set up; called from memory without one, they say what to add,
+    /// not that the user keeps them.
+    #[test]
+    fn deepseeks_tools_need_a_deepseek_provider() {
+        crate::testing::with_app_dir("plain-chat-deepseek", || {
+            let mut open = chat(vec![said("Хорошо.")], None);
+            open.features = crate::services::pages::features::enabled();
+            open.start(ChatRole::Assistant, vec![LlmMessage::user("найди")]);
+            let offered: Vec<String> = open.asked()[0].tools.iter().map(|t| t.name.clone()).collect();
+            assert!(!offered.iter().any(|name| name == "deepseekSearch"), "{offered:?}");
+
+            let mut asking = chat(vec![calls("deepseekSearch", r#"{"query":"x"}"#), said("Не могу искать.")], None);
+            asking.features = crate::services::pages::features::enabled();
+            let done = done(asking.start(ChatRole::Assistant, vec![LlmMessage::user("найди")]));
+            let result = tool_result(&done.history);
+            assert!(result.contains("no DeepSeek provider"), "{result}");
+            assert!(!result.contains("Catalog"), "not the kept-tools line: {result}");
+        });
     }
 
     /// The API role with the HTTP client on: offered it from the first step, as a

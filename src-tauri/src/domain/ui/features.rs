@@ -304,6 +304,15 @@ impl Features {
         self
     }
 
+    /// Keeps one feature's tools from the model, leaving the rest as they are:
+    /// the feature stays on, only its tools go.
+    pub fn without_tools_of_feature(mut self, feature: Feature) -> Self {
+        if !self.tools_off.contains(&feature) {
+            self.tools_off.push(feature);
+        }
+        self
+    }
+
     pub fn all() -> Self {
         Self { on: Feature::ALL.to_vec(), tools_off: Vec::new() }
     }

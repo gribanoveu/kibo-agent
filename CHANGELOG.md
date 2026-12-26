@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 2026-12-26 Bitbucket, DeepSeek API and OpenCode Go are on for everyone: their cards are gone from the Catalog, and the features no longer depend on a choice there.
+- 2026-12-26 Bitbucket, DeepSeek API and OpenCode Go are on for everyone: their cards are gone from the Catalog, and the features no longer depend on a choice there. DeepSeek's two search tools are offered to the model only while a DeepSeek provider with a key is set up.
 
 - 2026-12-26 Chat mode shows the chat history right in the sidebar — the same search, filter, chat folders and chat list the history dialog had, always in view — while Agent mode keeps its projects in the sidebar and the history dialog behind the title bar's button.
 
