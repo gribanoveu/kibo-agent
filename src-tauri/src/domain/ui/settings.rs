@@ -18,6 +18,25 @@ use crate::domain::ui::ui_text::{reason, UiText};
 /// staying off until someone looks for the setting.
 pub const DEFAULT_CONTEXT_LIMIT: u32 = 260_000;
 
+/// AlfaGen's gateway, the bank's own. Known by the host, as DeepSeek is
+/// (`domain::llm::provider_balance::is_deepseek`), not by the provider's name,
+/// which is the user's.
+pub const ALFAGEN_HOST: &str = "alfagen.moscow.alfaintra.net";
+/// The window AlfaGen's gateway carries — wider than the default a provider we
+/// know nothing of gets, and the gateway does not tell it over the wire.
+pub const ALFAGEN_CONTEXT_LIMIT: u32 = 400_000;
+
+/// The window assumed for the provider at `base_url` that never set one:
+/// AlfaGen's own on its gateway, `DEFAULT_CONTEXT_LIMIT` for anything else.
+pub fn default_context_limit(base_url: &str) -> u32 {
+    let alfa = url::Url::parse(base_url.trim()).is_ok_and(|url| url.host_str() == Some(ALFAGEN_HOST));
+    if alfa {
+        ALFAGEN_CONTEXT_LIMIT
+    } else {
+        DEFAULT_CONTEXT_LIMIT
+    }
+}
+
 /// One configured LLM provider.
 ///
 /// Unlike its counterpart in Alfa Atlas, every entry here is a complete
@@ -77,8 +96,8 @@ pub struct ProviderConfig {
     #[serde(default)]
     pub max_tokens: Option<u32>,
     /// How big this model's context window is, in tokens. `None` means it
-    /// was never set, and the session then assumes `DEFAULT_CONTEXT_LIMIT`
-    /// (see `services::chat::llm_session::resolve`).
+    /// was never set, and the session then assumes `default_context_limit` for
+    /// the provider's address (see `services::chat::llm_session::resolve`).
     #[serde(default)]
     pub context_limit: Option<u32>,
     /// How hard a reasoning model should think — `"low"`/`"medium"`/`"high"`
@@ -934,6 +953,26 @@ mod tests {
         assert!(memory.ask_folders.is_empty(), "back to Auto leaves no trace");
         memory.remember = RememberScope::Chat;
         assert!(!memory.is_auto(Some("c1"), "/repo"), "each scope keeps its own list");
+    }
+
+    #[test]
+    fn the_default_window_is_alfagens_own_on_its_gateway() {
+        for base in [
+            "https://alfagen.moscow.alfaintra.net/evc-api",
+            "https://alfagen.moscow.alfaintra.net/evc-api/",
+            " https://ALFAGEN.moscow.alfaintra.net/evc-api ",
+        ] {
+            assert_eq!(default_context_limit(base), ALFAGEN_CONTEXT_LIMIT, "{base}");
+        }
+        for base in [
+            "https://api.openai.com/v1",
+            "https://alfagen.moscow.alfaintra.net.evil.example/v1",
+            "https://gateway.example/alfagen.moscow.alfaintra.net/evc-api",
+            "not a url",
+            "",
+        ] {
+            assert_eq!(default_context_limit(base), DEFAULT_CONTEXT_LIMIT, "{base}");
+        }
     }
 
     #[test]

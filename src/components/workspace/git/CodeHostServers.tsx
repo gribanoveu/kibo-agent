@@ -11,7 +11,7 @@ import "./CodeHostServers.css";
 const NEW: CodeHostServer = { id: "", baseUrl: "", hosts: [], trustedCertPem: null, tokenSet: false };
 
 /**
- * The Bitbucket feature's panel in Catalog: the servers the pull request
+ * The Bitbucket servers, in Settings → Bitbucket: the servers the pull request
  * under the branch is read from, each
  * with its address, the hosts learnt from its clone links, its certificate and
  * whether a token is kept. The token goes in and never comes back.
@@ -24,7 +24,7 @@ export function CodeHostServers() {
 
   return (
     <section className="code-hosts-section" aria-label={t("ui.host.servers")}>
-      <h4 className="code-hosts-title">{t("ui.host.servers")}</h4>
+      <h3 className="code-hosts-title">{t("ui.host.servers")}</h3>
       <p className="code-hosts-intro">{t("ui.host.intro")}</p>
       {error && <p className="code-hosts-error">{error}</p>}
       <ul className="code-hosts">

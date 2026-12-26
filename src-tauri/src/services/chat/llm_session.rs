@@ -10,7 +10,7 @@ use std::sync::Arc;
 use secrecy::SecretString;
 
 use crate::domain::llm::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
-use crate::domain::ui::settings::{AgentPrompt, ProviderConfig, ReplyLanguage, SettingsError, TurnLimits, DEFAULT_CONTEXT_LIMIT};
+use crate::domain::ui::settings::{default_context_limit, AgentPrompt, ProviderConfig, ReplyLanguage, SettingsError, TurnLimits};
 use crate::infra::stores::daily_metrics;
 use crate::infra::llm::llm_credentials_store;
 use crate::infra::llm::llm_providers;
@@ -112,7 +112,7 @@ pub fn resolve_in(provider_id: Option<&str>, chat: Option<&str>, folder: Option<
         provider_id: config.id.clone(),
         model,
         debug_logging: settings.debug_logging,
-        context_limit: Some(config.context_limit.unwrap_or(DEFAULT_CONTEXT_LIMIT)),
+        context_limit: Some(config.context_limit.unwrap_or_else(|| default_context_limit(&config.base_url))),
         reply_language: Some(settings.reply_language.name(interface)),
         agent_prompt: settings.agent_prompt,
         notes_language: settings.reply_language.chosen(),
@@ -322,6 +322,7 @@ fn settings_error(e: SettingsError) -> LlmError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::ui::settings::{ALFAGEN_CONTEXT_LIMIT, DEFAULT_CONTEXT_LIMIT};
     use crate::domain::llm::llm::ChatUsage;
     use crate::domain::ui::metrics::{DailyMetric, Metric};
     use crate::domain::chat::chat_record::ChatModel;
@@ -429,6 +430,28 @@ use crate::infra::llm::llm_credentials_store;
             let session = resolve(None).expect("resolves the active provider");
             assert_eq!(session.provider_id, "openai");
             assert_eq!(session.model, "gpt");
+        });
+    }
+
+    /// AlfaGen's gateway carries a wider window than the app's default: a
+    /// provider on its host that never set one resolves to 400k, another host
+    /// to 260k, and an explicit window wins over both.
+    #[test]
+    fn alfagens_provider_defaults_to_a_400k_window() {
+        with_app_dir("session-alfagen-window", || {
+            let mut alfa = provider("alfagen", Some("gpt-alfa"));
+            alfa.base_url = "https://alfagen.moscow.alfaintra.net/evc-api".to_string();
+            configure(vec![alfa.clone(), provider("local", Some("qwen"))], Some("alfagen"));
+            llm_credentials_store::save_api_key("alfagen", "sk-a").unwrap();
+            llm_credentials_store::save_api_key("local", "sk-l").unwrap();
+            assert_eq!(resolve(None).unwrap().context_limit, Some(ALFAGEN_CONTEXT_LIMIT));
+
+            let mut set = alfa;
+            set.context_limit = Some(128_000);
+            configure(vec![set], Some("alfagen"));
+            assert_eq!(resolve(None).unwrap().context_limit, Some(128_000), "a set window wins");
+            configure(vec![provider("local", Some("qwen"))], Some("local"));
+            assert_eq!(resolve(None).unwrap().context_limit, Some(DEFAULT_CONTEXT_LIMIT));
         });
     }
 

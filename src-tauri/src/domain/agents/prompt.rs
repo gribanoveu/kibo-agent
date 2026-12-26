@@ -1147,12 +1147,19 @@ mod tests {
             texts(chat_system_messages(ChatRole::Kubernetes, &kube, &[], None, true, &on, day)),
             [system(ChatRole::Kubernetes.prompt()), date.clone(), system(&note)]
         );
-        // The Catalog's switch that keeps DeepSeek's tools from the model leaves
-        // nothing to search with, so the note comes back.
+        // An always-on feature has no tools switch: a stored opt-out leaves
+        // DeepSeek's tools offered, and the note away.
         let kept = crate::domain::ui::settings::OptOut { disabled: vec!["deepseek-api".to_string()] };
         let held = Features::all().without_tools_of(&kept);
         assert_eq!(
             texts(chat_system_messages(ChatRole::Assistant, &kube, &books, None, false, &held, day)),
+            [system(ChatRole::Assistant.prompt()), date.clone()]
+        );
+        // Without a DeepSeek provider with a key, `features::enabled()` keeps
+        // its tools out of the request, and there is nothing to search with.
+        let no_provider = held.without_tools_of_feature(crate::domain::ui::features::Feature::DeepseekApi);
+        assert_eq!(
+            texts(chat_system_messages(ChatRole::Assistant, &kube, &books, None, false, &no_provider, day)),
             [system(ChatRole::Assistant.prompt()), system(NO_WEB_SEARCH), date.clone()]
         );
     }

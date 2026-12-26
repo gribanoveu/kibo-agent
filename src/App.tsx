@@ -338,6 +338,11 @@ export default function App() {
     [panels.chatRef],
   );
 
+  // Agent mode's history is the modal; Chat mode's is the sidebar's own list,
+  // so there the same button and key fold it to the rail — and only with no
+  // room to unfold (a window too narrow for it) do they open the modal.
+  const historyToggle = agentMode ? toggleHistory : (toggleCompact ?? toggleHistory);
+
   // The window's own keys; a pane's key lives in `useDocks`. The first-run
   // screen has the window to itself: nothing behind it answers a key, so the
   // Settings dialog cannot be opened over it and a provider saved there cannot
@@ -348,7 +353,7 @@ export default function App() {
       : {
           newChat: () => { setHistoryOpen(false); newChat(); },
           focusInput: focusComposer,
-          sidebar: toggleHistory,
+          sidebar: historyToggle,
           settings: () => openSettings(),
           ideLayout: agentMode ? toggleIde : undefined,
         },
@@ -787,6 +792,7 @@ export default function App() {
       openPage={openPage}
       openChat={(id) => {
         leavePage();
+        setHistoryOpen(false);
         setMode("chat");
         void plain.open(id).then((opened) => opened || toast.show(t("ui.chat.stay")));
       }}
@@ -840,10 +846,15 @@ export default function App() {
                 <PanelLeft size={15} />
               </button>
             )}
-            <button type="button" className="iconbtn" data-tour="history" title={t("ui.shell.history_hint", { keys: shortcutText("sidebar") })}
-              aria-label={t("ui.shell.history")} aria-expanded={historyOpen} onClick={toggleHistory}>
-              <History size={15} />
-            </button>
+            {/* Chat mode's history sits in the sidebar itself — only the rail the
+                window can't unfold (no toggleCompact) has no room for the list,
+                and asks for the modal there. */}
+            {(agentMode || !toggleCompact) && (
+              <button type="button" className="iconbtn" data-tour="history" title={t("ui.shell.history_hint", { keys: shortcutText("sidebar") })}
+                aria-label={t("ui.shell.history")} aria-expanded={historyOpen} onClick={historyToggle}>
+                <History size={15} />
+              </button>
+            )}
             {/* The action last: view controls first, the "+" nearest the tabs it acts on. */}
             <button type="button" className="iconbtn" data-tour="new-chat" title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })}
               aria-label={t("ui.chat.new")} onClick={() => { setHistoryOpen(false); newChat(); }}>
@@ -861,6 +872,7 @@ export default function App() {
           mode={mode}
           onMode={(next) => {
             leavePage();
+            setHistoryOpen(false);
             setMode(next);
           }}
           pages={pages}

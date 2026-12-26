@@ -5,6 +5,9 @@ import { language as language_, locale, t } from "../ui/i18n";
 
 // Settings: providers, keys, web search, the shell, how replies are written.
 
+/** Mirrors `domain::ui::settings::DEFAULT_CONTEXT_LIMIT`: what a provider that never set a window gets. */
+export const DEFAULT_CONTEXT_LIMIT = 260_000;
+
 /** The wire protocol an endpoint speaks. Absent means OpenAI-compatible. */
 export type ProviderKind = "openAiCompatible" | "anthropic";
 

@@ -932,6 +932,26 @@
   background: var(--accent);
 }
 
+/* Chat mode's history: the sidebar's own list, under the modes and pages,
+   taking the height left — the search stays on top, only the chats scroll. */
+.sidebar-history {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px;
+}
+.sidebar-history .sidebar-search {
+  flex: none;
+}
+.sidebar-history .group {
+  padding: 0;
+}
+/* The folded rail has no room for a list: the title bar's history button opens
+   it over the chat there. */
+.window.compact-sidebar .sidebar-history {
+  display: none;
+}
 /* Row menus are portalled to the body at 30. Confirmation dialogs sit above both. */
 .history-layer .modal-backdrop {
   z-index: 25;

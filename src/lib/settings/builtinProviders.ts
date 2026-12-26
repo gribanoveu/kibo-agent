@@ -5,7 +5,7 @@
 
 import type { CatalogEntry } from "./providerForm";
 import { CATALOG } from "./providerForm";
-import type { ProviderConfig } from "./settings";
+import { DEFAULT_CONTEXT_LIMIT, type ProviderConfig } from "./settings";
 import alfagenCertificate from "../../assets/alfagen.pem?raw";
 
 /**
@@ -14,9 +14,11 @@ import alfagenCertificate from "../../assets/alfagen.pem?raw";
  * `trustedCertPem` replaces the public roots for that provider alone — the
  * same field the form's Certificate card fills by hand — and `requestHeaders`
  * is what a gateway of its own wants on every request, which the form has no
- * fields for. A row that carries neither is here for its place in the list.
+ * fields for. `contextLimit` is the window the provider gets when the user did
+ * not set one: wider than the app's default where the gateway's models carry
+ * more. A row that carries none of them is here for its place in the list.
  */
-export type BuiltinProvider = CatalogEntry & Pick<ProviderConfig, "trustedCertPem" | "requestHeaders">;
+export type BuiltinProvider = CatalogEntry & Pick<ProviderConfig, "trustedCertPem" | "requestHeaders" | "contextLimit">;
 
 /**
  * AlfaGen, the bank's own gateway. Its certificate is the `Alfa-Bank ST CA
@@ -38,6 +40,9 @@ export const BUILTIN_PROVIDERS: BuiltinProvider[] = [
     // `infra/llm/llm_providers/openai_compatible.rs` — a placeholder the backend does
     // not know goes out literally, and nothing in the app complains.
     requestHeaders: { "User-Agent": "Kibo-Agent/$appVersion" },
+    // Mirrors `domain::ui::settings::ALFAGEN_CONTEXT_LIMIT`: the gateway's
+    // models carry 400k, and it does not say so over the wire.
+    contextLimit: 400_000,
   },
   // The ones most people configure first, so they are not hunted for in a list
   // of two hundred. Nothing special about them beyond the place: the same name,
@@ -69,6 +74,21 @@ export const KNOWN_PROVIDERS: BuiltinProvider[] = [
 /** Whether the app carries this row itself rather than reading it from models.dev. */
 export function isBuiltIn(id: string): boolean {
   return BUILTIN_PROVIDERS.some((provider) => provider.id === id);
+}
+
+/**
+ * What the provider at `id` or `baseUrl` gets when it never set a window: a
+ * built-in row's own (AlfaGen's is 400k), or the app's default. Known by the
+ * address too, not only the name — the name is the user's, and may be renamed.
+ */
+export function defaultContextLimitOf(provider: { id?: string; baseUrl?: string }): number {
+  const base = provider.baseUrl?.trim().replace(/\/+$/, "").toLowerCase();
+  const builtin = BUILTIN_PROVIDERS.find(
+    (entry) =>
+      entry.contextLimit != null &&
+      (entry.id === provider.id || (!!base && entry.baseUrl.replace(/\/+$/, "").toLowerCase() === base)),
+  );
+  return builtin?.contextLimit ?? DEFAULT_CONTEXT_LIMIT;
 }
 
 /**

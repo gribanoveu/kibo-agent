@@ -74,6 +74,7 @@ beforeEach(() => {
     summary: "Cards for later, written by the model when you ask it to remind you.",
     on: false,
     defaultOn: false,
+    alwaysOn: false,
     tools: [{ name: "board", description: "When the user asks you to remind them…" }],
     toolsOn: true,
     layoutSwitchOn: false,
@@ -241,22 +242,6 @@ describe("features on the catalog page", () => {
     expect(screen.getByText("the settings file could not be written")).toBeTruthy();
   });
 
-  test("Bitbucket takes its servers in its own panel, once it is on", async () => {
-    board = { ...board, id: "pull-requests", name: "Bitbucket", tools: [], places: [], data: "code_hosts.enc" };
-    render(<CatalogPage openPane={() => {}} />);
-    await settle();
-    fireEvent.click(within(screen.getByRole("region", { name: "Features" })).getByRole("button", { name: "Bitbucket" }));
-    await settle();
-    expect(screen.queryByRole("region", { name: "Bitbucket servers" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("switch", { name: "Bitbucket enabled" }));
-    await settle();
-    const servers = within(screen.getByRole("region", { name: "Bitbucket servers" }));
-    expect(servers.getByText(/None yet/)).toBeTruthy();
-    fireEvent.click(servers.getByText("Add server"));
-    expect(screen.getByRole("dialog", { name: "Connect Bitbucket" })).toBeTruthy();
-  });
-
   test("the layout feature's optional system switch is saved from its panel", async () => {
     board = { ...board, id: "layout-correction", name: "Keyboard layout correction", on: true, tools: [] };
     render(<CatalogPage openPane={() => {}} />);
@@ -326,6 +311,18 @@ describe("features on the catalog page", () => {
     await settle();
     expect(calls.at(-1)).toEqual({ command: "features_delete_data", args: { id: "voice-memory" } });
     expect(panel.queryByRole("button", { name: "Delete Remember voices's data" })).toBeNull();
+  });
+
+  /// A feature the app does for everyone has no card to choose — not under
+  /// Features, not under All, and search does not bring it back.
+  test("an always-on feature has no card in the Catalog", async () => {
+    board = { ...board, id: "deepseek-api", name: "DeepSeek API", on: true, defaultOn: true, alwaysOn: true };
+    render(<CatalogPage openPane={() => {}} />);
+    await settle();
+    expect(screen.queryByRole("region", { name: "Features" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "DeepSeek API" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search the catalog"), { target: { value: "DeepSeek" } });
+    expect(screen.queryByRole("button", { name: "DeepSeek API" })).toBeNull();
   });
 
   test("search finds a word the card shows, even when the long text lacks it", async () => {

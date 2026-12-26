@@ -28,6 +28,9 @@ pub struct FeatureView {
     /// What the build says it should be until the user chooses — the manifest's
     /// `enabled_by_default`, shown in the sheet so a feature that came on is not a mystery.
     pub default_on: bool,
+    /// On for everyone, whatever the settings say: the Catalog shows no card
+    /// for it, and has nothing to choose.
+    pub always_on: bool,
     /// What the model is given, as it is told.
     pub tools: Vec<FeatureTool>,
     /// Whether the model gets them while the feature is on.
@@ -52,10 +55,17 @@ pub struct FeatureTool {
 }
 
 /// What a turn reads once: an unreadable settings file is the defaults, as for
-/// every setting a turn reads.
+/// every setting a turn reads. DeepSeek's two tools are offered only while a
+/// provider on DeepSeek's address has a key to pay for them: without one they
+/// could only tell the model so, and their schemas cost every request.
 pub fn enabled() -> Features {
     let settings = settings_store::load().unwrap_or_default();
-    Features::from_settings(&settings.features).without_tools_of(&settings.feature_tools)
+    let features = Features::from_settings(&settings.features).without_tools_of(&settings.feature_tools);
+    if crate::services::pages::web_search::deepseek_ready(&features) {
+        features
+    } else {
+        features.without_tools_of_feature(Feature::DeepseekApi)
+    }
 }
 
 pub fn list() -> Vec<FeatureView> {
@@ -65,6 +75,9 @@ pub fn list() -> Vec<FeatureView> {
 
 pub fn set(id: &str, on: bool) -> Result<(), FeatureError> {
     let feature = Feature::from_id(id).ok_or_else(|| FeatureError::Unknown(id.to_string()))?;
+    if feature.manifest().always_on {
+        return Err(FeatureError::AlwaysOn(feature.manifest().name.to_string()));
+    }
     settings_store::update(|s| s.features.insert(feature.manifest().id.to_string(), on))?;
     Ok(())
 }
@@ -72,6 +85,9 @@ pub fn set(id: &str, on: bool) -> Result<(), FeatureError> {
 /// Whether the model gets the feature's tools; the feature stays as it is.
 pub fn set_tools(id: &str, on: bool) -> Result<(), FeatureError> {
     let feature = Feature::from_id(id).ok_or_else(|| FeatureError::Unknown(id.to_string()))?;
+    if feature.manifest().always_on {
+        return Err(FeatureError::AlwaysOn(feature.manifest().name.to_string()));
+    }
     settings_store::update(|s| s.feature_tools.set_enabled(feature.manifest().id, on))?;
     Ok(())
 }
@@ -133,8 +149,9 @@ fn views(settings: &AppSettings, app_dir: Option<&Path>) -> Vec<FeatureView> {
                 summary: manifest.summary.to_string(),
                 on: on.is_on(feature),
                 default_on: manifest.enabled_by_default,
+                always_on: manifest.always_on,
                 tools,
-                tools_on: settings.feature_tools.is_enabled(manifest.id),
+                tools_on: manifest.always_on || settings.feature_tools.is_enabled(manifest.id),
                 layout_switch_on: settings.layout_correction_switch,
                 layout_switch_supported: crate::infra::keyboard_layout::SUPPORTED,
                 places: places(manifest.tools),
@@ -201,6 +218,62 @@ mod tests {
         assert_eq!(plain.iter().filter(|v| v.within.is_some()).map(|v| v.id.as_str()).collect::<Vec<_>>(), ["voice-memory"]);
     }
 
+    /// The features of the app's own are on for everyone, and a choice to turn
+    /// one off is refused — with its tools, which have no switch either: the
+    /// Catalog shows no card for them.
+    #[test]
+    fn the_always_on_features_are_on_and_refuse_a_choice() {
+        crate::testing::with_app_dir("features-always-on", || {
+            for id in ["board", "deepseek-api", "pull-requests", "opencode-go"] {
+                assert!(set(id, false).unwrap_err().to_string().contains("always on"), "{id}");
+                assert!(set_tools(id, false).unwrap_err().to_string().contains("always on"), "{id}");
+                let one = list().into_iter().find(|f| f.id == id).unwrap();
+                assert!(one.always_on && one.on && one.tools_on, "{id}");
+            }
+            assert!(!list().iter().find(|f| f.id == "mongodb").unwrap().always_on);
+            // A kept-tools choice stored before is not honoured and reads as on.
+            use crate::domain::chat::tools::ToolName;
+            use crate::domain::ui::settings::ProviderConfig;
+            settings_store::update(|s| {
+                s.feature_tools.set_enabled("board", false);
+                s.feature_tools.set_enabled("pull-requests", false);
+                s.feature_tools.set_enabled("deepseek-api", false);
+                s.llm.providers = vec![ProviderConfig { id: "deepseek".into(), base_url: "https://api.deepseek.com".into(), ..Default::default() }];
+            })
+            .unwrap();
+            crate::infra::llm::llm_credentials_store::save_api_key("deepseek", "sk-ds").unwrap();
+            assert!(enabled().offers(ToolName::Board), "the stored opt-out does not keep its tools");
+            assert!(enabled().offers(ToolName::PullRequestStatus), "the stored opt-out does not keep its tools");
+            assert!(enabled().offers(ToolName::DeepseekSearch), "the stored opt-out does not keep its tools");
+            let kept = list();
+            assert!(kept.iter().filter(|f| ["board", "pull-requests", "deepseek-api", "opencode-go"].contains(&f.id.as_str())).all(|f| f.tools_on));
+        });
+    }
+
+    /// DeepSeek's two tools are offered only while a provider on DeepSeek's
+    /// address has a key; the feature itself stays on, so its balance row does.
+    #[test]
+    fn deepseeks_tools_need_a_deepseek_provider_and_its_key() {
+        use crate::domain::chat::tools::ToolName;
+        use crate::domain::ui::settings::ProviderConfig;
+        crate::testing::with_app_dir("features-deepseek-tools", || {
+            assert!(!enabled().offers(ToolName::DeepseekSearch), "no provider, no tools");
+            assert!(enabled().is_on(Feature::DeepseekApi), "the feature stays on");
+            settings_store::update(|s| {
+                s.llm.providers = vec![
+                    ProviderConfig { id: "gateway".into(), base_url: "https://gateway.example/v1".into(), ..Default::default() },
+                    ProviderConfig { id: "deepseek".into(), base_url: "https://api.deepseek.com".into(), ..Default::default() },
+                ]
+            })
+            .unwrap();
+            assert!(!enabled().offers(ToolName::DeepseekSearch), "a provider without a key cannot pay");
+            crate::infra::llm::llm_credentials_store::save_api_key("gateway", "sk-gw").unwrap();
+            assert!(!enabled().offers(ToolName::DeepseekSearch), "another host's key is not DeepSeek's");
+            crate::infra::llm::llm_credentials_store::save_api_key("deepseek", "sk-ds").unwrap();
+            assert!(enabled().offers(ToolName::DeepseekSearch) && enabled().offers(ToolName::DeepseekFetch));
+        });
+    }
+
     /// A mode is named only when it lists one of the tools: `runCommand`
     /// is the agent's alone, and no chat role has it.
     #[test]
@@ -246,25 +319,28 @@ mod tests {
     fn a_choice_is_saved_and_its_data_deleted_only_while_off() {
         crate::testing::with_app_dir("features-set", || {
             let dir = app_dir::dir().unwrap();
-            // On until chosen since 2026-11-24, so the data is deleted only after turning it off.
-            set("board", false).unwrap();
-            assert!(!enabled().is_on(Feature::Board));
-            set("board", true).unwrap();
-            assert!(enabled().is_on(Feature::Board));
+            // Off until chosen: its data is deleted only after turning it off.
+            set("mongodb", false).unwrap();
+            assert!(!enabled().is_on(Feature::Mongodb));
+            set("mongodb", true).unwrap();
+            assert!(enabled().is_on(Feature::Mongodb));
 
-            let files = ["board.db", "board.db-wal", "board.db-shm", "board.json", "board.json.imported"];
+            let files = ["mongo_connections.enc"];
             for file in files {
                 std::fs::write(dir.join(file), "").unwrap();
             }
-            assert!(delete_data("board").unwrap_err().contains("turn Board off"));
-            assert!(dir.join("board.db").exists());
+            assert!(delete_data("mongodb").unwrap_err().contains("turn MongoDB off"));
+            assert!(dir.join("mongo_connections.enc").exists());
 
-            set("board", false).unwrap();
-            delete_data("board").unwrap();
-            assert!(files.iter().all(|file| !dir.join(file).exists()), "the database with its journal, and the board kept before it");
+            set("mongodb", false).unwrap();
+            delete_data("mongodb").unwrap();
+            assert!(files.iter().all(|file| !dir.join(file).exists()), "the connections file goes");
             // Nothing there is nothing to delete, not a failure.
-            delete_data("board").unwrap();
+            delete_data("mongodb").unwrap();
             assert!(set("nope", true).is_err());
+            // The board is always on: no choice turns it off, and its data is not deleted through the Catalog.
+            assert!(set("board", false).unwrap_err().to_string().contains("always on"));
+            assert!(delete_data("board").unwrap_err().contains("turn Board off"), "always on, so nothing is deleted through the Catalog");
 
             std::fs::create_dir_all(dir.join("meetings")).unwrap();
             std::fs::write(dir.join("meetings").join("a.json"), "{}").unwrap();

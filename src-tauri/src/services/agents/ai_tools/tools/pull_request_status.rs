@@ -346,7 +346,7 @@ mod tests {
     fn what_cannot_be_asked_is_said_plainly() {
         let remote = RemoteRepo::parse("ssh://git@git.corp.example/corp/tax-api.git").unwrap();
         let error = run(Ok(PrStrip::NotConnected { remote }), None).0.unwrap_err().to_string();
-        assert!(error.contains("no server is configured for git.corp.example") && error.contains("Catalog → Bitbucket"), "{error}");
+        assert!(error.contains("no server is configured for git.corp.example") && error.contains("Settings → Bitbucket"), "{error}");
         let error = run(Err(CodeHostError::Unreachable("connection refused".to_string())), None).0.unwrap_err().to_string();
         assert!(error.contains("out of reach"), "{error}");
         assert!(run(Ok(PrStrip::NoRemote), None).0.is_err());

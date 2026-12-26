@@ -8,7 +8,6 @@ import { ArrowRight, AudioLines, BookOpen, Check, GitPullRequest, Keyboard, Load
 import { Markdown } from "../../ui/Markdown";
 import { DiffView } from "../../workspace/git/DiffView";
 import { Modal } from "../../ui/Modal";
-import { CodeHostServers } from "../../workspace/git/CodeHostServers";
 import { Page, PageEmpty, PageSheet } from "../../ui/Page";
 import { PAGES, type PageContext, type PageDef } from "../../pages";
 import { sameEntry, useCatalog, useCatalogPreview, useCatalogUpdatePreview, type EntryKey } from "../../../hooks/pages/catalog/useCatalog";
@@ -472,11 +471,8 @@ function FeatureDetails({
               <Switch label={t("ui.feature.layout_switch")} on={feature.layoutSwitchOn} onChange={onSetLayoutSwitch} />
             </label>
           )}
-          {/* Its servers where it is turned on, rather than a trip to Settings after. */}
-          {feature.id === "pull-requests" && feature.on && <CodeHostServers />}
-
-          {/* The long text and the facts about the build: read when wanted, out of the
-              way of the switch and the servers above. */}
+          {/* Its long text and the facts about the build: read when wanted, out of the
+              way of the switch above. */}
           <details className="catalog-detail-more">
             <summary>{t("ui.feature.more", { name: words.name })}</summary>
             <div className="catalog-detail-text">{words.description}</div>
@@ -826,8 +822,9 @@ export function CatalogPage({ item }: PageContext) {
 
   const entries: Entry[] = (sources ?? []).flatMap((source) => source.items.map((item) => ({ item, source: source.url })));
   const found = entries.filter((entry) => matches(entry, query));
-  // A feature with `within` is a switch in another feature's panel, not a card of its own.
-  const featuresFound = tab === "all" || tab === "features" ? features.features.filter((f) => !f.within && featureMatches(f, query)) : [];
+  // A feature with `within` is a switch in another feature's panel, not a card of its own;
+  // an always-on one is one the app does for everyone — no card, nothing to choose.
+  const featuresFound = tab === "all" || tab === "features" ? features.features.filter((f) => !f.within && !f.alwaysOn && featureMatches(f, query)) : [];
   const shownFeature = features.features.find((f) => f.id === openFeature) ?? null;
   const sections = KINDS.filter(({ kind }) => tab === "all" || tab === kind)
     .map((k) => ({ ...k, entries: found.filter(({ item }) => item.kind === k.kind) }))

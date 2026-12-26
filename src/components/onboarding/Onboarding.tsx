@@ -432,6 +432,9 @@ function ConnectStep({
     // AlfaGen's gateway answers to nothing without its certificate and header.
     trustedCertPem: draft.entry?.trustedCertPem ?? null,
     requestHeaders: draft.entry?.requestHeaders ?? {},
+    // What the card knows of the window it carries (AlfaGen's 400k); absent is
+    // the backend's default for that provider.
+    contextLimit: draft.entry?.contextLimit ?? null,
   });
 
   // What is being checked, numbered: a probe still in flight answers for the

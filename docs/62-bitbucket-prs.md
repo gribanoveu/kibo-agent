@@ -235,7 +235,7 @@ not yet, потом approved. После пяти остальные — за «
 который появлялся только с включённой функцией: включить в Catalog, потом искать раздел в
 другом окне — длинный путь. Теперь включил — и список с «Add server» тут же. Второй путь —
 «Connect Bitbucket…» под веткой — остаётся. Сообщения об ошибках токена, сертификата и
-адреса отправляют в Catalog → Bitbucket.
+адреса отправляют в Settings → Bitbucket (до 2026-12-26 — в Catalog → Bitbucket: функция теперь всегда включена и карточки там нет).
 
 Кнопки Push нет — решено 2026-11-14. Push делает пользователь или агент.
 
@@ -373,7 +373,7 @@ GitHub:
 - Фронт: `src/lib/pullRequests.ts` (обёртки и `onPullRequestChanged`),
   `src/hooks/usePullRequest.ts` (`useLiveRead` + watch на время жизни),
   `src/components/PrStrip.tsx` + `.css`, `CodeHostConnect.tsx` (форма в `Modal`, пока —
-  форма Bitbucket), список серверов — `CodeHostServers.tsx` в шторке функции в Catalog.
+  форма Bitbucket), список серверов — `CodeHostServers.tsx` в Settings → Bitbucket.
 - Функция `pull-requests` в `domain/ui/features.rs`, `data: Some("code_hosts.enc")`,
   `tools: &[ToolName::PullRequestStatus]`.
 - Инструмент `pullRequestStatus` (BB-6) — все места из таблицы в `AGENTS.md`: `ToolName` и
@@ -559,9 +559,9 @@ blake3), сервер, не назвавший его, — полоска без
 `id` и `version` показанного PR, пустая цель Create — ветка по умолчанию. `CodeHostConnect` —
 адрес, сертификат до Check (Check — `identify` без токена), токен; из полоски — с проверкой
 клона (`forFolder`). `Certificate` вынесен в свой компонент со своим CSS, провайдеры на нём же.
-Список серверов (сначала Settings → Bitbucket, 2026-11-19 переехал в шторку функции в Catalog — решение 5): серверы с «token kept», выученными
+Список серверов (с 2026-12-26 — в Settings → Bitbucket; до этого, с 2026-11-19, в шторке функции в Catalog — решение 5): серверы с «token kept», выученными
 хостами и сертификатами, правка и удаление с подтверждением. Функция `pull-requests` в
-`domain/ui/features.rs`, выключена по умолчанию, «Delete data» — `code_hosts.enc`.
+`domain/ui/features.rs`, `always_on` с 2026-12-26 (карточки в Catalog нет, `Delete data` — `code_hosts.enc`).
 
 Сверх плана: `pull_request_git_changed` (решение 4) — `infra::git::git_head::pushed_state` и
 `PullRequests::git_changed`; и `.git` открытой папки-worktree теперь наблюдается в общем

@@ -152,7 +152,7 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
         </div>
         {detected && (
           <p className={`modal-note${detected.ok ? " code-host-ok" : " code-host-error"}`} title={detected.text}>
-            {/* The refusal names the Catalog panel the user is already in, and rustls'
+            {/* The refusal names the Settings section the user is already in, and rustls'
                 own words; the short line is what they need, the whole text a hover away. */}
             {!detected.ok && detected.text.includes("certificate is not trusted")
               ? t("ui.host.untrusted")

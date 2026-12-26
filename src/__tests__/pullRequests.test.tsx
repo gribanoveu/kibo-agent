@@ -709,7 +709,7 @@ describe("connecting a server", () => {
 
   test("the fetched certificate says who it names, who issued it and until when", async () => {
     strip = { state: "notConnected", remote: { host: "git.example", baseUrl: "https://git.example", project: "corp", slug: "tax-api", transport: "ssh" } };
-    detectFails = "the server's certificate is not trusted — the server in Catalog → Bitbucket needs its CA as a PEM: UnknownIssuer";
+    detectFails = "the server's certificate is not trusted — the server in Settings → Bitbucket needs its CA as a PEM: UnknownIssuer";
     panel();
     await settle();
     fireEvent.click(screen.getByText("Connect Bitbucket…"));

@@ -20,13 +20,14 @@ const settings = (providers: ProviderView[] = []): LlmSettings => ({
   keyStore: "file",
 });
 
-const feature = (id: string, name: string, on: boolean, defaultOn: boolean, within: string | null = null): FeatureView => ({
+const feature = (id: string, name: string, on: boolean, defaultOn: boolean, within: string | null = null, alwaysOn = false): FeatureView => ({
   id,
   name,
   description: `${name} in a sentence or two`,
   summary: `${name} in one line`,
   on,
   defaultOn,
+  alwaysOn,
   tools: [],
   toolsOn: true,
   layoutSwitchOn: false,
@@ -480,6 +481,7 @@ describe("choosing a provider and connecting it", () => {
     const saved = (props.provider.onSave as ReturnType<typeof mock>).mock.calls[0][0] as ProviderConfig;
     expect(saved.trustedCertPem).toContain("BEGIN CERTIFICATE");
     expect(saved.requestHeaders?.["User-Agent"]).toContain("Kibo-Agent");
+    expect(saved.contextLimit).toBe(400_000);
   });
 
   test("asks once, and is busy until the provider answers", async () => {

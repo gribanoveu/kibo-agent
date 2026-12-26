@@ -331,6 +331,18 @@ pub(super) fn execute_call(
 /// The half of the gate the model cannot see: in a folder, the mode and
 /// containment; in a chat, the role's own tools and nothing else.
 pub(super) fn preflight(turn: &Turn, reads: &ReadFiles, call: &LlmToolCall) -> Result<(), crate::domain::chat::tools::ToolError> {
+    // DeepSeek's two tools are offered only while a DeepSeek provider has a key
+    // to pay for them: called from memory without one, they say that, not that
+    // the user keeps them.
+    if turn.features.is_on(crate::domain::ui::features::Feature::DeepseekApi)
+        && matches!(
+            ToolName::from_wire_name(&call.name),
+            Some(ToolName::DeepseekSearch | ToolName::DeepseekFetch)
+        )
+        && !crate::services::pages::web_search::deepseek_ready(&turn.features)
+    {
+        return Err(crate::domain::chat::tools::ToolError::NoDeepseek);
+    }
     // Before the place's own gate: a call from memory of a turn when the
     // feature was on is told where to turn it on, not that the tool is unknown.
     if let Some(tool) = ToolName::from_wire_name(&call.name).filter(|&tool| !turn.features.offers(tool)) {
