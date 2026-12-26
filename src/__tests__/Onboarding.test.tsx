@@ -481,6 +481,7 @@ describe("choosing a provider and connecting it", () => {
     const saved = (props.provider.onSave as ReturnType<typeof mock>).mock.calls[0][0] as ProviderConfig;
     expect(saved.trustedCertPem).toContain("BEGIN CERTIFICATE");
     expect(saved.requestHeaders?.["User-Agent"]).toContain("Kibo-Agent");
+    expect(saved.contextLimit).toBe(400_000);
   });
 
   test("asks once, and is busy until the provider answers", async () => {

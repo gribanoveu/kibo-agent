@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Check, Circle, CircleDot, Plus, RefreshCw, Search, X } from "lucide-react";
-import type { KeyStore, LlmSettings, ProviderConfig, ProviderKind } from "../../../lib/settings/settings";
+import { DEFAULT_CONTEXT_LIMIT, type KeyStore, type LlmSettings, type ProviderConfig, type ProviderKind } from "../../../lib/settings/settings";
 import { EFFORTS, filterBy, filterModels, freeName } from "../../../lib/settings/providerForm";
 import { Certificate } from "./Certificate";
-import { builtinSourceOf, isBuiltIn, KNOWN_PROVIDERS, type BuiltinProvider } from "../../../lib/settings/builtinProviders";
+import { builtinSourceOf, defaultContextLimitOf, isBuiltIn, KNOWN_PROVIDERS, type BuiltinProvider } from "../../../lib/settings/builtinProviders";
 import "./ProviderSettings.css";
 import { InfoTip } from "../../ui/InfoTip";
 import "../../ui/Segmented.css";
@@ -13,9 +13,6 @@ import { errorText, t, useT, type MessageKey } from "../../../lib/ui/i18n";
 // The provider form. Segmented controls rather than the app's dropdown,
 // because a popup menu is clipped by the modal's own overflow — the same
 // reason the theme picker is segmented.
-
-/** Mirrors `domain::settings::DEFAULT_CONTEXT_LIMIT`: what a provider that never set one gets. */
-export const DEFAULT_CONTEXT_LIMIT = 260_000;
 
 /** Past this many models the list gets a search box. */
 const SEARCH_FROM = 8;
@@ -75,7 +72,7 @@ const fromConfig = (config: ProviderConfig): Draft => ({
   baseUrl: config.baseUrl,
   modelsUrl: config.modelsUrl ?? "",
   model: config.model ?? "",
-  contextLimit: String(config.contextLimit || DEFAULT_CONTEXT_LIMIT),
+  contextLimit: String(config.contextLimit || defaultContextLimitOf(config)),
   reasoningEffort: config.reasoningEffort ?? "",
   temperature: sampling(config.temperature),
   topP: sampling(config.topP),
@@ -261,6 +258,9 @@ export function ProviderSettings({
                   // Same rule for the headers: they belong to the entry that
                   // brought them, not to the one picked before it.
                   headers: entry.requestHeaders ?? {},
+                  // And for the window: AlfaGen's gateway carries 400k, the rest
+                  // the app's default.
+                  contextLimit: String(entry.contextLimit ?? DEFAULT_CONTEXT_LIMIT),
                 })
               }
             />
@@ -448,7 +448,7 @@ export function ProviderSettings({
               type="text"
               inputMode="numeric"
               value={draft.contextLimit}
-              placeholder={t("ui.prov.context.tokens", { limit: DEFAULT_CONTEXT_LIMIT })}
+              placeholder={t("ui.prov.context.tokens", { limit: defaultContextLimitOf({ id: draft.id.trim(), baseUrl: draft.baseUrl.trim() }) })}
               onChange={(e) => edit({ contextLimit: e.target.value.replace(/\D/g, "") })}
             />
           </div>

@@ -49,7 +49,7 @@
 | `name`, `description` | Для карточки в Catalog | «Board», «Cards for later…» |
 | `summary` | Одна строка (≤ 120 знаков) для карточки и верха шторки; полный `description` — в спойлере «More about …» | «Cards for later, written by the model when you ask it to remind you.» |
 | `enabled_by_default` | Что действует, пока пользователь не выбрал | `false` у всех, кроме `board` и `layout-correction` — они включены у того, кто ещё не выбирал (решено 2026-11-24) |
-| `always_on` | Функция включена у всех, что бы ни было записано в `settings.json`, и карточки в Catalog у неё нет — выбирать нечего: `features_set` и `features_set_tools` такую функцию трогать отказываются, а старый выбор в `features`/`feature_tools` не действует | `true` у `pull-requests` (Bitbucket), `deepseek-api` и `opencode-go` (решено 2026-12-26), `false` у остальных |
+| `always_on` | Функция включена у всех, что бы ни было записано в `settings.json`, и карточки в Catalog у неё нет — выбирать нечего: `features_set` и `features_set_tools` такую функцию трогать отказываются, а старый выбор в `features`/`feature_tools` не действует | `true` у `board`, `pull-requests` (Bitbucket), `deepseek-api` и `opencode-go` (решено 2026-12-26), `false` у остальных |
 | `tools` | Какие `ToolName` ей принадлежат. *Где* они предлагаются, решают, как и раньше, роли (`ChatRole::tools`) и режимы (`conversation_mode::tools`); манифест только снимает их, пока функция выключена | `Board` — роль Assistant и режимы Agent, Analyst |
 | `data` | Её файл в папке приложения, для «Delete data» и для карточки | `board.db` |
 | `within` | Id функции, в панели которой этот переключатель, — не отдельная карточка в Catalog. `None` — у функции своей карточки | `None` у всех, кроме `voice-memory`: `Some("meeting-notes")` |
@@ -214,7 +214,7 @@ Meeting notes осталась выключенной: распознавани�
   стоит порядка 400 токенов на запрос своей схемой инструмента — теперь платят все, кому она
   не нужна, пока не выключат (прежнее решение: платил только включивший). Meeting notes
   осталась выключенной: распознавание речи — отдельная история, и её включают осознанно.
-  **Перерешено 2026-12-26**: Bitbucket (`pull-requests`), DeepSeek API (`deepseek-api`) и
+  **Перерешено 2026-12-26**: доска (`board`), Bitbucket (`pull-requests`), DeepSeek API (`deepseek-api`) и
   OpenCode Go (`opencode-go`) — `always_on`: включены у всех, карточек в Catalog у них нет,
   выключить их нельзя.
 - ~~Доска остаётся простым чатом, пока пользователь сам не добавит доску~~ — там же.

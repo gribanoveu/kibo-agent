@@ -602,8 +602,8 @@ mod tests {
     use crate::domain::chat::tools::ToolName;
     use crate::testing::temp_dir;
 
-    /// A chat's turn is given the board, MongoDB, Kafka and the HTTP stands
-    /// only while their features are on, as the agent's is.
+    /// A chat's turn is given the board always, MongoDB, Kafka and the HTTP
+    /// stands only while their features are on, as the agent's is.
     #[test]
     fn a_chat_turn_gets_the_board_and_the_databases_only_while_they_are_on() {
         crate::testing::with_app_dir("turn-setup-chat", || {
@@ -665,7 +665,7 @@ mod tests {
                 .unwrap();
                 seen.expect("run was called")
             };
-            assert_eq!(handed(false), (false, false, false, false));
+            assert_eq!(handed(false), (true, false, false, false), "the board is always on; the databases and HTTP are off until their features are");
             assert_eq!(handed(true), (true, true, true, true));
         });
     }
@@ -1190,7 +1190,7 @@ mod tests {
                 })
                 .map(|_| seen.expect("run was called"))
             };
-            assert_eq!(turn(false).unwrap(), (false, false, false, true), "the board, MongoDB and HTTP are off until their features are; pull requests are always on");
+            assert_eq!(turn(false).unwrap(), (true, false, false, true), "the board and pull requests are always on; MongoDB and HTTP are off until their features are");
             assert_eq!(turn(true).unwrap(), (true, true, true, true));
 
             std::fs::write(crate::infra::process::hooks::path().unwrap(), "{ not json").unwrap();

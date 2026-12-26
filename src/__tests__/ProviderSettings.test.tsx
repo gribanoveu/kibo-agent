@@ -391,6 +391,33 @@ describe("the known providers", () => {
     expect(saved[0]?.provider.requestHeaders).toEqual({ "User-Agent": "Kibo-Agent/$appVersion" });
   });
 
+  test("AlfaGen's window is 400k by default, and another card goes back to the app's default", async () => {
+    const { saved } = form();
+    add();
+    search("alfa");
+    fireEvent.click(screen.getByRole("radio", { name: /^AlfaGen/ }));
+    expect(field("Context window").value).toBe("400000");
+
+    search("openai");
+    fireEvent.click(screen.getByRole("radio", { name: /^OpenAI api\.openai\.com/ }));
+    expect(field("Context window").value).toBe("260000");
+
+    search("alfa");
+    fireEvent.click(screen.getByRole("radio", { name: /^AlfaGen/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByText("Save"));
+    });
+    expect(saved[0]?.provider.contextLimit).toBe(400_000);
+  });
+
+  test("a stored AlfaGen provider that never set a window opens with 400k", () => {
+    form({
+      providers: [{ id: "alfagen", baseUrl: "https://alfagen.moscow.alfaintra.net/evc-api", hasApiKey: true }],
+      activeProviderId: "alfagen",
+    });
+    expect(field("Context window").value).toBe("400000");
+  });
+
   /// A certificate is the signature of one host. Left behind on the next pick,
   /// it would make a provider that has nothing to do with the bank fail.
   test("a certificate does not follow the next pick", async () => {

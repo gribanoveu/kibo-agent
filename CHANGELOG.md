@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 2026-12-26 Board is on for everyone and no longer has a card in the Catalog: its cards and the model's `board` tool come with the app.
+
+- 2026-12-26 AlfaGen's context window defaults to 400 000 tokens instead of the app's 260 000, in Settings and for a provider that never set one.
+
 - 2026-12-26 Bitbucket, DeepSeek API and OpenCode Go are on for everyone: their cards are gone from the Catalog, and the features no longer depend on a choice there. DeepSeek's two search tools are offered to the model only while a DeepSeek provider with a key is set up. Bitbucket servers are managed in Settings → Bitbucket.
 
 - 2026-12-26 Chat mode shows the chat history right in the sidebar — the same search, filter, chat folders and chat list the history dialog had, always in view — while Agent mode keeps its projects in the sidebar and the history dialog behind the title bar's button.

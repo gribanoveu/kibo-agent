@@ -78,7 +78,7 @@ impl Feature {
                 description: "Cards for later: ask the model to remind you of something and it lands on the Board page, \
                     in To do, Doing and Done.",
                 enabled_by_default: true,
-                always_on: false,
+                always_on: true,
                 tools: &[ToolName::Board],
                 data: Some("board.db"),
                 within: None,
@@ -399,22 +399,20 @@ mod tests {
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kafka), "a network client, off until chosen");
         assert!(Features::from_settings(&chosen(&[])).is_on(Feature::LayoutCorrection), "written into the box, on until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kubernetes), "a page over a user's cluster, off until chosen");
-        assert!(Features::from_settings(&chosen(&[("board", true)])).is_on(Feature::Board));
-        assert!(!Features::from_settings(&chosen(&[("board", false)])).is_on(Feature::Board));
         // A choice to turn it off wins over a default that is on.
         assert!(!Features::from_settings(&chosen(&[("layout-correction", false)])).is_on(Feature::LayoutCorrection));
         // An id from another build changes nothing here: no more than no choice at all.
         assert_eq!(Features::from_settings(&chosen(&[("timer", true)])), Features::from_settings(&chosen(&[])));
     }
 
-    /// Bitbucket, DeepSeek API and OpenCode Go are the app's own surface: on
+    /// Board, Bitbucket, DeepSeek API and OpenCode Go are the app's own surface: on
     /// for everyone, whatever the settings say, and with no card in the
     /// Catalog — there is nothing to choose.
     #[test]
     fn the_always_on_features_ignore_the_choice_and_have_no_card() {
         let chosen = |pairs: &[(&str, bool)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect::<BTreeMap<_, _>>();
         let ids: Vec<&str> = Feature::ALL.iter().filter(|f| f.manifest().always_on).map(|f| f.manifest().id).collect();
-        assert_eq!(ids, ["deepseek-api", "pull-requests", "opencode-go"]);
+        assert_eq!(ids, ["board", "deepseek-api", "pull-requests", "opencode-go"]);
         for id in &ids {
             let feature = Feature::from_id(id).unwrap();
             assert!(feature.manifest().enabled_by_default, "{id}: always on is on by default too");

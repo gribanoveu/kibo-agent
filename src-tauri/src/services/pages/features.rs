@@ -224,27 +224,29 @@ mod tests {
     #[test]
     fn the_always_on_features_are_on_and_refuse_a_choice() {
         crate::testing::with_app_dir("features-always-on", || {
-            for id in ["deepseek-api", "pull-requests", "opencode-go"] {
+            for id in ["board", "deepseek-api", "pull-requests", "opencode-go"] {
                 assert!(set(id, false).unwrap_err().to_string().contains("always on"), "{id}");
                 assert!(set_tools(id, false).unwrap_err().to_string().contains("always on"), "{id}");
                 let one = list().into_iter().find(|f| f.id == id).unwrap();
                 assert!(one.always_on && one.on && one.tools_on, "{id}");
             }
-            assert!(!list().iter().find(|f| f.id == "board").unwrap().always_on);
+            assert!(!list().iter().find(|f| f.id == "mongodb").unwrap().always_on);
             // A kept-tools choice stored before is not honoured and reads as on.
             use crate::domain::chat::tools::ToolName;
             use crate::domain::ui::settings::ProviderConfig;
             settings_store::update(|s| {
+                s.feature_tools.set_enabled("board", false);
                 s.feature_tools.set_enabled("pull-requests", false);
                 s.feature_tools.set_enabled("deepseek-api", false);
                 s.llm.providers = vec![ProviderConfig { id: "deepseek".into(), base_url: "https://api.deepseek.com".into(), ..Default::default() }];
             })
             .unwrap();
             crate::infra::llm::llm_credentials_store::save_api_key("deepseek", "sk-ds").unwrap();
+            assert!(enabled().offers(ToolName::Board), "the stored opt-out does not keep its tools");
             assert!(enabled().offers(ToolName::PullRequestStatus), "the stored opt-out does not keep its tools");
             assert!(enabled().offers(ToolName::DeepseekSearch), "the stored opt-out does not keep its tools");
             let kept = list();
-            assert!(kept.iter().filter(|f| ["pull-requests", "deepseek-api", "opencode-go"].contains(&f.id.as_str())).all(|f| f.tools_on));
+            assert!(kept.iter().filter(|f| ["board", "pull-requests", "deepseek-api", "opencode-go"].contains(&f.id.as_str())).all(|f| f.tools_on));
         });
     }
 
@@ -317,25 +319,28 @@ mod tests {
     fn a_choice_is_saved_and_its_data_deleted_only_while_off() {
         crate::testing::with_app_dir("features-set", || {
             let dir = app_dir::dir().unwrap();
-            // On until chosen since 2026-11-24, so the data is deleted only after turning it off.
-            set("board", false).unwrap();
-            assert!(!enabled().is_on(Feature::Board));
-            set("board", true).unwrap();
-            assert!(enabled().is_on(Feature::Board));
+            // Off until chosen: its data is deleted only after turning it off.
+            set("mongodb", false).unwrap();
+            assert!(!enabled().is_on(Feature::Mongodb));
+            set("mongodb", true).unwrap();
+            assert!(enabled().is_on(Feature::Mongodb));
 
-            let files = ["board.db", "board.db-wal", "board.db-shm", "board.json", "board.json.imported"];
+            let files = ["mongo_connections.enc"];
             for file in files {
                 std::fs::write(dir.join(file), "").unwrap();
             }
-            assert!(delete_data("board").unwrap_err().contains("turn Board off"));
-            assert!(dir.join("board.db").exists());
+            assert!(delete_data("mongodb").unwrap_err().contains("turn MongoDB off"));
+            assert!(dir.join("mongo_connections.enc").exists());
 
-            set("board", false).unwrap();
-            delete_data("board").unwrap();
-            assert!(files.iter().all(|file| !dir.join(file).exists()), "the database with its journal, and the board kept before it");
+            set("mongodb", false).unwrap();
+            delete_data("mongodb").unwrap();
+            assert!(files.iter().all(|file| !dir.join(file).exists()), "the connections file goes");
             // Nothing there is nothing to delete, not a failure.
-            delete_data("board").unwrap();
+            delete_data("mongodb").unwrap();
             assert!(set("nope", true).is_err());
+            // The board is always on: no choice turns it off, and its data is not deleted through the Catalog.
+            assert!(set("board", false).unwrap_err().to_string().contains("always on"));
+            assert!(delete_data("board").unwrap_err().contains("turn Board off"), "always on, so nothing is deleted through the Catalog");
 
             std::fs::create_dir_all(dir.join("meetings")).unwrap();
             std::fs::write(dir.join("meetings").join("a.json"), "{}").unwrap();
