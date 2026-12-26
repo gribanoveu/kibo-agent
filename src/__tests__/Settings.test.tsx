@@ -264,6 +264,15 @@ describe("the settings dialog", () => {
     expect(updatesAuto).toEqual([false]);
   });
 
+  test("Bitbucket servers have a section of their own, with the form to add one", () => {
+    dialog();
+    fireEvent.click(screen.getByRole("button", { name: "Bitbucket" }));
+    const servers = within(screen.getByRole("region", { name: "Bitbucket servers" }));
+    expect(servers.getByRole("heading", { name: "Bitbucket servers" })).toBeTruthy();
+    fireEvent.click(servers.getByText("Add server"));
+    expect(screen.getByRole("dialog", { name: "Connect Bitbucket" })).toBeTruthy();
+  });
+
   test("the request log is off unless it was turned on", () => {
     const { logging } = dialog();
     fireEvent.click(screen.getByText("Privacy"));

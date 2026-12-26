@@ -1,10 +1,11 @@
 import { Fragment, useState, type ComponentProps } from "react";
-import { Activity, Bell, Bot, Check, Gauge, Globe, Languages, Palette, Shield, ShieldCheck, ShipWheel, Sparkles } from "lucide-react";
+import { Activity, Bell, Bot, Check, Gauge, GitPullRequest, Globe, Languages, Palette, Shield, ShieldCheck, ShipWheel, Sparkles } from "lucide-react";
 import { ProviderSettings } from "./providers/ProviderSettings";
 import { InfoTip } from "../ui/InfoTip";
 import { Switch } from "../ui/Switch";
 import { KubeSettings } from "../pages/kube/KubeSettings";
 import { WebSearchSettings } from "./WebSearchSettings";
+import { CodeHostServers } from "../workspace/git/CodeHostServers";
 import { ShellSettings } from "./ShellSettings";
 import { UsagePane } from "../usage/UsageHeatmap";
 import { DataPolicy } from "./DataPolicy";
@@ -38,6 +39,7 @@ const SECTIONS = [
   { id: "skills", label: "ui.settings.section.skills", icon: Sparkles },
   { id: "kubernetes", label: "ui.settings.section.kubernetes", icon: ShipWheel },
   { id: "web", label: "ui.settings.section.web", icon: Globe },
+  { id: "bitbucket", label: "ui.settings.section.bitbucket", icon: GitPullRequest },
   { id: "permissions", label: "ui.settings.section.permissions", icon: ShieldCheck },
   { id: "privacy", label: "ui.settings.section.privacy", icon: Shield },
   { id: "usage", label: "ui.settings.section.usage", icon: Activity },
@@ -470,6 +472,7 @@ export function Settings({
 
         {section === "kubernetes" && <KubeSettings kube={kube} />}
         {section === "web" && <WebSearchSettings />}
+        {section === "bitbucket" && <CodeHostServers />}
         {section === "usage" && <UsagePane />}
 
         {section === "permissions" && (

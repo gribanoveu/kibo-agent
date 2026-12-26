@@ -299,8 +299,13 @@ impl Features {
     /// Keeps the tools of the features in `kept`, by id, from the model; each
     /// stays on, with its page. Per feature, not per tool: the prompt names a
     /// feature's tools together, and one of them gone would leave it promising it.
+    /// An always-on feature has no such choice: its tools stay with it.
     pub fn without_tools_of(mut self, kept: &OptOut) -> Self {
-        self.tools_off = Feature::ALL.iter().copied().filter(|f| !kept.is_enabled(f.manifest().id)).collect();
+        self.tools_off = Feature::ALL
+            .iter()
+            .copied()
+            .filter(|f| !f.manifest().always_on && !kept.is_enabled(f.manifest().id))
+            .collect();
         self
     }
 
@@ -443,5 +448,9 @@ mod tests {
         assert!(features.offers(ToolName::Board), "another feature's tool");
         assert!(features.offers(ToolName::ReadFile), "a tool no feature owns");
         assert!(Features::all().without_tools_of(&OptOut::default()).offers(ToolName::Mongo));
+        // An always-on feature has no tools switch: a stored opt-out leaves its tools offered.
+        let kept = OptOut { disabled: vec!["pull-requests".to_string(), "deepseek-api".to_string()] };
+        let always_on = Features::all().without_tools_of(&kept);
+        assert!(always_on.offers(ToolName::PullRequestStatus) && always_on.offers(ToolName::DeepseekSearch));
     }
 }

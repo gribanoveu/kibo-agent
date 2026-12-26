@@ -242,22 +242,6 @@ describe("features on the catalog page", () => {
     expect(screen.getByText("the settings file could not be written")).toBeTruthy();
   });
 
-  test("Bitbucket takes its servers in its own panel, once it is on", async () => {
-    board = { ...board, id: "pull-requests", name: "Bitbucket", tools: [], places: [], data: "code_hosts.enc" };
-    render(<CatalogPage openPane={() => {}} />);
-    await settle();
-    fireEvent.click(within(screen.getByRole("region", { name: "Features" })).getByRole("button", { name: "Bitbucket" }));
-    await settle();
-    expect(screen.queryByRole("region", { name: "Bitbucket servers" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("switch", { name: "Bitbucket enabled" }));
-    await settle();
-    const servers = within(screen.getByRole("region", { name: "Bitbucket servers" }));
-    expect(servers.getByText(/None yet/)).toBeTruthy();
-    fireEvent.click(servers.getByText("Add server"));
-    expect(screen.getByRole("dialog", { name: "Connect Bitbucket" })).toBeTruthy();
-  });
-
   test("the layout feature's optional system switch is saved from its panel", async () => {
     board = { ...board, id: "layout-correction", name: "Keyboard layout correction", on: true, tools: [] };
     render(<CatalogPage openPane={() => {}} />);

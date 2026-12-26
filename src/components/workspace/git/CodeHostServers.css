@@ -1,11 +1,9 @@
 .code-hosts-section {
   margin-bottom: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-soft);
 }
 .code-hosts-title {
-  margin: 0 0 6px;
-  font-size: var(--fs-md);
+  margin: 0 0 12px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--text);
 }

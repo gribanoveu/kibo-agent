@@ -85,6 +85,9 @@ pub fn set(id: &str, on: bool) -> Result<(), FeatureError> {
 /// Whether the model gets the feature's tools; the feature stays as it is.
 pub fn set_tools(id: &str, on: bool) -> Result<(), FeatureError> {
     let feature = Feature::from_id(id).ok_or_else(|| FeatureError::Unknown(id.to_string()))?;
+    if feature.manifest().always_on {
+        return Err(FeatureError::AlwaysOn(feature.manifest().name.to_string()));
+    }
     settings_store::update(|s| s.feature_tools.set_enabled(feature.manifest().id, on))?;
     Ok(())
 }
@@ -148,7 +151,7 @@ fn views(settings: &AppSettings, app_dir: Option<&Path>) -> Vec<FeatureView> {
                 default_on: manifest.enabled_by_default,
                 always_on: manifest.always_on,
                 tools,
-                tools_on: settings.feature_tools.is_enabled(manifest.id),
+                tools_on: manifest.always_on || settings.feature_tools.is_enabled(manifest.id),
                 layout_switch_on: settings.layout_correction_switch,
                 layout_switch_supported: crate::infra::keyboard_layout::SUPPORTED,
                 places: places(manifest.tools),
@@ -216,16 +219,32 @@ mod tests {
     }
 
     /// The features of the app's own are on for everyone, and a choice to turn
-    /// one off is refused: the Catalog shows no card for them.
+    /// one off is refused — with its tools, which have no switch either: the
+    /// Catalog shows no card for them.
     #[test]
     fn the_always_on_features_are_on_and_refuse_a_choice() {
         crate::testing::with_app_dir("features-always-on", || {
             for id in ["deepseek-api", "pull-requests", "opencode-go"] {
                 assert!(set(id, false).unwrap_err().to_string().contains("always on"), "{id}");
+                assert!(set_tools(id, false).unwrap_err().to_string().contains("always on"), "{id}");
                 let one = list().into_iter().find(|f| f.id == id).unwrap();
-                assert!(one.always_on && one.on, "{id}");
+                assert!(one.always_on && one.on && one.tools_on, "{id}");
             }
             assert!(!list().iter().find(|f| f.id == "board").unwrap().always_on);
+            // A kept-tools choice stored before is not honoured and reads as on.
+            use crate::domain::chat::tools::ToolName;
+            use crate::domain::ui::settings::ProviderConfig;
+            settings_store::update(|s| {
+                s.feature_tools.set_enabled("pull-requests", false);
+                s.feature_tools.set_enabled("deepseek-api", false);
+                s.llm.providers = vec![ProviderConfig { id: "deepseek".into(), base_url: "https://api.deepseek.com".into(), ..Default::default() }];
+            })
+            .unwrap();
+            crate::infra::llm::llm_credentials_store::save_api_key("deepseek", "sk-ds").unwrap();
+            assert!(enabled().offers(ToolName::PullRequestStatus), "the stored opt-out does not keep its tools");
+            assert!(enabled().offers(ToolName::DeepseekSearch), "the stored opt-out does not keep its tools");
+            let kept = list();
+            assert!(kept.iter().filter(|f| ["pull-requests", "deepseek-api", "opencode-go"].contains(&f.id.as_str())).all(|f| f.tools_on));
         });
     }
 

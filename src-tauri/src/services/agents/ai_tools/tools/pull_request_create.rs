@@ -224,7 +224,7 @@ mod tests {
         let (result, _) = run(Err(CodeHostError::NotPushed("feature/x".into())), &args("t", None, None, None));
         assert!(result.unwrap_err().to_string().contains("not on the server — push it first"));
         let (result, _) = run(Err(CodeHostError::NoServer("git.corp.example".into())), &args("t", None, None, None));
-        assert!(result.unwrap_err().to_string().contains("Catalog → Bitbucket"));
+        assert!(result.unwrap_err().to_string().contains("Settings → Bitbucket"));
     }
 
     #[test]
