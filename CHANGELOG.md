@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-26 Chat mode shows the chat history right in the sidebar — the same search, filter, chat folders and chat list the history dialog had, always in view — while Agent mode keeps its projects in the sidebar and the history dialog behind the title bar's button.
+
 - 2026-12-25 The feature pages keep less in the window: the API page holds a response body only while its tab is open and the history only while its sheet is open (both are read afresh from the sealed store on reopen); a Kafka live read faster than the window can show drops the oldest records past a cap and says how many went; Mongo keeps the last ten pages of a find, and going back past them reads afresh.
 
 - 2026-12-25 Closing a chat tab — or the tenth tab pushing an older one out — frees that chat's memory in the window: an idle chat is read afresh when opened again, while a running turn, a turn waiting on an approval card, an unsent draft and messages queued for the next turn keep their session.

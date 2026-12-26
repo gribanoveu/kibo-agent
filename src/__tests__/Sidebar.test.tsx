@@ -1003,3 +1003,122 @@ test("history search follows the keyboard and Enter opens a matching conversatio
   fireEvent.keyDown(input, { code: "Enter" });
   expect(picked).toEqual(["a"]);
 });
+
+describe("Chat mode's history", () => {
+  const chatSidebar = (historyOpen: boolean, on: Pick<Handlers, "select"> = {}) =>
+    render(
+      <Sidebar historyOpen={historyOpen} onHistory={() => {}}
+        mode="chat"
+        onMode={() => {}}
+        pages={PAGES}
+        page={null}
+        onPage={() => {}}
+        sections={[{ path: null, chats }]}
+        groups={[]}
+        activeChat={null}
+        onSelectChat={(id) => on.select?.(id)}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+
+  test("is the sidebar's own list, not a dialog", () => {
+    chatSidebar(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".sidebar-history .sidebar-search")).toBeTruthy();
+    expect(screen.getByText("kept in view")).toBeTruthy();
+  });
+
+  /// The search narrows the list it is in, and Enter opens what it leaves on top.
+  test("searches and opens a chat without opening a dialog", () => {
+    const picked: string[] = [];
+    chatSidebar(false, { select: (id) => picked.push(id) });
+    // All brings the archived row in, so the search has something to leave out.
+    fireEvent.click(document.querySelector(".sidebar-history .sidebar-search .chip") as HTMLElement);
+    fireEvent.click(screen.getByRole("option", { name: "All" }));
+    expect(screen.getByText("filed away")).toBeTruthy();
+    const input = screen.getByRole("textbox", { name: "Search chats" });
+    fireEvent.change(input, { target: { value: "kept" } });
+    expect(screen.queryByText("filed away")).toBeNull();
+    fireEvent.keyDown(input, { code: "Enter" });
+    expect(picked).toEqual(["a"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  /// Agent mode keeps its projects in the sidebar and the list behind the title bar's button.
+  test("leaves Agent mode's history in the modal", () => {
+    render(
+      <Sidebar historyOpen={false} onHistory={() => {}}
+        mode="agent"
+        onMode={() => {}}
+        pages={PAGES}
+        page={null}
+        onPage={() => {}}
+        sections={[{ path: null, chats }]}
+        groups={[]}
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+    expect(document.querySelector(".sidebar-history")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Search chats" })).toBeNull();
+  });
+
+  /// The modal is the one list on screen while it is open in Chat mode — the
+  /// sidebar's list steps aside, so the two never share a search field.
+  test("draws no list in the sidebar while the history dialog is open", () => {
+    chatSidebar(true);
+    expect(document.querySelector(".sidebar-history")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Search chats" })).toBeTruthy();
+    expect(screen.getAllByRole("textbox", { name: "Search chats" })).toHaveLength(1);
+  });
+
+  /// A search or a filter typed for Chat mode's list does not narrow Agent mode's.
+  test("gives Agent mode's list a clean search after Chat mode's", () => {
+    const view = chatSidebar(false);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search chats" }), { target: { value: "kept" } });
+    view.rerender(
+      <Sidebar historyOpen onHistory={() => {}}
+        mode="agent"
+        onMode={() => {}}
+        pages={PAGES}
+        page={null}
+        onPage={() => {}}
+        sections={[{ path: null, chats }]}
+        groups={[]}
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+    expect((screen.getByRole("textbox", { name: "Search chats" }) as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("kept in view")).toBeTruthy();
+  });
+});
