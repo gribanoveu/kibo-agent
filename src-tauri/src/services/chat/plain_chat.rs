@@ -519,7 +519,7 @@ mod tests {
     /// prompt lists style guides rather than signs.
     #[test]
     fn the_prototype_role_does_not_read_a_kube_runbook() {
-        let (mut chat, _) = prototype(vec![calls("kubeRunbook", r#"{"name":"crashloop"}"#), said("no cluster here")], "prototype-no-runbook");
+        let (chat, _) = prototype(vec![calls("kubeRunbook", r#"{"name":"crashloop"}"#), said("no cluster here")], "prototype-no-runbook");
         let done = done(chat.start(ChatRole::Prototype, vec![LlmMessage::user("why does a pod crash?")]));
         let refused = tool_result(&done.history);
         assert!(refused.contains("`kubeRunbook` is not available in this chat"), "{refused}");
