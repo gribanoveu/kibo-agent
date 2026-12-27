@@ -145,3 +145,16 @@ fn streams_are_separate_unless_the_filter_requests_both() {
     }
     assert_eq!(filter("liquibase", "", "error", 1).unwrap().stdout, "error");
 }
+
+#[test]
+fn spring_boot_matches_supported_launchers_and_keeps_failures() {
+    let log = "INFO Initializing Spring\nWARN deprecated\nERROR Application run failed";
+    for command in ["mvn spring-boot:run", "gradle bootRun", "java -jar build/my-Spring.jar"] {
+        let result = filter(command, log, "", 1).unwrap();
+        assert_eq!(result.filter, "spring-boot");
+        assert_eq!(result.stdout, "WARN deprecated\nERROR Application run failed");
+    }
+    for command in ["./gradlew bootRun", "./mvnw spring-boot:run", "java -jar app.jar"] {
+        assert!(filter(command, log, "", 1).is_none());
+    }
+}

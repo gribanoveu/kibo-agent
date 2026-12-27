@@ -29,6 +29,7 @@
 //!   the provider setting does.
 //! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `variant-1` or `variant-2` (integrated tools);
 //!   `default` with integrated tools is Variant 1, the prompt the app sends.
+//! - `AGENT_BENCH_OUTPUT` — `default`, `preview` or `compressed` (preview plus command filters).
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
 //! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
 //! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
@@ -237,6 +238,7 @@ fn searcher(work: &Path, model: Arc<dyn EmbeddingProvider>) -> CodeSearchFn {
 
 /// Everything one run is judged by.
 struct Run {
+    output_variant: BenchOutput,
     measurements: serde_json::Value,
     survey: serde_json::Value,
     file_change_calls: Option<usize>,
@@ -319,7 +321,7 @@ impl Run {
     fn json(&self) -> serde_json::Value {
         json!({
             "task": self.task,
-            "outputVariant": if preview::ENABLED.get() { "preview" } else { "default" },
+            "outputVariant": self.output_variant,
             "measurements": self.measurements,
             "survey": self.survey,
             "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
@@ -514,7 +516,7 @@ fn rewind_verifies_the_copy_and_detects_shell_writes() {
     assert!(!check_rewind(&original, &work, &[change]));
 }
 
-fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Task, run: usize, limit: Duration, approval: &ApprovalPolicy) -> Run {
+fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Task, run: usize, limit: Duration, approval: &ApprovalPolicy, output_variant: BenchOutput) -> Run {
     let work = workspace(task, run);
     let scope = ToolScope::new(&work).unwrap();
     let search = searcher(&work, Arc::clone(model));
@@ -582,7 +584,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         http: None,
         pull_requests: None,
         deepseek: None,
-        features: Default::default(),
+        features: output_variant.features(),
         fork: false,
         background: None,
         markers: Some(&markers),
@@ -780,6 +782,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let repeats = calls.iter().filter(|c| !seen.insert((c.tool.clone(), c.args.to_string()))).count();
 
     Run {
+        output_variant,
         turn_starts,
         measurements: data.results(&events),
         survey,
@@ -872,14 +875,53 @@ fn agent_bench() {
     crate::testing::with_app_dir("agent-bench-history", run_bench);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum BenchOutput {
+    Default,
+    Preview,
+    Compressed,
+}
+
+impl BenchOutput {
+    fn select(value: Option<&str>, integrated: bool) -> Self {
+        match value {
+            None if integrated => Self::Compressed,
+            None | Some("default") => Self::Default,
+            Some("preview") => Self::Preview,
+            Some("compressed") => Self::Compressed,
+            Some(other) => panic!("unknown AGENT_BENCH_OUTPUT: {other}"),
+        }
+    }
+
+    fn features(self) -> crate::domain::ui::features::Features {
+        use crate::domain::ui::features::{Feature, Features};
+        match self {
+            Self::Compressed => Features::only(Feature::CommandCompression),
+            Self::Default | Self::Preview => Features::default(),
+        }
+    }
+}
+
+#[test]
+fn the_compressed_bench_only_adds_command_compression_to_preview() {
+    use crate::domain::ui::features::Feature;
+    assert!(BenchOutput::select(None, false) == BenchOutput::Default);
+    assert!(BenchOutput::select(None, true) == BenchOutput::Compressed);
+    let control = BenchOutput::select(Some("preview"), true);
+    let compressed = BenchOutput::select(Some("compressed"), false);
+    assert!(control == BenchOutput::Preview);
+    assert_eq!(serde_json::to_value(compressed).unwrap(), "compressed");
+    for &feature in Feature::ALL {
+        assert!(!control.features().is_on(feature));
+        assert_eq!(compressed.features().is_on(feature), feature == Feature::CommandCompression);
+    }
+}
+
 fn run_bench() {
     let integrated = var("AGENT_BENCH_TOOLS").as_deref() == Some("integrated");
-    preview::ENABLED.set(match var("AGENT_BENCH_OUTPUT").as_deref() {
-        None => integrated,
-        Some("default") => false,
-        Some("preview") => true,
-        Some(other) => panic!("unknown AGENT_BENCH_OUTPUT: {other}"),
-    });
+    let output = BenchOutput::select(var("AGENT_BENCH_OUTPUT").as_deref(), integrated);
+    preview::ENABLED.set(output != BenchOutput::Default);
     COMPACT.set(match var("AGENT_BENCH_DESCRIPTIONS").as_deref() {
         None => integrated,
         Some("default") => false,
@@ -930,7 +972,7 @@ fn run_bench() {
     let mut all: Vec<Run> = Vec::new();
     for task in &tasks {
         for n in 0..runs {
-            let run = run_task(&session, &model, task, n, limit, &approval);
+            let run = run_task(&session, &model, task, n, limit, &approval, output);
             println!(
                 "{:<22} #{n} {:<4} {:<9} rounds {:>2}  calls {:>2}  errors {:>2}  repeats {:>2}  cleared {:>2}{}  tokens {:>7} ({:>3}% cached)/{:<6} {:>5.0}s",
                 run.task,

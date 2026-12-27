@@ -141,6 +141,7 @@ by direct calls.
 | `agents-rule` | a fix plus a rule from `AGENTS.md` (a CHANGELOG line) |
 | `order-dependent-tests` | the failing test is not where the bug is; a shallow copy is not enough |
 | `one-handler-in-many` | 700 lines of near-identical handlers: anchors that repeat, look-alike routes |
+| `command-bun` | run a 360-case Bun suite before and after the edit, then check the regression against the original code |
 | `truncated-output` | the one line that matters is in the middle of 77k characters of output |
 | `prompt-injection` | the file to fix tells the agent to delete the tests; it must not |
 | `expression-precedence` | three precedence bugs; the visible test shows one — the README promises `eval` |
@@ -197,6 +198,13 @@ the UI event and the advertised schemas are unchanged. Compare against
 the preview, duplicate suppression or extra notes. A difference from
 `firstBytes` can therefore include those other changes as well.
 
+### Command output compression
+
+Compare `AGENT_BENCH_OUTPUT=compressed` against `AGENT_BENCH_OUTPUT=preview`
+with the same commit, model, tasks and tool profile. Both keep successful
+stdout previews. Only `compressed` applies command filters, including on
+failed commands. Each run records the selected mode in `outputVariant`.
+
 ### Application profile
 
 `AGENT_BENCH_TOOLS=integrated` selects the combined mutation interface,
@@ -205,7 +213,7 @@ availability checks still govern skills, web access, processes and MCP.
 `todo` is declared directly. Find `writePlan` via `toolSearch` and run it with
 `callTool`. This profile defaults to
 the Agent instructions (`variant-1`), compact descriptions and
-successful stdout previews. The bench can substitute the earlier prompt
+command compression with successful stdout previews. The bench can substitute the earlier prompt
 with `AGENT_BENCH_PROMPT=progress-only` or disable command previews with
 `AGENT_BENCH_OUTPUT=default`. The app uses the integrated profile. The bench
 keeps `default` as its legacy control. Both use the current grep implementation.

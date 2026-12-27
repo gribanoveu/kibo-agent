@@ -331,6 +331,11 @@ impl Features {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn only(feature: Feature) -> Self {
+        Self { on: vec![feature], tools_off: Vec::new() }
+    }
+
     pub fn all() -> Self {
         Self { on: Feature::ALL.to_vec(), tools_off: Vec::new() }
     }
