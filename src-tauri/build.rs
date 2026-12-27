@@ -1,4 +1,5 @@
 fn main() {
+    command_filters();
     // The Windows manifest — Common Controls v6, which the dialogs and the
     // webview need — is linked here rather than by tauri-build: its resource
     // reaches only the app's binary, and the test binary, without it, does
@@ -65,4 +66,24 @@ fn main_window_permission(commands: &[&str]) {
         std::fs::create_dir_all("permissions").expect("permissions/ can be created");
         std::fs::write(path, toml).expect("permissions/main-window.toml can be written");
     }
+}
+
+/// Each upstream file declares a distinct [filters.name] and its [[tests.name]].
+/// Join them at build time so the app never reads filter definitions from disk.
+fn command_filters() {
+    let dir = std::path::Path::new("vendor/rtk-filters/filters");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut files = std::fs::read_dir(dir)
+        .expect("vendored command filters")
+        .map(|entry| entry.expect("filter directory entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "toml"))
+        .collect::<Vec<_>>();
+    files.sort();
+    let mut catalog = String::new();
+    for file in files {
+        catalog.push_str(&std::fs::read_to_string(file).expect("vendored TOML filter"));
+        catalog.push('\n');
+    }
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo build directory"));
+    std::fs::write(out.join("command-filters.toml"), catalog).expect("write command filter catalog");
 }
