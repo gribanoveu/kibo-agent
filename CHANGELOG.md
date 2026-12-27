@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-27 Kibo Agent has an icon in the macOS menu bar beside the battery and Wi-Fi: a left click shows or hides the window, a right click offers Open and Quit, and closing the window hides it there instead of quitting — Quit in the menu is what ends the app.
 - 2026-12-27 The app has a new icon: the desktop window and installers, the Android launcher and the iOS app icon set all show it.
 
 ## v0.21.0 — 2026-12-26
