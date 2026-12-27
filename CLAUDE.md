@@ -195,12 +195,12 @@ taken down by about the 12 dB limit and not further, the length kept. It needs t
 cd src-tauri && cargo test --release denoise_live -- --ignored --nocapture
 ```
 
-Dictation has one too: a phrase in a macOS voice through GigaAM and Silero, the tone that
+Dictation has one too: a phrase in a macOS voice through tinyasr and tinylid, the tone that
 says "speak" opening no phrase and the one that says "heard" adding none, a thrown-away
 dictation leaving nothing in the next, the same voice through the service and the real process twice, the second time warm, and the real
 microphone at 16 kHz. It needs the models (`bun scripts/fetch-meeting-models.ts`) and the built
 exe; run it after touching `dictation_sidecar.rs`, `services/chat/dictation.rs`,
-`infra/speech/dictation_process.rs` or dictation's models in `infra/speech/speech.rs`:
+`infra/speech/dictation_process.rs` or dictation's models in `infra/speech/tinyasr.rs`:
 
 ```bash
 cd src-tauri && cargo build && cargo test dictation_live -- --ignored --nocapture --test-threads=1
