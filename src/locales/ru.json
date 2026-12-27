@@ -253,6 +253,7 @@
   "menu.hide": "Скрыть {name}",
   "menu.hide_others": "Скрыть остальные",
   "menu.minimize": "Убрать в Dock",
+  "menu.open": "Открыть {name}",
   "menu.paste": "Вставить",
   "menu.quit": "Завершить {name}",
   "menu.redo": "Повторить",

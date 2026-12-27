@@ -253,6 +253,7 @@
   "menu.hide": "Hide {name}",
   "menu.hide_others": "Hide Others",
   "menu.minimize": "Minimize",
+  "menu.open": "Open {name}",
   "menu.paste": "Paste",
   "menu.quit": "Quit {name}",
   "menu.redo": "Redo",
