@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-27 The agent can send shorter command results to the model while keeping the full log. Turn off command output compression in the Catalog or skip it for a single call with `raw: true`.
+
 ## v0.21.0 — 2026-12-26
 
 - 2026-12-26 Board is on for everyone and no longer has a card in the Catalog: its cards and the model's `board` tool come with the app.

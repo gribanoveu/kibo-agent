@@ -221,7 +221,8 @@ pub(super) fn run_calls(
             Ok(ToolResult::CommandRan(output)) => {
                 let preview = matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. })
                     && command_preview::enabled();
-                output_filter::render(output, command.as_ref(), complete.as_deref(), preview, true)
+                let enabled = turn.features.is_on(crate::domain::ui::features::Feature::CommandCompression);
+                output_filter::render(output, command.as_ref(), complete.as_deref(), preview, enabled)
             }
             Ok(result) => for_model(result),
             // The prompt says nothing about approval: what to do with a

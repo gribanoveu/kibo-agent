@@ -526,7 +526,8 @@ fn a_review_mid_turn_follows_the_chips_mode() {
 fn command_compression_only_changes_the_model_reply_in_agent_and_review() {
     crate::testing::with_app_dir("compression-turn", || {
         for mode in [ConversationMode::Agent, ConversationMode::Review] {
-            for raw in [false, true] {
+            for (raw, enabled) in [(false, true), (true, true), (false, false)] {
+                let compressed = enabled && !raw;
                 let args = serde_json::json!({
                     "command": "git diff --no-color --no-index -U600 old.txt new.txt",
                     "raw": raw,
@@ -535,6 +536,7 @@ fn command_compression_only_changes_the_model_reply_in_agent_and_review() {
                     asks(vec![wants("diff", "runCommand", &args)]), text("done"),
                 ]);
                 h.mode = mode;
+                h.features = Features::from_settings(&[("command-compression".into(), enabled)].into());
                 let context = "ordinary context line for the comparison\n".repeat(500);
                 for (file, change) in [("old.txt", "before"), ("new.txt", "after")] {
                     std::fs::write(h.root.join(file), format!("{context}{change}\n{context}")).unwrap();
@@ -555,9 +557,9 @@ fn command_compression_only_changes_the_model_reply_in_agent_and_review() {
                 assert!(std::fs::read_to_string(path).unwrap().contains("-before\n+after"));
                 let said = tool_contents(&h.provider.requests()[1]).pop().unwrap();
                 assert!(said.contains(path));
-                assert_eq!(said.contains("Compressed by git-diff."), !raw);
-                assert_eq!(said.contains("-before\n+after"), !raw);
-                assert_eq!(said.contains("ordinary context"), raw);
+                assert_eq!(said.contains("Compressed by git-diff."), compressed);
+                assert_eq!(said.contains("-before\n+after"), compressed);
+                assert_eq!(said.contains("ordinary context"), !compressed);
             }
         }
     });
