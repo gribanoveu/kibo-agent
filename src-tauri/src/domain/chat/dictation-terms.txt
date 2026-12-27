@@ -1,0 +1,42 @@
+# Hot words for dictation (docs/93-tinyasr-dictation.md, decision 9).
+# One term or phrase per line; '#' starts a comment. Add a line and build:
+# the next dictation biases the recognizer toward these spellings.
+Kubernetes
+Kafka
+GitHub
+GitLab
+Bitbucket
+pull request
+merge request
+Jira
+Confluence
+Slack
+nginx
+Docker
+Redis
+PostgreSQL
+MongoDB
+ClickHouse
+TypeScript
+JavaScript
+Rust
+Tauri
+React
+Vite
+DeepSeek
+OpenAI
+Anthropic
+WebSocket
+gRPC
+GraphQL
+OAuth
+JSON
+YAML
+CI/CD
+pull
+push
+commit
+rebase
+merge
+deploy
+rollback

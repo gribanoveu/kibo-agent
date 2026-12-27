@@ -5,29 +5,22 @@
 //! speech library costs a dictation, and the memory goes back when it exits.
 //! This one stays between dictations, which is why `finish` and `cancel` both
 //! end in `done`. Sound comes in as [`Frame`]s, read on a thread of their own
-//! from the start, so what is said while the models load waits in the queue
-//! and a long pass holds the pipe up for no one.
+//! from the start, so what is said while the models load waits in the queue.
 //!
-//! GigaAM has no streaming form: VAD cuts phrases, a phrase ended is recognized
-//! once, and the open one again from its start every [`PARTIAL_STEP`].
-//!
-//! [`PARTIAL_STEP`]: crate::domain::chat::dictation::PARTIAL_STEP
+//! tinyasr streams (`docs/93-tinyasr-dictation.md`): tinylid names the language
+//! of the first words, then a session commits phrases and updates the open one
+//! itself. Until the language is decided the sound is buffered and fed to the
+//! session once it opens, so the first word is not lost.
 
 use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::{Duration, Instant};
 
 pub use crate::domain::chat::dictation::SIDECAR_FLAG as FLAG;
-use crate::domain::chat::dictation::{spoken, DictationError, DictationLine, Frame, PartialPasses, PhraseDetector, PhraseRecognizer};
-use crate::domain::pages::recording::RATE;
-use crate::infra::speech::speech;
+use crate::domain::chat::dictation::{spoken, DictationError, DictationLine, Frame, Heard, Language, Streaming, DETECT_STEP, DETECT_WINDOW};
+use crate::domain::chat::dictation_terms;
+use crate::infra::speech::tinyasr;
 
-/// VAD says a phrase has begun a little after it has: this much sound before.
-const LOOKBACK: usize = RATE as usize / 2;
-/// An open phrase is ended here whatever VAD says: GigaAM was never fed longer
-/// (docs/36), a pass over more takes too long, and past minutes it aborts.
-const LONGEST_PHRASE: usize = 24 * RATE as usize;
 /// The app closed stdin: quit, crashed or killed.
 const APP_GONE: i32 = 3;
 
@@ -41,7 +34,7 @@ pub fn main(args: &[String]) -> i32 {
     };
     let (sender, frames) = mpsc::channel();
     std::thread::spawn(move || read_frames(std::io::stdin().lock(), &sender));
-    let (recognizer, detector) = match speech::dictation_models(Path::new(models)) {
+    let loaded = match tinyasr::load(Path::new(models)) {
         Ok(found) => found,
         Err(e) => {
             emit(DictationLine::Error { message: e.to_string() });
@@ -49,8 +42,10 @@ pub fn main(args: &[String]) -> i32 {
         }
     };
     emit(DictationLine::Ready);
-    let started = Instant::now();
-    run(&mut Listener::new(recognizer, detector, Box::new(move || started.elapsed())), &frames, &mut emit)
+    let terms = dictation_terms::terms();
+    let language = tinyasr::Lid(&loaded.lid);
+    let make = |lang: &str| tinyasr::ear(&loaded.asr, lang, terms);
+    run(&mut Listener::new(language, make), &frames, &mut emit)
 }
 
 fn emit(line: DictationLine) {
@@ -87,9 +82,9 @@ fn read_frames(mut input: impl Read, frames: &Sender<Result<Frame, DictationErro
     }
 }
 
-/// Frames in, lines out, until the frames end. All the sound waiting goes in
-/// before a pass, so the pass is over what was said by now.
-fn run(listener: &mut Listener<impl PhraseRecognizer, impl PhraseDetector>, frames: &Receiver<Result<Frame, DictationError>>, say: Line) -> i32 {
+/// Frames in, lines out, until the frames end. The session reports partials as
+/// the sound comes, so there is no separate pass to schedule.
+fn run<L: Language, S: Streaming, F: FnMut(&str) -> Result<S, DictationError>>(listener: &mut Listener<L, S, F>, frames: &Receiver<Result<Frame, DictationError>>, say: Line) -> i32 {
     loop {
         let Ok(first) = frames.recv() else { return APP_GONE };
         for frame in std::iter::once(first).chain(frames.try_iter()) {
@@ -101,37 +96,34 @@ fn run(listener: &mut Listener<impl PhraseRecognizer, impl PhraseDetector>, fram
                 }
             }
         }
-        listener.pass(say);
     }
 }
 
-/// One dictation at a time, from its sound to its lines.
-struct Listener<R, D> {
-    recognizer: R,
-    detector: D,
-    clock: Box<dyn Fn() -> Duration>,
-    /// Sound since the last phrase ended, or the last moments of it while
-    /// nothing is open: nothing more is ever kept.
-    heard: Vec<f32>,
-    /// Where in `heard` the open phrase starts.
-    open_at: Option<usize>,
-    passes: PartialPasses,
+/// One dictation at a time, from its sound to its lines. The language is decided
+/// once per dictation; cancel forgets it along with the sound.
+struct Listener<L, S, F> {
+    language: L,
+    make: F,
+    /// The session, once the language is decided.
+    open: Option<S>,
+    /// Sound heard before the language was decided, fed to the session once it opens.
+    buffer: Vec<f32>,
+    /// Sound accumulated since the last attempt to name the language.
+    since_detect: usize,
     /// The window shows a `partial`, which only a line can take away.
     shown: bool,
 }
 
-impl<R: PhraseRecognizer, D: PhraseDetector> Listener<R, D> {
-    fn new(recognizer: R, detector: D, clock: Box<dyn Fn() -> Duration>) -> Self {
-        Listener { recognizer, detector, clock, heard: Vec::new(), open_at: None, passes: PartialPasses::default(), shown: false }
+impl<L: Language, S: Streaming, F: FnMut(&str) -> Result<S, DictationError>> Listener<L, S, F> {
+    fn new(language: L, make: F) -> Self {
+        Listener { language, make, open: None, buffer: Vec::new(), since_detect: 0, shown: false }
     }
 
     fn take(&mut self, frame: Frame, say: Line) {
         match frame {
             Frame::Audio(samples) => self.hear(&samples, say),
             Frame::Finish => {
-                self.detector.flush();
-                self.close_phrases(say);
-                self.clear_shown(say);
+                self.flush(say);
                 self.forget();
                 say(DictationLine::Done);
             }
@@ -143,52 +135,66 @@ impl<R: PhraseRecognizer, D: PhraseDetector> Listener<R, D> {
     }
 
     fn hear(&mut self, samples: &[f32], say: Line) {
-        self.detector.accept(samples);
-        let before = self.heard.len();
-        self.heard.extend_from_slice(samples);
-        if self.detector.speaking() {
-            self.open_at.get_or_insert(before.saturating_sub(LOOKBACK));
-        }
-        if self.open_at.is_some_and(|at| self.heard.len() - at >= LONGEST_PHRASE) {
-            self.detector.flush();
-        }
-        self.close_phrases(say);
-        if self.open_at.is_none() {
-            self.clear_shown(say);
-            self.heard.drain(..self.heard.len().saturating_sub(LOOKBACK));
-        }
-    }
-
-    /// Each phrase ended, recognized once. VAD ends none without saying so,
-    /// so nothing is open after: speech going on past a cut opens the next
-    /// one with the next sound.
-    fn close_phrases(&mut self, say: Line) {
-        while let Some(phrase) = self.detector.next_phrase() {
-            if let Some(text) = spoken(&self.recognizer.recognize(&phrase)) {
-                say(DictationLine::Phrase { text: text.to_string() });
-                self.shown = false;
-            }
-            self.passes.phrase_closed();
-            self.heard.clear();
-            self.open_at = None;
-        }
-    }
-
-    /// The open phrase recognized again, if it is time.
-    fn pass(&mut self, say: Line) {
-        let Some(open) = self.open_at.map(|at| &self.heard[at..]) else { return };
-        if !self.passes.due(open.len(), (self.clock)()) {
+        if let Some(session) = &mut self.open {
+            let heard = session.push(samples);
+            self.say_heard(heard, say);
             return;
         }
-        let text = self.recognizer.recognize(open);
-        self.passes.passed(open.len(), (self.clock)());
-        if let Some(text) = spoken(&text) {
-            say(DictationLine::Partial { text: text.to_string() });
-            self.shown = true;
+        self.buffer.extend_from_slice(samples);
+        self.since_detect += samples.len();
+        if self.since_detect >= DETECT_STEP {
+            self.since_detect = 0;
+            self.decide(say);
         }
     }
 
-    /// Nothing is open, so nothing is to stay grey: a phrase of no words ended it.
+    /// Name the language of the sound so far; once named, open a session in it
+    /// and feed it everything buffered, so the first word is not lost.
+    fn decide(&mut self, say: Line) {
+        // Hear at most the window: re-hearing a growing buffer every step is
+        // quadratic on a dictation that stays silent (TD-2).
+        let window = &self.buffer[self.buffer.len().saturating_sub(DETECT_WINDOW)..];
+        let Some(lang) = self.language.detect(window) else { return };
+        match (self.make)(&lang) {
+            Ok(mut session) => {
+                let buffered = std::mem::take(&mut self.buffer);
+                let heard = session.push(&buffered);
+                self.open = Some(session);
+                self.say_heard(heard, say);
+            }
+            Err(e) => say(DictationLine::Error { message: e.to_string() }),
+        }
+    }
+
+    /// The dictation is over: a short phrase may not have reached the step, so
+    /// try the language once more, then let the session say its tail.
+    fn flush(&mut self, say: Line) {
+        if self.open.is_none() {
+            self.decide(say);
+        }
+        if let Some(session) = &mut self.open {
+            let heard = session.finish();
+            self.say_heard(heard, say);
+        }
+    }
+
+    fn say_heard(&mut self, heard: Vec<Heard>, say: Line) {
+        for heard in heard {
+            let (text, phrase) = match heard {
+                Heard::Phrase(text) => (text, true),
+                Heard::Partial(text) => (text, false),
+            };
+            match spoken(&text) {
+                Some(text) => {
+                    say(if phrase { DictationLine::Phrase { text: text.to_string() } } else { DictationLine::Partial { text: text.to_string() } });
+                    self.shown = !phrase;
+                }
+                None => self.clear_shown(say),
+            }
+        }
+    }
+
+    /// Nothing worth saying ended the open phrase, so nothing is to stay grey.
     fn clear_shown(&mut self, say: Line) {
         if std::mem::take(&mut self.shown) {
             say(DictationLine::Partial { text: String::new() });
@@ -196,10 +202,9 @@ impl<R: PhraseRecognizer, D: PhraseDetector> Listener<R, D> {
     }
 
     fn forget(&mut self) {
-        self.detector.reset();
-        self.heard.clear();
-        self.open_at = None;
-        self.passes.phrase_closed();
+        self.open = None;
+        self.buffer.clear();
+        self.since_detect = 0;
         self.shown = false;
     }
 }
@@ -211,95 +216,75 @@ pub(crate) mod tests {
     use std::collections::VecDeque;
     use std::rc::Rc;
 
-    use crate::domain::chat::dictation::PARTIAL_STEP;
+    const SECOND: usize = crate::domain::pages::recording::RATE as usize;
 
-    const SECOND: usize = RATE as usize;
-    const PAUSE: usize = SECOND * 6 / 10;
-
-    /// Sound above zero is speech: a phrase ends on a pause, and only there.
-    #[derive(Default)]
-    struct Vad {
-        open: RefCell<Vec<f32>>,
-        quiet: Cell<usize>,
-        ended: RefCell<VecDeque<Vec<f32>>>,
+    /// Names the language once `after` samples have accumulated, `lang` it says.
+    struct Tongue {
+        after: usize,
+        lang: Option<String>,
+        calls: Rc<Cell<usize>>,
+        max: Rc<Cell<usize>>,
     }
 
-    impl Vad {
-        fn end(&self) {
-            let phrase = std::mem::take(&mut *self.open.borrow_mut());
-            self.ended.borrow_mut().push_back(phrase);
-            self.quiet.set(0);
+    impl Language for Tongue {
+        fn detect(&self, samples: &[f32]) -> Option<String> {
+            self.calls.set(self.calls.get() + 1);
+            self.max.set(self.max.get().max(samples.len()));
+            (samples.len() >= self.after).then(|| self.lang.clone()).flatten()
         }
     }
 
-    impl PhraseDetector for Vad {
-        fn accept(&self, samples: &[f32]) {
-            for &s in samples {
-                match s != 0.0 {
-                    true => {
-                        self.quiet.set(0);
-                        self.open.borrow_mut().push(s);
-                    }
-                    false if !self.open.borrow().is_empty() => {
-                        self.quiet.set(self.quiet.get() + 1);
-                        if self.quiet.get() == PAUSE {
-                            self.end();
-                        }
-                    }
-                    false => {}
-                }
-            }
-        }
-        fn speaking(&self) -> bool {
-            !self.open.borrow().is_empty()
-        }
-        fn next_phrase(&self) -> Option<Vec<f32>> {
-            self.ended.borrow_mut().pop_front()
-        }
-        fn flush(&self) {
-            if self.speaking() {
-                self.end();
-            }
-        }
-        fn reset(&self) {
-            *self.open.borrow_mut() = Vec::new();
-            self.ended.borrow_mut().clear();
-        }
+    /// Text saying how much it heard; punctuation alone when `noise` or silent.
+    /// `extra` are events scripted to come out on the next push or finish.
+    struct Echo {
+        heard: usize,
+        noise: Rc<Cell<bool>>,
+        extra: Rc<RefCell<VecDeque<Heard>>>,
     }
 
-    /// Text saying how much it heard, each pass taking `cost` on the clock;
-    /// punctuation alone once it `hears_noise`.
-    struct Words {
-        now: Rc<Cell<Duration>>,
-        cost: Duration,
-        passes: Rc<Cell<usize>>,
-        hears_noise: Rc<Cell<bool>>,
-    }
-
-    impl PhraseRecognizer for Words {
-        fn recognize(&self, samples: &[f32]) -> String {
-            self.now.set(self.now.get() + self.cost);
-            self.passes.set(self.passes.get() + 1);
-            match self.hears_noise.get() {
-                false => format!("  слова {}  ", samples.len()),
+    impl Echo {
+        fn text(&self) -> String {
+            match self.noise.get() || self.heard == 0 {
                 true => " . ".into(),
+                false => format!("слова {}", self.heard),
             }
+        }
+    }
+
+    impl Streaming for Echo {
+        fn push(&mut self, samples: &[f32]) -> Vec<Heard> {
+            self.heard += samples.len();
+            let mut out: Vec<Heard> = self.extra.borrow_mut().drain(..).collect();
+            out.push(Heard::Partial(self.text()));
+            out
+        }
+
+        fn finish(&mut self) -> Vec<Heard> {
+            let mut out: Vec<Heard> = self.extra.borrow_mut().drain(..).collect();
+            out.push(Heard::Phrase(self.text()));
+            out
         }
     }
 
     struct Rig {
-        listener: Listener<Words, Vad>,
-        now: Rc<Cell<Duration>>,
-        passes: Rc<Cell<usize>>,
-        hears_noise: Rc<Cell<bool>>,
+        listener: Listener<Tongue, Echo, Box<dyn FnMut(&str) -> Result<Echo, DictationError>>>,
         lines: Vec<DictationLine>,
+        noise: Rc<Cell<bool>>,
+        calls: Rc<Cell<usize>>,
+        max: Rc<Cell<usize>>,
+        langs: Rc<RefCell<Vec<String>>>,
+        extra: Rc<RefCell<VecDeque<Heard>>>,
     }
 
-    fn rig(cost: Duration) -> Rig {
-        let (now, passes, hears_noise) = (Rc::new(Cell::new(Duration::ZERO)), Rc::new(Cell::new(0)), Rc::new(Cell::new(false)));
-        let clock = now.clone();
-        let words = Words { now: now.clone(), cost, passes: passes.clone(), hears_noise: hears_noise.clone() };
-        Rig { listener: Listener::new(words, Vad::default(), Box::new(move || clock.get())), now, passes, hears_noise, lines: Vec::new() }
+    fn rig(after: usize, lang: Option<&str>) -> Rig {
+        let (noise, calls, max, langs, extra) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(0)), Rc::new(Cell::new(0)), Rc::new(RefCell::new(Vec::new())), Rc::new(RefCell::new(VecDeque::new())));
+        let tongue = Tongue { after, lang: lang.map(String::from), calls: calls.clone(), max: max.clone() };
+        let (n, l, e) = (noise.clone(), langs.clone(), extra.clone());
+        let make = Box::new(move |lang: &str| {
+            l.borrow_mut().push(lang.to_string());
+            Ok(Echo { heard: 0, noise: n.clone(), extra: e.clone() })
+        });
+        Rig { listener: Listener::new(tongue, make), lines: Vec::new(), noise, calls, max, langs, extra }
     }
 
     impl Rig {
@@ -308,14 +293,15 @@ pub(crate) mod tests {
             self.listener.take(frame, &mut |l| lines.push(l));
         }
 
-        /// `n` samples of `level`, in tenths of a second that take their time, a pass after each.
+        /// `n` samples of `level`, in tenths of a second.
         fn say(&mut self, level: f32, n: usize) {
             for piece in vec![level; n].chunks(SECOND / 10) {
-                self.now.set(self.now.get() + Duration::from_millis(100));
                 self.take(Frame::Audio(piece.to_vec()));
-                let lines = &mut self.lines;
-                self.listener.pass(&mut |l| lines.push(l));
             }
+        }
+
+        fn inject(&mut self, heard: Heard) {
+            self.extra.borrow_mut().push_back(heard);
         }
 
         fn phrases(&self) -> Vec<&str> {
@@ -328,59 +314,33 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_phrase_ends_on_a_pause_and_is_recognized_once_whole() {
-        let mut r = rig(Duration::ZERO);
+    fn sound_before_the_language_is_decided_is_not_lost() {
+        let mut r = rig(SECOND, Some("ru"));
         r.say(0.5, SECOND);
-        r.say(0.0, PAUSE - 1600);
-        assert!(r.phrases().is_empty(), "the pause is not over");
-        r.say(0.0, 1600);
-        assert_eq!(r.phrases(), ["слова 16000"], "the phrase alone, trimmed");
-        let passes = r.passes.get();
-        r.say(0.0, SECOND);
-        assert_eq!(r.passes.get(), passes, "silence after it costs nothing");
+        assert_eq!(r.partials().first(), Some(&"слова 16000"), "the whole buffer fed to the session once it opened");
+        assert_eq!(*r.langs.borrow(), ["ru"], "the session opened in the language named");
     }
 
     #[test]
-    fn a_phrase_cut_for_its_length_goes_on_as_the_next_one() {
-        let mut r = rig(Duration::ZERO);
-        r.say(0.5, LONGEST_PHRASE + SECOND);
-        assert_eq!(r.phrases(), [format!("слова {LONGEST_PHRASE}")], "VAD saw no end to it");
-        assert_eq!(r.partials().last(), Some(&"слова 16000"), "what is open starts at the cut");
+    fn no_language_no_phrases() {
+        let mut r = rig(0, None);
+        r.say(0.5, 2 * SECOND);
         r.take(Frame::Finish);
-        assert_eq!(r.phrases().last(), Some(&"слова 16000"));
+        assert_eq!(r.lines, [DictationLine::Done]);
+        assert!(r.calls.get() > 0, "it tried to name the language");
     }
 
     #[test]
-    fn the_open_phrase_starts_a_little_before_vad_said_so() {
-        let mut r = rig(Duration::ZERO);
-        r.say(0.0, SECOND);
-        r.say(0.5, SECOND);
-        // The first tenth of a second that speaks opens it, with the sound before.
-        assert_eq!(r.partials().first(), Some(&format!("слова {}", LOOKBACK + SECOND / 10).as_str()));
-    }
-
-    #[test]
-    fn the_step_counts_from_where_a_slow_pass_ended() {
-        let mut slow = rig(PARTIAL_STEP * 2);
-        slow.say(0.5, 5 * SECOND);
-        // 50 tenths of a second, and five of them between passes however long a pass took.
-        assert!((5..=10).contains(&slow.partials().len()), "{}", slow.partials().len());
-    }
-
-    #[test]
-    fn nothing_new_is_not_recognized_again() {
-        let mut r = rig(Duration::ZERO);
-        r.say(0.5, SECOND);
-        let passes = r.passes.get();
-        r.now.set(r.now.get() + Duration::from_secs(5));
-        let lines = &mut r.lines;
-        r.listener.pass(&mut |l| lines.push(l));
-        assert_eq!(r.passes.get(), passes);
+    fn detection_is_throttled_to_the_step() {
+        let mut r = rig(usize::MAX, None);
+        r.say(0.5, 5 * SECOND);
+        // 50 tenths of a second, an attempt every half second of sound.
+        assert!((9..=11).contains(&r.calls.get()), "{}", r.calls.get());
     }
 
     #[test]
     fn finish_says_the_tail_then_done_and_the_next_dictation_starts_clean() {
-        let mut r = rig(Duration::ZERO);
+        let mut r = rig(0, Some("ru"));
         r.say(0.5, SECOND);
         r.take(Frame::Finish);
         let tail = DictationLine::Phrase { text: format!("слова {SECOND}") };
@@ -388,12 +348,12 @@ pub(crate) mod tests {
 
         r.lines.clear();
         r.say(0.5, SECOND);
-        assert_eq!(r.partials().first(), Some(&"слова 8000"), "from its own start, with no lookback into the last one");
+        assert_eq!(r.partials().first(), Some(&"слова 8000"), "from its own start, nothing of the last one");
     }
 
     #[test]
     fn cancel_says_only_done_and_forgets_what_was_open() {
-        let mut r = rig(Duration::ZERO);
+        let mut r = rig(0, Some("ru"));
         r.say(0.5, 3 * SECOND);
         r.lines.clear();
         r.take(Frame::Cancel);
@@ -407,26 +367,71 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_dictation_ending_on_silence_leaves_the_next_none_of_it() {
-        let mut r = rig(Duration::ZERO);
-        r.say(0.0, SECOND);
+    fn finish_decides_the_language_for_a_short_phrase() {
+        // Too little sound for a detection attempt while it plays, but enough to
+        // name the language at the end: the tail is still recognized.
+        let mut r = rig(SECOND / 10, Some("ru"));
+        r.say(0.5, SECOND / 5);
+        assert!(r.phrases().is_empty(), "nothing decided while it played");
         r.take(Frame::Finish);
-        r.say(0.5, SECOND);
-        assert_eq!(r.partials().first(), Some(&"слова 8000"), "no lookback into the last one");
+        assert_eq!(r.phrases(), [format!("слова {}", SECOND / 5)]);
     }
 
     #[test]
-    fn a_tick_right_after_cancel_finds_nothing_open() {
-        let mut r = rig(Duration::ZERO);
-        r.say(0.0, SECOND);
+    fn cancel_decides_the_language_again() {
+        let mut r = rig(0, Some("ru"));
         r.say(0.5, SECOND);
         r.take(Frame::Cancel);
+        r.say(0.5, SECOND);
+        assert_eq!(r.langs.borrow().len(), 2, "the next dictation names its own language");
+    }
+
+    #[test]
+    fn a_language_attempt_hears_at_most_the_window() {
+        let mut r = rig(usize::MAX, None);
+        r.say(0.0, 40 * SECOND);
+        assert!(r.max.get() > 0, "it tried");
+        assert!(r.max.get() <= DETECT_WINDOW, "a silent dictation re-hears at most the window, got {}", r.max.get());
+    }
+
+    #[test]
+    fn a_session_that_will_not_open_says_so() {
+        let tongue = Tongue { after: 0, lang: Some("ru".into()), calls: Rc::new(Cell::new(0)), max: Rc::new(Cell::new(0)) };
+        let make = |_lang: &str| -> Result<Echo, DictationError> { Err(DictationError::ModelFailed("tinyasr")) };
+        let mut listener = Listener::new(tongue, make);
+        let mut lines = Vec::new();
+        listener.take(Frame::Audio(vec![0.5; SECOND]), &mut |l| lines.push(l));
+        assert!(lines.iter().any(|l| matches!(l, DictationLine::Error { .. })), "{lines:?}");
+    }
+
+    #[test]
+    fn a_phrase_of_no_words_takes_its_grey_text_away() {
+        let mut r = rig(0, Some("ru"));
+        r.say(0.5, SECOND);
+        assert!(!r.partials().is_empty(), "it looked like words");
         r.lines.clear();
-        r.now.set(r.now.get() + Duration::from_secs(5));
-        let lines = &mut r.lines;
-        r.listener.pass(&mut |l| lines.push(l));
-        r.say(0.0, SECOND);
-        assert!(r.lines.is_empty(), "the window took its grey text away itself");
+        r.inject(Heard::Phrase(" . ".into()));
+        r.say(0.5, SECOND / 10);
+        assert_eq!(r.partials().first(), Some(&""), "the grey text taken away");
+    }
+
+    #[test]
+    fn noise_that_never_showed_leaves_nothing_to_take_away() {
+        let mut r = rig(0, Some("ru"));
+        r.noise.set(true);
+        r.say(0.5, SECOND);
+        r.take(Frame::Finish);
+        assert_eq!(r.lines, [DictationLine::Done]);
+    }
+
+    #[test]
+    fn finish_on_a_phrase_of_no_words_clears_it_before_done() {
+        let mut r = rig(0, Some("ru"));
+        r.say(0.5, SECOND);
+        r.lines.clear();
+        r.noise.set(true);
+        r.take(Frame::Finish);
+        assert_eq!(r.lines, [DictationLine::Partial { text: String::new() }, DictationLine::Done]);
     }
 
     #[test]
@@ -434,49 +439,10 @@ pub(crate) mod tests {
         let (sender, frames) = mpsc::channel();
         sender.send(Ok(Frame::Audio(vec![0.5; SECOND]))).unwrap();
         drop(sender);
-        let mut r = rig(Duration::ZERO);
+        let mut r = rig(0, Some("ru"));
         let lines = &mut r.lines;
         run(&mut r.listener, &frames, &mut |l| lines.push(l));
         assert_eq!(r.partials(), [format!("слова {SECOND}")]);
-    }
-
-    #[test]
-    fn a_phrase_of_no_words_takes_its_grey_text_away() {
-        let mut r = rig(Duration::ZERO);
-        r.say(0.5, SECOND);
-        assert!(!r.partials().is_empty(), "it looked like words");
-        r.lines.clear();
-        r.hears_noise.set(true);
-        r.say(0.0, PAUSE);
-        assert_eq!(r.lines, [DictationLine::Partial { text: String::new() }]);
-        r.say(0.0, SECOND);
-        assert_eq!(r.lines.len(), 1, "said once");
-    }
-
-    #[test]
-    fn noise_that_never_showed_leaves_nothing_to_take_away() {
-        let mut r = rig(Duration::ZERO);
-        r.hears_noise.set(true);
-        r.say(0.5, SECOND);
-        r.say(0.0, PAUSE);
-        assert!(r.lines.is_empty());
-    }
-
-    #[test]
-    fn finish_on_a_phrase_of_no_words_clears_it_before_done() {
-        let mut r = rig(Duration::ZERO);
-        r.say(0.5, SECOND);
-        r.lines.clear();
-        r.hears_noise.set(true);
-        r.take(Frame::Finish);
-        assert_eq!(r.lines, [DictationLine::Partial { text: String::new() }, DictationLine::Done]);
-    }
-
-    #[test]
-    fn little_of_what_was_heard_is_kept_while_nothing_is_open() {
-        let mut r = rig(Duration::ZERO);
-        r.say(0.0, 10 * SECOND);
-        assert_eq!(r.listener.heard.len(), LOOKBACK);
     }
 
     /// What arrives a few bytes at a time, as a pipe gives it.
@@ -506,7 +472,7 @@ pub(crate) mod tests {
         bytes.extend([9, 0, 0, 0, 0]);
         let (sender, frames) = mpsc::channel();
         read_frames(bytes.as_slice(), &sender);
-        let mut r = rig(Duration::ZERO);
+        let mut r = rig(0, Some("ru"));
         let lines = &mut r.lines;
         assert_eq!(run(&mut r.listener, &frames, &mut |l| lines.push(l)), 1);
         assert_eq!(r.lines, [DictationLine::Done, DictationLine::Error { message: DictationError::UnknownFrame(9).to_string() }]);
@@ -517,7 +483,7 @@ pub(crate) mod tests {
         let (sender, frames) = mpsc::channel();
         sender.send(Ok(Frame::Cancel)).unwrap();
         drop(sender);
-        let mut r = rig(Duration::ZERO);
+        let mut r = rig(0, Some("ru"));
         let lines = &mut r.lines;
         assert_eq!(run(&mut r.listener, &frames, &mut |l| lines.push(l)), APP_GONE);
         assert_eq!(r.lines, [DictationLine::Done]);
@@ -529,41 +495,33 @@ pub(crate) mod tests {
         assert_eq!(main(&["a".into(), "b".into()]), 2);
     }
 
-    #[test]
-    fn models_missing_is_said_not_crashed_on() {
-        let dir = std::env::temp_dir().join(format!("kibo-dictation-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(speech::dictation_models(&dir).err(), Some(DictationError::ModelsMissing));
-        // GigaAM from before Silero was in the build.
-        speech::DICTATION_FILES[..2].iter().for_each(|f| std::fs::write(dir.join(f), "").unwrap());
-        assert_eq!(speech::dictation_models(&dir).err(), Some(DictationError::ModelsMissing));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn models() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("models").join("tinyasr")
     }
 
-    fn listener() -> Listener<speech::Phrases, speech::Silero> {
-        let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("models").join("meeting");
-        let (recognizer, detector) = speech::dictation_models(&models).expect("the models: bun scripts/fetch-meeting-models.ts");
-        let started = Instant::now();
-        Listener::new(recognizer, detector, Box::new(move || started.elapsed()))
-    }
-
-    /// `sound` heard in tenths of a second, with the passes between.
-    fn hear_all(listener: &mut Listener<speech::Phrases, speech::Silero>, sound: &[f32], lines: &mut Vec<DictationLine>) {
+    /// `sound` heard in tenths of a second, as the microphone gives it. The
+    /// session's clock is the sound's own time (TD-2), so the pieces need not be
+    /// paced in real time for the re-decodes to land where they should.
+    fn hear_all<L: Language, S: Streaming, F: FnMut(&str) -> Result<S, DictationError>>(listener: &mut Listener<L, S, F>, sound: &[f32], lines: &mut Vec<DictationLine>) {
         for piece in sound.chunks(SECOND / 10) {
             listener.take(Frame::Audio(piece.to_vec()), &mut |l| lines.push(l));
-            listener.pass(&mut |l| lines.push(l));
         }
     }
 
     /// A phrase, a pause and a phrase in a macOS voice.
     pub(crate) fn voice(label: &str) -> Vec<f32> {
+        voice_saying(label, "Привет, это проверка голосового ввода. [[slnc 1000]] Сегодня хорошая погода.")
+    }
+
+    /// `text` said in a macOS voice, read as 16 kHz mono samples.
+    fn voice_saying(label: &str, text: &str) -> Vec<f32> {
         let dir = std::env::temp_dir().join(format!("kibo-dictation-live-{label}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let wav = dir.join("phrase.wav");
         let said = std::process::Command::new("say")
             .args(["-v", "Milena", "--data-format=LEI16@16000", "--file-format=WAVE", "-o"])
             .arg(&wav)
-            .arg("Привет, это проверка голосового ввода. [[slnc 1000]] Сегодня хорошая погода.")
+            .arg(text)
             .status()
             .unwrap();
         assert!(said.success());
@@ -576,15 +534,17 @@ pub(crate) mod tests {
         lines.iter().filter_map(|l| if let DictationLine::Phrase { text } = l { Some(text.as_str()) } else { None }).collect()
     }
 
-    /// Through GigaAM and Silero: `cargo test dictation_live -- --ignored --nocapture`.
+    /// Through tinyasr and tinylid: `cargo test dictation_live -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn dictation_live() {
-        let (mut listener, mut lines) = (listener(), Vec::new());
+        let loaded = tinyasr::load(&models()).expect("the models: bun scripts/fetch-meeting-models.ts");
+        let terms = dictation_terms::terms();
+        let mut listener = Listener::new(tinyasr::Lid(&loaded.lid), |lang| tinyasr::ear(&loaded.asr, lang, terms));
+        let mut lines = Vec::new();
         hear_all(&mut listener, &voice("phrases"), &mut lines);
         listener.take(Frame::Finish, &mut |l| lines.push(l));
         lines.iter().for_each(|l| println!("{l:?}"));
-        assert_eq!(listener.recognizer.recognize(&[]), "", "next to nothing is not a crash");
         let phrases = phrases_of(&lines);
         assert_eq!(phrases.len(), 2, "cut at the pause: {phrases:?}");
         assert!(phrases[0].contains("проверка") && phrases[1].contains("погода"), "{phrases:?}");
@@ -595,7 +555,10 @@ pub(crate) mod tests {
     #[test]
     #[ignore]
     fn dictation_live_one_frame() {
-        let (mut listener, mut lines) = (listener(), Vec::new());
+        let loaded = tinyasr::load(&models()).expect("the models");
+        let terms = dictation_terms::terms();
+        let mut listener = Listener::new(tinyasr::Lid(&loaded.lid), |lang| tinyasr::ear(&loaded.asr, lang, terms));
+        let mut lines = Vec::new();
         listener.take(Frame::Audio(voice("frame")), &mut |l| lines.push(l));
         listener.take(Frame::Finish, &mut |l| lines.push(l));
         let phrases = phrases_of(&lines);
@@ -616,13 +579,14 @@ pub(crate) mod tests {
             })
             .collect();
         let sound = [voice("stop-tone"), tone].concat();
-        let (mut listener, mut lines) = (listener(), Vec::new());
+        let loaded = tinyasr::load(&models()).expect("the models");
+        let terms = dictation_terms::terms();
+        let mut listener = Listener::new(tinyasr::Lid(&loaded.lid), |lang| tinyasr::ear(&loaded.asr, lang, terms));
+        let mut lines = Vec::new();
         hear_all(&mut listener, &sound, &mut lines);
         listener.take(Frame::Finish, &mut |l| lines.push(l));
         let phrases = phrases_of(&lines);
         eprintln!("{phrases:?}");
-        // The words are the rule; the final period is the model's — v4 CTC drops
-        // it when the tone follows right after the words, with no pause between.
         assert_eq!(phrases.last().map(|p| p.trim_end_matches('.')), Some("Сегодня хорошая погода"), "{phrases:?}");
     }
 
@@ -631,7 +595,10 @@ pub(crate) mod tests {
     #[ignore]
     fn dictation_live_cancelled() {
         let sound = voice("cancelled");
-        let (mut listener, mut lines) = (listener(), Vec::new());
+        let loaded = tinyasr::load(&models()).expect("the models");
+        let terms = dictation_terms::terms();
+        let mut listener = Listener::new(tinyasr::Lid(&loaded.lid), |lang| tinyasr::ear(&loaded.asr, lang, terms));
+        let mut lines = Vec::new();
         hear_all(&mut listener, &sound[..SECOND], &mut lines);
         listener.take(Frame::Cancel, &mut |l| lines.push(l));
         lines.clear();
@@ -648,9 +615,31 @@ pub(crate) mod tests {
     fn dictation_live_tone() {
         let tone: Vec<f32> = (0..SECOND / 10).map(|i| (i as f32 * 880.0 * std::f32::consts::TAU / SECOND as f32).sin() * 0.5).collect();
         let sound = [tone, vec![0.0; 2 * SECOND]].concat();
-        let (mut listener, mut lines) = (listener(), Vec::new());
+        let loaded = tinyasr::load(&models()).expect("the models");
+        let terms = dictation_terms::terms();
+        let mut listener = Listener::new(tinyasr::Lid(&loaded.lid), |lang| tinyasr::ear(&loaded.asr, lang, terms));
+        let mut lines = Vec::new();
         hear_all(&mut listener, &sound, &mut lines);
         listener.take(Frame::Finish, &mut |l| lines.push(l));
         assert_eq!(lines, [DictationLine::Done]);
+    }
+
+    /// The dev terms are spelled, not guessed (decision 9): the hot words reach
+    /// the session. TD-0: without them «Kafka» came out «Кавка».
+    #[test]
+    #[ignore]
+    fn dictation_live_terms() {
+        // «Kubernetes» the Russian voice mangles past recognition; these two it
+        // says clearly, and the hot words spell them (TD-0 f05/f06).
+        let sound = voice_saying("terms", "Создай pull request в GitHub и открой Jira.");
+        let loaded = tinyasr::load(&models()).expect("the models");
+        let terms = dictation_terms::terms();
+        let mut listener = Listener::new(tinyasr::Lid(&loaded.lid), |lang| tinyasr::ear(&loaded.asr, lang, terms));
+        let mut lines = Vec::new();
+        hear_all(&mut listener, &sound, &mut lines);
+        listener.take(Frame::Finish, &mut |l| lines.push(l));
+        let text = phrases_of(&lines).join(" ");
+        eprintln!("{text}");
+        assert!(text.contains("pull request") && text.contains("GitHub"), "the terms spelled: {text}");
     }
 }

@@ -4,8 +4,11 @@
 //! `dictation_sidecar`; meetings stay on GigaAM (`speech.rs`).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
-use crate::domain::chat::dictation::DictationError;
+use crate::domain::chat::dictation::{DictationError, Heard, Language, Streaming};
+use crate::domain::pages::recording::RATE;
 
 /// The files `scripts/fetch-meeting-models.ts` puts in `models/tinyasr/`.
 pub const MODEL_FILES: [&str; 3] = ["en-ru-uk.tzf", "silero_vad.onnx", "tinylid.bin"];
@@ -50,6 +53,82 @@ pub fn load(models: &Path) -> Result<Loaded, DictationError> {
     lid.set_vad(&vad).map_err(|_| DictationError::ModelFailed("tinylid"))?;
     lid.set_threads(threads());
     Ok(Loaded { asr, lid })
+}
+
+/// The languages a dictation may be in (`docs/93`, decision 6): ru first, en.
+/// Ukrainian is left out — with it a bare «Да» drifted to uk and was lost (TD-0).
+const CANDIDATES: [&str; 2] = ["ru", "en"];
+
+/// tinylid naming the language of the sound heard so far.
+pub struct Lid<'a>(pub &'a tinyasr::lid::Model);
+
+impl Language for Lid<'_> {
+    fn detect(&self, samples: &[f32]) -> Option<String> {
+        self.0.detect(samples, &CANDIDATES).map(|(lang, _)| lang)
+    }
+}
+
+/// A recognition session in one decided language, biased toward the terms.
+pub struct Ear<'m> {
+    session: tinyasr::Session<'m>,
+    /// Samples fed, so the session's clock is the sound's own time, not the
+    /// wall's: re-decodes are spaced by how much was said, the same in a debug
+    /// build as in release and on a slow device (TD-2: a wall clock let a slow
+    /// decode pile up re-decodes and drop the first word).
+    fed: Arc<AtomicU64>,
+}
+
+/// Open a session in `lang`, biased toward `terms`.
+pub fn ear<'m>(models: &'m tinyasr::Models, lang: &str, terms: &[String]) -> Result<Ear<'m>, DictationError> {
+    let fed = Arc::new(AtomicU64::new(0));
+    let clock = fed.clone();
+    let options = tinyasr::Options { clock: Some(Box::new(move || clock.load(Ordering::Relaxed) as f64 / RATE as f64)), ..Default::default() };
+    let mut session = tinyasr::Session::new(models, lang, options).map_err(|_| DictationError::ModelFailed("tinyasr"))?;
+    let phrases: Vec<&str> = terms.iter().map(String::as_str).collect();
+    session.set_context_phrases(&phrases, tinyasr::DEFAULT_CONTEXT_SCORE);
+    Ok(Ear { session, fed })
+}
+
+impl Streaming for Ear<'_> {
+    fn push(&mut self, samples: &[f32]) -> Vec<Heard> {
+        self.fed.fetch_add(samples.len() as u64, Ordering::Relaxed);
+        heard(self.session.push(samples))
+    }
+
+    fn finish(&mut self) -> Vec<Heard> {
+        heard(self.session.finish())
+    }
+}
+
+/// tinyasr's events as the sidecar's: committed words a phrase, the open and
+/// tail words together a partial. `Replace` (paragraphs, only with tinypar,
+/// which is not loaded) and `Eou` (diagnostics) say nothing here.
+fn heard(events: Vec<tinyasr::Event>) -> Vec<Heard> {
+    events
+        .into_iter()
+        .filter_map(|event| match event {
+            tinyasr::Event::Commit(words) => Some(Heard::Phrase(text(&words))),
+            tinyasr::Event::Partial { open, tail } => {
+                let mut words = open;
+                words.extend(tail);
+                Some(Heard::Partial(text(&words)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The words as text: a space before each but the first, unless the word joins
+/// the one before it (Chinese characters, Khmer syllables).
+fn text(words: &[tinyasr::Word]) -> String {
+    let mut out = String::new();
+    for word in words {
+        if !out.is_empty() && !word.join {
+            out.push(' ');
+        }
+        out.push_str(&word.text);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -102,6 +181,27 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         MODEL_FILES.iter().for_each(|f| std::fs::write(dir.join(f), "not a model").unwrap());
         assert_eq!(load(&dir).err(), Some(DictationError::ModelFailed("tinyasr")));
+    }
+
+    fn word(text: &str, join: bool) -> tinyasr::Word {
+        tinyasr::Word { text: text.into(), start: 0.0, end: 0.0, join }
+    }
+
+    #[test]
+    fn committed_words_become_a_phrase_and_open_plus_tail_a_partial() {
+        let heard = heard(vec![
+            tinyasr::Event::Commit(vec![word("Привет", false), word(",", true)]),
+            tinyasr::Event::Partial { open: vec![word("это", false)], tail: vec![word("проверка", false)] },
+            tinyasr::Event::Eou { at: 1.0, p: 0.9 },
+        ]);
+        assert_eq!(heard, vec![Heard::Phrase("Привет,".into()), Heard::Partial("это проверка".into())], "Eou says nothing; the comma joins");
+    }
+
+    #[test]
+    fn a_word_that_joins_has_no_space_before_it() {
+        assert_eq!(text(&[word("你好", false), word("世界", true)]), "你好世界");
+        assert_eq!(text(&[word("a", false), word("b", false)]), "a b");
+        assert_eq!(text(&[]), "");
     }
 
     #[test]

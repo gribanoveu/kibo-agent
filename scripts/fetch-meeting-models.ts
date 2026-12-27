@@ -12,7 +12,7 @@
 // The names here are the ones `infra::speech::speech::MODEL_FILES`, `DICTATION_FILES`
 // and `DIARIZATION_MODEL` read; the tinyasr ones, `infra::speech::tinyasr::MODEL_FILES`.
 
-import { mkdirSync, renameSync, existsSync, rmSync, copyFileSync } from "node:fs";
+import { mkdirSync, renameSync, existsSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const out = resolve(process.argv[2] ?? "src-tauri/models/meeting");
@@ -30,8 +30,7 @@ const threeDSpeaker = "https://raw.githubusercontent.com/modelscope/3D-Speaker/0
 const denoiser = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models";
 const dpdfnet = "https://raw.githubusercontent.com/ceva-ip/DPDFNet/9bd9844a227bb6aa57e55588d8d0e961fcff1c46";
 
-// sherpa-onnx's copy of Silero VAD. A release asset, held by its hash; MIT, as Silero's repository says.
-const sileroVad = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models";
+// Silero VAD's license (MIT); the model itself comes with tinyasr.
 const silero = "https://raw.githubusercontent.com/snakers4/silero-vad/066409f3d9db45a30d21dfcbf9147826ffdd7052";
 // pyannote's segmentation ships as a .tar.bz2 with export scripts and a second,
 // int8 weight beside it; only `model.onnx` and its licence are kept, under the
@@ -56,8 +55,6 @@ const files: [name: string, url: string, sha256: string][] = [
   ["campplus-LICENSE", `${threeDSpeaker}/LICENSE`, "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"],
   ["dpdfnet2.onnx", `${denoiser}/dpdfnet2.onnx`, "ce35d6025fc71df0ef10d1540e1b7916837bbfe5f6896deb744508d2cad487a9"],
   ["DPDFNet-LICENSE", `${dpdfnet}/LICENSE`, "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"],
-  ["silero_vad.onnx", `${sileroVad}/silero_vad.onnx`, "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"],
-  ["Silero-LICENSE", `${silero}/LICENSE`, "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"],
 ];
 
 const hashOf = (bytes: Uint8Array): string => {
@@ -87,6 +84,9 @@ for (const [name, url, hash] of files) {
 // v3's three-file transducer, replaced by v4's single graph: a machine that
 // fetched v3 would otherwise bundle its dead weights beside the new model.
 for (const stale of ["encoder.int8.onnx", "decoder.onnx", "joiner.onnx"]) rmSync(join(out, stale), { force: true });
+// Dictation moved to tinyasr's own Silero v5: the sherpa copy and its license
+// here are dead weights a machine that fetched them would otherwise bundle.
+for (const stale of ["silero_vad.onnx", "Silero-LICENSE"]) rmSync(join(out, stale), { force: true });
 const diarization = join(out, "pyannote_segmentation.onnx");
 const pyannoteLicence = join(out, "pyannote-LICENSE");
 if (!existsSync(diarization) || (await sha256(diarization)) !== pyannoteModel || !existsSync(pyannoteLicence)) {
@@ -152,8 +152,19 @@ if (!existsSync(tinyasrLicense) || (await sha256(tinyasrLicense)) !== tinyasrLic
   if (got !== tinyasrLicenseHash) throw new Error(`TinyASR-LICENSE: sha256 ${got}, expected ${tinyasrLicenseHash}`);
   renameSync(partial, tinyasrLicense);
 }
-// The VAD here is Silero's too: MIT asks for its text beside every copy.
-copyFileSync(join(out, "Silero-LICENSE"), join(dictation, "Silero-LICENSE"));
+// The VAD here is Silero's: MIT asks for its text beside every copy.
+const sileroLicense = join(dictation, "Silero-LICENSE");
+const sileroLicenseHash = "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b";
+if (!existsSync(sileroLicense) || (await sha256(sileroLicense)) !== sileroLicenseHash) {
+  console.log("fetching Silero-LICENSE");
+  const response = await fetch(`${silero}/LICENSE`);
+  if (!response.ok) throw new Error(`${silero}/LICENSE: ${response.status}`);
+  const partial = `${sileroLicense}.partial`;
+  await Bun.write(partial, await response.arrayBuffer());
+  const got = await sha256(partial);
+  if (got !== sileroLicenseHash) throw new Error(`Silero-LICENSE: sha256 ${got}, expected ${sileroLicenseHash}`);
+  renameSync(partial, sileroLicense);
+}
 await Bun.write(
   join(dictation, "TinyASR-NOTICE"),
   `TinyASR models (en-ru-uk, tinylid) were trained primarily on YODAS v3 (ESPnet),
