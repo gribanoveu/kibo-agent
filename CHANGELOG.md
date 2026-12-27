@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 2026-12-27 Kibo Agent has an icon in the macOS menu bar beside the battery and Wi-Fi: a click opens Open and Quit in the interface language, and closing the window hides it there instead of quitting — Quit in the menu is what ends the app.
+- 2026-12-27 Kibo Agent has an icon in the macOS menu bar beside the battery and Wi-Fi: a click opens Open and Close in the interface language, the star in the icon turns orange while a turn runs in Chat or Agent, a red dot blinks in its place while a meeting is recorded (recording wins over a turn), and closing the window hides it there instead of quitting — Close in the menu is what ends the app.
 - 2026-12-27 The app has a new icon: the desktop window and installers, the Android launcher and the iOS app icon set all show it.
 
 ## v0.21.0 — 2026-12-26
