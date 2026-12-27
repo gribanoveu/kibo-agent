@@ -1,6 +1,6 @@
 import { t } from "../../../lib/ui/i18n";
 import { useSyncExternalStore } from "react";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown } from "../../icons";
 import type { FollowBottom } from "../../../hooks/ui/useFollowBottom";
 import "./ScrollToBottomButton.css";
 

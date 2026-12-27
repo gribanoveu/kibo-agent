@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, ChevronRight, Square } from "lucide-react";
+import { Bot, ChevronRight, Square } from "../icons";
 import { Markdown } from "../ui/Markdown";
 import { PageSheet } from "../ui/Page";
 import { useAgents } from "../../hooks/agents/useAgents";

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, ShieldAlert } from "lucide-react";
+import { Loader2, ShieldAlert } from "../../icons";
 import { Modal } from "../../ui/Modal";
 import { Certificate } from "../../settings/providers/Certificate";
 import { InfoTip } from "../../ui/InfoTip";

@@ -1,4 +1,4 @@
-import { Folder, FolderPlus, GitBranch, GitFork, Trash2, X } from "lucide-react";
+import { Folder, FolderPlus, GitBranch, GitFork, Trash2, X } from "../../icons";
 import { Dropdown } from "../../ui/Dropdown";
 import type { RecentFolder } from "../../../lib/chat/chat";
 import type { BranchRef } from "../../../lib/workspace/git";

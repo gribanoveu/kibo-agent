@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
-import { AudioLines, Database, FolderOpen, Globe, LayoutGrid, Radio, SquareKanban, Store } from "lucide-react";
+import { AudioLines, FolderOpen, Globe, LayoutGrid, Radio, SquareKanban, Store } from "./icons";
 import { ArtifactsPage } from "./pages/artifacts/ArtifactsPage";
 import { BoardPage } from "./pages/board/BoardPage";
 import { CatalogPage } from "./pages/catalog/CatalogPage";
@@ -9,6 +9,7 @@ import { KubernetesIcon } from "./pages/kube/KubernetesIcon";
 import { MeetingsPage } from "./pages/meetings/MeetingsPage";
 import { KafkaPage } from "./pages/kafka/KafkaPage";
 import { MongoPage } from "./pages/mongo/MongoPage";
+import { MongoIcon } from "./pages/mongo/MongoIcon";
 import type { AsideTab } from "../types";
 import type { MessageKey } from "../lib/ui/i18n";
 import "./pages.css";
@@ -70,7 +71,7 @@ export const PAGES = [
   { id: "board", label: "ui.page.board", title: "ui.page.board.title", icon: SquareKanban, dock: false, feature: "board", Component: BoardPage },
   { id: "meetings", label: "ui.page.meetings", title: "ui.page.meetings.title", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
   { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", group: "tools", Component: HttpPage },
-  { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: Database, dock: false, feature: "mongodb", group: "tools", keep: true, Component: MongoPage },
+  { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: MongoIcon, dock: false, feature: "mongodb", group: "tools", keep: true, Component: MongoPage },
   { id: "kafka", label: "ui.page.kafka", title: "ui.page.kafka.title", icon: Radio, dock: false, feature: "kafka", group: "tools", Component: KafkaPage },
   { id: "kubernetes", label: "ui.page.kubernetes", title: "ui.page.kubernetes.title", icon: KubernetesIcon, dock: false, feature: "kubernetes", group: "tools", keep: true, Component: KubePage },
   { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, Component: ArtifactsPage },

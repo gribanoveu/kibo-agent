@@ -3,7 +3,7 @@ import { openExternal } from "../../lib/window/window";
 import { resolveViewerImage } from "../../lib/window/viewerImage";
 import { useCopied } from "../../hooks/ui/useCopied";
 import { createPortal } from "react-dom";
-import { Check, Code2, Copy, ImageOff, SquareTerminal, Workflow } from "lucide-react";
+import { Check, Code2, Copy, ImageOff, SquareTerminal, Workflow } from "../icons";
 import { defaultRemarkPlugins, defaultRehypePlugins, Streamdown, useIsCodeFenceIncomplete, type Components, type StreamdownProps } from "streamdown";
 import { highlight, splitLines, type Token } from "../../lib/ui/highlight";
 import { renderMermaid } from "../../lib/ui/mermaid";

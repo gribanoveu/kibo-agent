@@ -4,7 +4,7 @@ import {
   FilePen,
   Info,
   ShieldAlert,
-} from "lucide-react";
+} from "../../icons";
 import { CodeEditor } from "../../workspace/files/CodeEditor";
 import { type PmScope } from "../../../lib/pages/http/pmCompletions";
 import { Switch } from "../../ui/Switch";

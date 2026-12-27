@@ -1,7 +1,7 @@
 import { t } from "../../../lib/ui/i18n";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, X } from "lucide-react";
+import { Loader2, X } from "../../icons";
 import { type ImagePart, imageUrl } from "../../../lib/chat/images";
 import { Modal } from "../../ui/Modal";
 import "./ImageThumbs.css";

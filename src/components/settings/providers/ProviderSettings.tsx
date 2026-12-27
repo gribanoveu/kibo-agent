@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Circle, CircleDot, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Check, Circle, CircleDot, Plus, RefreshCw, Search, X } from "../../icons";
 import { DEFAULT_CONTEXT_LIMIT, type KeyStore, type LlmSettings, type ProviderConfig, type ProviderKind } from "../../../lib/settings/settings";
 import { EFFORTS, filterBy, filterModels, freeName } from "../../../lib/settings/providerForm";
 import { Certificate } from "./Certificate";

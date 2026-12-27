@@ -1,5 +1,5 @@
 import { t } from "../../../lib/ui/i18n";
-import { Plus } from "lucide-react";
+import { Plus } from "../../icons";
 import "./AttachImagesButton.css";
 
 type Props = {

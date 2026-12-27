@@ -1,6 +1,6 @@
 import { InfoTip } from "../../ui/InfoTip";
 import { useRef, useState } from "react";
-import { FileUp } from "lucide-react";
+import { FileUp } from "../../icons";
 import { certificateCount, pemFromBytes } from "../../../lib/settings/providerForm";
 import { errorText, t, type PluralBase } from "../../../lib/ui/i18n";
 import "./Certificate.css";

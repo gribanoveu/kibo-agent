@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, Folder, Square, TerminalSquare } from "lucide-react";
+import { ChevronRight, Folder, Square, TerminalSquare } from "../icons";
 import { processStatus, type ProcessView } from "../../lib/agents/processes";
 import { PageEmpty } from "../ui/Page";
 import "./ProcessList.css";

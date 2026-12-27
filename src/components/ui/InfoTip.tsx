@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Info } from "lucide-react";
+import { Info } from "../icons";
 import { matches } from "../../lib/shortcuts";
 import { t } from "../../lib/ui/i18n";
 import "./InfoTip.css";

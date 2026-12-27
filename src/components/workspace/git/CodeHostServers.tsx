@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "../../icons";
 import { Modal } from "../../ui/Modal";
 import { CodeHostConnect } from "./CodeHostConnect";
 import { t, useT, type PluralBase } from "../../../lib/ui/i18n";

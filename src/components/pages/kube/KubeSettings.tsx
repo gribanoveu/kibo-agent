@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BookOpen, ChevronRight, FolderOpen, History, Server, ShieldAlert, Trash2 } from "lucide-react";
+import { BookOpen, ChevronRight, FolderOpen, History, Server, ShieldAlert, Trash2 } from "../../icons";
 import { pickFile } from "../../../lib/ui/dialog";
 import type { KubeconfigsState } from "../../../hooks/pages/kube/useKubeconfigs";
 import { useKubeChanges } from "../../../hooks/pages/kube/useKubeChanges";

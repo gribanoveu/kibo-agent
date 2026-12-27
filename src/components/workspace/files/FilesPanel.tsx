@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { ChevronRight, File, Folder, FolderOpen } from "lucide-react";
+import { ChevronRight, File, Folder, FolderOpen } from "../../icons";
 import type { FileStatus, TreeEntry } from "../../../lib/workspace/fileTree";
 import type { FileTarget } from "../../../lib/workspace/git";
 import type { Block } from "../../../lib/chatTurnReducer";
