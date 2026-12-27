@@ -1,0 +1,257 @@
+//! Render a completed foreground command for the model. The window, hooks
+//! and tool log have already received the unchanged, bounded result.
+use super::{command_preview, model_text};
+use crate::domain::chat::command_exec::{
+    truncate_output, CommandOutput, CommandRequest, CommandStreams, MAX_OUTPUT_CHARS,
+};
+use crate::domain::chat::command_filter;
+use crate::infra::stores::command_output_store;
+
+pub(crate) fn render(
+    output: &CommandOutput,
+    request: Option<&CommandRequest>,
+    complete: Option<&CommandStreams>,
+    preview: bool,
+    enabled: bool,
+) -> String {
+    // Render the actual alternative first. Agent preview may itself have
+    // saved the original log, so the candidate must reuse that path.
+    let short = preview.then(|| command_preview::preview(output)).flatten();
+    let base = short.as_ref().unwrap_or(output);
+    let original = model_text::command(base, None);
+    let Some(request) = request else {
+        return original;
+    };
+    let Some(exit) = output.exit_code else {
+        return original;
+    };
+    if !enabled || request.raw == Some(true) || output.stopped || output.timed_out {
+        return original;
+    }
+
+    let (stdout, stderr) = if output.truncated {
+        let Some(streams) = complete else {
+            return original;
+        };
+        if output.full_output.is_none() {
+            return original;
+        }
+        (&streams.stdout, &streams.stderr)
+    } else {
+        (&output.stdout, &output.stderr)
+    };
+    let Some(filtered) = command_filter::filter(&request.command, stdout, stderr, exit) else {
+        return original;
+    };
+    if filtered.stdout == *stdout && filtered.stderr == *stderr {
+        return original;
+    }
+
+    // Always truncate *after* filtering. Never save a filtered stream as the
+    // complete log, even if the candidate still needs the 8k preview.
+    let render_at = |path: &str| {
+        let (stdout, out_cut) = truncate_output(&filtered.stdout, MAX_OUTPUT_CHARS);
+        let (stderr, err_cut) = truncate_output(&filtered.stderr, MAX_OUTPUT_CHARS);
+        let candidate = CommandOutput {
+            stdout,
+            stderr,
+            truncated: out_cut || err_cut,
+            full_output: Some(path.to_owned()),
+            duration_ms: output.duration_ms,
+            exit_code: Some(exit),
+            ..CommandOutput::default()
+        };
+        let short = preview
+            .then(|| command_preview::preview(&candidate))
+            .flatten();
+        let text = model_text::command(short.as_ref().unwrap_or(&candidate), Some(filtered.filter));
+        (text.chars().count() < original.chars().count()).then_some(text)
+    };
+    match &base.full_output {
+        Some(path) => render_at(path),
+        None => command_output_store::save_for(stdout, stderr, |path| {
+            render_at(&path.to_string_lossy())
+        }),
+    }
+    .unwrap_or(original)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::with_app_dir;
+    use std::{fs, path::PathBuf};
+
+    fn request() -> CommandRequest {
+        CommandRequest {
+            command: "cargo test".into(),
+            ..Default::default()
+        }
+    }
+
+    fn result(n: usize) -> CommandOutput {
+        CommandOutput {
+            stdout: format!(
+                "running {n} tests\n{}test result: ok. {n} passed; 0 failed; 0 ignored\n",
+                "test пример ... ok\n".repeat(n)
+            ),
+            stderr: "warning: всё ещё важно\n".into(),
+            exit_code: Some(0),
+            duration_ms: 17,
+            ..Default::default()
+        }
+    }
+
+    fn logs() -> PathBuf {
+        crate::infra::app_dir::dir().unwrap().join("command-output")
+    }
+
+    #[test]
+    fn output_filter_saves_originals_once_with_and_without_agent_preview() {
+        for n in [100, 800] {
+            with_app_dir("compression-save", || {
+                let output = result(n);
+                let text = render(&output, Some(&request()), None, true, true);
+                assert!(text.starts_with("Exit code 0 after "), "{text}");
+                assert!(text.contains("Compressed by cargo-test."));
+                assert!(text.contains("test result: ok."));
+                assert!(!text.contains("test пример"));
+                assert!(text.contains("stderr:\nwarning: всё ещё важно"));
+                let files: Vec<_> = fs::read_dir(logs()).unwrap().collect();
+                assert_eq!(files.len(), 1);
+                let path = files[0].as_ref().unwrap().path();
+                assert!(text.contains(&format!("Complete output: {}", path.display())));
+                assert_eq!(
+                    fs::read_to_string(path).unwrap(),
+                    format!(
+                        "--- stdout ---\n{}\n--- stderr ---\n{}",
+                        output.stdout, output.stderr
+                    )
+                );
+                assert!(output.full_output.is_none());
+            });
+        }
+    }
+
+    #[test]
+    fn output_filter_applies_agent_preview_to_the_candidate_without_saving_it() {
+        with_app_dir("compression-after", || {
+            let mut output = result(100);
+            output.stdout.push_str(&"diagnostic line\n".repeat(900));
+            output.stderr = "   Compiling crate v1.0.0\n".repeat(100);
+            let text = render(&output, Some(&request()), None, true, true);
+            assert!(text.contains("Compressed by cargo-test."));
+            assert!(text.contains("omitted"));
+            assert!(!text.contains("Compiling"));
+            let files: Vec<_> = fs::read_dir(logs()).unwrap().collect();
+            assert_eq!(files.len(), 1);
+            let saved = fs::read_to_string(files[0].as_ref().unwrap().path()).unwrap();
+            assert!(saved.contains(&output.stdout) && saved.contains(&output.stderr));
+        });
+    }
+
+    #[test]
+    fn output_filter_bypass_keeps_each_modes_existing_limits() {
+        with_app_dir("compression-bypass", || {
+            let output = result(800);
+            let mut raw = request();
+            raw.raw = Some(true);
+            let full = model_text::command(&output, None);
+            assert_eq!(render(&output, Some(&raw), None, false, true), full);
+            assert_eq!(render(&output, Some(&request()), None, false, false), full);
+            assert!(!logs().exists());
+            for (request, enabled) in [(raw, true), (request(), false)] {
+                let text = render(&output, Some(&request), None, true, enabled);
+                assert!(text.contains("omitted") && text.contains("Complete output:"));
+                assert!(!text.contains("Compressed by"));
+            }
+        });
+    }
+
+    #[test]
+    fn output_filter_needs_a_net_saving_including_the_notice_and_path() {
+        with_app_dir("compression-length", || {
+            let output = result(3);
+            assert_eq!(
+                render(&output, Some(&request()), None, false, true),
+                model_text::command(&output, None)
+            );
+            assert!(!logs().exists(), "no log for a rejected candidate");
+
+            // With a preview, nearly all the noise is already outside the
+            // model's budget. Filtering it must beat the preview too.
+            let mut output = result(100);
+            let head = "a".repeat(4_000);
+            let tail = "b".repeat(4_000);
+            output.stdout = format!("{head}\n{}\n{tail}", output.stdout);
+            output.full_output = Some("original.log".into());
+            let preview = command_preview::preview(&output).unwrap();
+            assert_eq!(
+                render(&output, Some(&request()), None, true, true),
+                model_text::command(&preview, None)
+            );
+            assert!(render(&output, Some(&request()), None, false, true).contains("Compressed by"));
+        });
+    }
+
+    #[test]
+    fn output_filter_skips_interrupted_missing_and_unsavable_results() {
+        with_app_dir("compression-fallback", || {
+            let mut output = result(100);
+            let check = |o: &CommandOutput| {
+                assert_eq!(
+                    render(o, Some(&request()), None, true, true),
+                    model_text::command(o, None)
+                )
+            };
+            check(&CommandOutput {
+                stopped: true,
+                ..output.clone()
+            });
+            check(&CommandOutput {
+                timed_out: true,
+                ..output.clone()
+            });
+            check(&CommandOutput {
+                exit_code: None,
+                ..output.clone()
+            });
+            check(&CommandOutput {
+                truncated: true,
+                ..output.clone()
+            });
+            output.truncated = true;
+            output.full_output = Some("missing.log".into());
+            check(&output);
+            assert!(!logs().exists());
+            fs::write(logs(), "a file blocks directory creation").unwrap();
+            check(&result(100));
+        });
+    }
+
+    #[test]
+    fn output_filter_uses_both_complete_streams_and_never_parses_log_headings() {
+        let streams = CommandStreams {
+            stdout: format!("running 8000 tests\n{}test middle ... FAILED\n{}failures:\n--- stderr ---\nassertion failed\ntest result: FAILED. 7999 passed; 1 failed;",
+                "test before ... ok\n".repeat(4000), "test after ... ok\n".repeat(3999)),
+            stderr: "real stderr".into(),
+        };
+        let mut output = CommandOutput {
+            stdout: "bounded result\n".repeat(100),
+            stderr: streams.stderr.clone(),
+            truncated: true,
+            exit_code: Some(101),
+            ..Default::default()
+        };
+        let show = |o: &CommandOutput| render(o, Some(&request()), Some(&streams), true, true);
+        assert_eq!(show(&output), model_text::command(&output, None));
+        output.full_output = Some("original.log".into());
+        let text = show(&output);
+        assert!(text.starts_with("Exit code 101"));
+        assert!(text.contains("test middle ... FAILED"));
+        assert!(text.contains("--- stderr ---\nassertion failed"));
+        assert!(text.contains("stderr:\nreal stderr"));
+        assert!(text.contains("Complete output: original.log"));
+        assert!(!text.contains("bounded result"));
+    }
+}

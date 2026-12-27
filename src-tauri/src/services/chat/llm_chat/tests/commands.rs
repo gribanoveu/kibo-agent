@@ -521,3 +521,57 @@ fn a_review_mid_turn_follows_the_chips_mode() {
     assert!(matches!(result, Ok(ToolResult::Reviewed { .. })), "{result:?}");
     assert!(h.root.join("built").exists(), "under the chip's Auto the review's command ran");
 }
+
+#[test]
+fn command_compression_only_changes_the_model_reply_in_agent_and_review() {
+    crate::testing::with_app_dir("compression-turn", || {
+        for mode in [ConversationMode::Agent, ConversationMode::Review] {
+            for raw in [false, true] {
+                let args = serde_json::json!({
+                    "command": "git diff --no-color --no-index -U600 old.txt new.txt",
+                    "raw": raw,
+                }).to_string();
+                let mut h = harness("compression-diff", vec![
+                    asks(vec![wants("diff", "runCommand", &args)]), text("done"),
+                ]);
+                h.mode = mode;
+                let context = "ordinary context line for the comparison\n".repeat(500);
+                for (file, change) in [("old.txt", "before"), ("new.txt", "after")] {
+                    std::fs::write(h.root.join(file), format!("{context}{change}\n{context}")).unwrap();
+                }
+                h.run(|turn| stream(turn, vec![LlmMessage::user("compare")], vec![])).unwrap();
+                let output = h.events().into_iter().find_map(|e| match e.event {
+                    ChatEventPayload::ToolResult(r) => match r.result {
+                        Some(ToolResult::CommandRan(o)) => Some(o),
+                        _ => None,
+                    },
+                    _ => None,
+                }).expect("window result");
+                assert_eq!(output.exit_code, Some(1));
+                assert!(output.truncated && output.stdout.contains("ordinary context"));
+                assert!(output.complete.is_none());
+                assert!(!output.stdout.contains("-before\n+after"));
+                let path = output.full_output.as_deref().unwrap();
+                assert!(std::fs::read_to_string(path).unwrap().contains("-before\n+after"));
+                let said = tool_contents(&h.provider.requests()[1]).pop().unwrap();
+                assert!(said.contains(path));
+                assert_eq!(said.contains("Compressed by git-diff."), !raw);
+                assert_eq!(said.contains("-before\n+after"), !raw);
+                assert_eq!(said.contains("ordinary context"), raw);
+            }
+        }
+    });
+}
+
+#[test]
+fn command_compression_does_not_change_approval() {
+    for raw in [true, false] {
+        let args = serde_json::json!({"command": "cargo test --lib", "raw": raw}).to_string();
+        let mut h = harness("compression-approval", vec![asks(vec![wants("test", "runCommand", &args)])]);
+        h.approval = asking();
+        let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("test")], vec![])).unwrap();
+        let ChatStreamOutcome::PendingApproval(pending) = outcome else { panic!("expected approval") };
+        assert!(pending.calls[0].requires_confirmation);
+        assert_eq!(pending.calls[0].arguments, args);
+    }
+}

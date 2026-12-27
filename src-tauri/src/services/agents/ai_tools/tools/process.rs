@@ -121,6 +121,7 @@ mod tests {
             cwd: cwd.map(Into::into),
             timeout_seconds: Some(1),
             background: Some(true),
+            raw: None,
         })
     }
 
@@ -236,6 +237,7 @@ mod tests {
             cwd: None,
             timeout_seconds: Some(timeout),
             background: None,
+            raw: None,
         })
     }
 

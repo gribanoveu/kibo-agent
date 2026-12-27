@@ -90,7 +90,7 @@ pub fn for_model(result: &ToolResult) -> String {
         }
         ToolResult::GitBlame { path, hunks, truncated } => blame(path, hunks, *truncated),
         ToolResult::GitLog { path, commits, truncated } => log(path, commits, *truncated),
-        ToolResult::CommandRan(output) => command(output),
+        ToolResult::CommandRan(output) => command(output, None),
         // The folder before the command: last, a `.` folder ran into the
         // sentence's own full stop.
         ToolResult::ProcessStarted(process) => format!(
@@ -500,7 +500,7 @@ fn blame(path: &str, hunks: &[BlameHunk], truncated: bool) -> String {
 }
 
 /// The exit comes first: it is the answer, and the output is the evidence.
-fn command(output: &CommandOutput) -> String {
+pub(super) fn command(output: &CommandOutput, filter: Option<&str>) -> String {
     let took = took(output.duration_ms);
     let head = match (output.timed_out, output.exit_code) {
         _ if output.stopped => format!("Stopped by the user{took} and killed, with everything it started."),
@@ -509,6 +509,9 @@ fn command(output: &CommandOutput) -> String {
         (false, None) => format!("Ended by a signal{took}, with no exit code."),
     };
     let mut out = head;
+    if let Some(name) = filter {
+        out.push_str(&format!("\nCompressed by {name}."));
+    }
     for (name, text) in [("stdout", &output.stdout), ("stderr", &output.stderr)] {
         if !text.trim().is_empty() {
             out.push_str(&format!("\n{name}:\n{}", text.trim_end()));
@@ -869,7 +872,7 @@ mod tests {
                 stopped: false,
                 truncated: false,
                 duration_ms: 0,
-                full_output: None,
+                full_output: None, complete: None,
             }))
         };
         assert_eq!(out("ok\n", "", Some(0), false), "Exit code 0\nstdout:\nok");

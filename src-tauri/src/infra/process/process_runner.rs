@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use crate::domain::pages::background::{BackgroundProcesses, Feed, MAX_RUNNING, ProcessInfo};
 use crate::domain::chat::command_exec::{
-    CommandError, CommandEvent, CommandOutput, CommandRequest, CommandSink, OutputStream,
+    CommandError, CommandEvent, CommandOutput, CommandRequest, CommandSink, CommandStreams, OutputStream,
     MAX_OUTPUT_CHARS, Shell, ShellFound, collapse_redraws, truncate_output,
 };
 use crate::infra::stores::command_output_store;
@@ -232,9 +232,18 @@ fn run_inner(
     let (shown_out, stdout_cut) = truncate_output(&stdout, MAX_OUTPUT_CHARS);
     let (shown_err, stderr_cut) = truncate_output(&stderr, MAX_OUTPUT_CHARS);
     let truncated = stdout_cut || stderr_cut;
-    let full_output = truncated
-        .then(|| command_output_store::save(&collapse_redraws(&stdout), &collapse_redraws(&stderr)))
-        .flatten()
+    // Keep ownership of the original strings when no terminal redraws need
+    // collapsing. Never reconstruct the two streams by parsing log headings.
+    let normalized = |s: String| match collapse_redraws(&s) {
+        std::borrow::Cow::Borrowed(_) => s,
+        std::borrow::Cow::Owned(text) => text,
+    };
+    let complete = truncated.then(|| Box::new(CommandStreams {
+        stdout: normalized(stdout),
+        stderr: normalized(stderr),
+    }));
+    let full_output = complete.as_ref()
+        .and_then(|streams| command_output_store::save(&streams.stdout, &streams.stderr))
         .map(|path| path.display().to_string());
 
     Ok(Ran::Finished(CommandOutput {
@@ -245,6 +254,7 @@ fn run_inner(
         stopped,
         truncated,
         duration_ms: started.elapsed().as_millis() as u64,
+        complete: complete.filter(|_| full_output.is_some() && request.raw != Some(true) && !stopped && !timed_out),
         full_output,
     }))
 }
@@ -493,6 +503,7 @@ mod tests {
             cwd: None,
             timeout_seconds,
             background: None,
+            raw: None,
         }
     }
 
@@ -544,6 +555,10 @@ mod tests {
             let dir = temp_dir("cmd-full-output");
             let long = run_in(&dir, "seq 1 20000");
             assert!(long.truncated);
+            assert!(long.complete.as_ref().unwrap().stdout.contains("\n10000\n"));
+            let wire = serde_json::to_value(&long).unwrap();
+            assert!(wire.get("complete").is_none());
+            assert!(!wire["stdout"].as_str().unwrap().contains("\n10000\n"));
             let saved = std::fs::read_to_string(long.full_output.expect("saved")).unwrap();
             assert_eq!(saved.lines().count(), 20000, "the middle the result dropped is there");
             assert!(saved.contains("\n10000\n"));

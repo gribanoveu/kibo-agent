@@ -67,6 +67,9 @@ pub struct CommandRequest {
     /// The timeout does not apply.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::domain::chat::flexible_args::opt_bool")]
     pub background: Option<bool>,
+    /// Skip semantic filtering only. Capture and preview limits still apply.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::domain::chat::flexible_args::opt_bool")]
+    pub raw: Option<bool>,
 }
 
 impl CommandRequest {
@@ -243,6 +246,16 @@ pub struct CommandOutput {
     /// model can read the middle rather than run the command again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_output: Option<String>,
+    /// Only for a cut foreground result, until the chat loop takes it before
+    /// reporting the result. The saved log cannot be split back unambiguously.
+    #[serde(skip)]
+    pub(crate) complete: Option<Box<CommandStreams>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CommandStreams {
+    pub stdout: String,
+    pub stderr: String,
 }
 
 impl CommandOutput {
@@ -462,6 +475,7 @@ mod tests {
             cwd: None,
             timeout_seconds,
             background: None,
+            raw: None,
         }
     }
 
