@@ -14,7 +14,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use tauri::image::Image;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{IconMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -32,8 +32,7 @@ pub const OPEN: &str = "tray-open";
 pub const RECORD: &str = "tray-record";
 /// The recording's length — disabled, its text ticks in place.
 pub const RECORDING_STATUS: &str = "tray-recording-status";
-/// The microphone checked while it is heard, unchecked while muted; a click
-/// switches it.
+/// The microphone's state as its text — on or off; a click switches it.
 pub const MICROPHONE: &str = "tray-microphone";
 /// Stops the recording under way.
 pub const RECORD_STOP: &str = "tray-record-stop";
@@ -95,6 +94,11 @@ const RECORDING_ICON: Image<'static> = tauri::include_image!("icons/tray-recordi
 /// The recording dot's other half of the blink: the mark without either
 /// (`icons/tray-nostar.svg`).
 const STARLESS_ICON: Image<'static> = tauri::include_image!("icons/tray-nostar.png");
+
+/// The microphone item's icons, colored so they read on a dark and a light
+/// menu alike: the microphone heard, and crossed out while muted.
+const MIC_ICON: Image<'static> = tauri::include_image!("icons/mic.png");
+const MIC_OFF_ICON: Image<'static> = tauri::include_image!("icons/mic-off.png");
 
 /// How often the recording dot blinks — on, off, on.
 const BLINK_EVERY: Duration = Duration::from_millis(500);
@@ -368,7 +372,12 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     match recording {
         Some(state) => {
             let status = MenuItem::with_id(app, RECORDING_STATUS, recording_label(&t("menu.recording"), state.seconds), false, None::<&str>)?;
-            let microphone = CheckMenuItem::with_id(app, MICROPHONE, t("menu.microphone"), true, !state.muted, None::<&str>)?;
+            let (microphone_key, microphone_icon) = if state.muted {
+                ("menu.microphone_off", MIC_OFF_ICON)
+            } else {
+                ("menu.microphone_on", MIC_ICON)
+            };
+            let microphone = IconMenuItem::with_id(app, MICROPHONE, t(microphone_key), true, Some(microphone_icon), None::<&str>)?;
             let stop = MenuItem::with_id(app, RECORD_STOP, t("menu.record_stop"), true, None::<&str>)?;
             keep_status(Some(status.clone()));
             let above = PredefinedMenuItem::separator(app)?;
@@ -497,15 +506,17 @@ mod tests {
         let en = UiLanguage::English;
         let ru = UiLanguage::Russian;
         assert_eq!(label(en, "menu.open"), "Open");
-        assert_eq!(label(en, "menu.close"), "Close");
+        assert_eq!(label(en, "menu.close"), "Quit");
         assert_eq!(label(ru, "menu.open"), "Открыть");
-        assert_eq!(label(ru, "menu.close"), "Закрыть");
+        assert_eq!(label(ru, "menu.close"), "Выход");
         assert_eq!(label(en, "menu.record"), "Start recording");
         assert_eq!(label(ru, "menu.record"), "Начать запись");
-        assert_eq!(label(en, "menu.microphone"), "Microphone");
-        assert_eq!(label(ru, "menu.microphone"), "Микрофон");
-        assert_eq!(label(en, "menu.record_stop"), "Stop");
-        assert_eq!(label(ru, "menu.record_stop"), "Стоп");
+        assert_eq!(label(en, "menu.microphone_on"), "Microphone on");
+        assert_eq!(label(en, "menu.microphone_off"), "Microphone off");
+        assert_eq!(label(ru, "menu.microphone_on"), "Микрофон включен");
+        assert_eq!(label(ru, "menu.microphone_off"), "Микрофон выключен");
+        assert_eq!(label(en, "menu.record_stop"), "Stop recording");
+        assert_eq!(label(ru, "menu.record_stop"), "Остановить запись");
         // The app menu's own Quit keeps the app's name.
         assert_eq!(label(en, "menu.quit"), "Quit Kibo Agent");
         assert_eq!(label(ru, "menu.quit"), "Завершить Kibo Agent");

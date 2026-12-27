@@ -37,7 +37,8 @@ const MENU_KEYS: &[&str] = &[
     "menu.select_all",
     "menu.fullscreen",
     "menu.minimize",
-    "menu.microphone",
+    "menu.microphone_on",
+    "menu.microphone_off",
     "menu.open",
     "menu.close",
     "menu.record",
@@ -180,8 +181,8 @@ mod tests {
         assert_eq!(get(UiLanguage::English, "menu.zoom"), "Zoom");
         assert_eq!(get(UiLanguage::English, "menu.open"), "Open");
         assert_eq!(get(UiLanguage::Russian, "menu.open"), "Открыть");
-        assert_eq!(get(UiLanguage::English, "menu.close"), "Close");
-        assert_eq!(get(UiLanguage::Russian, "menu.close"), "Закрыть");
+        assert_eq!(get(UiLanguage::English, "menu.close"), "Quit");
+        assert_eq!(get(UiLanguage::Russian, "menu.close"), "Выход");
         assert_eq!(get(UiLanguage::English, "menu.fullscreen"), "Toggle Full Screen");
         assert_eq!(get(UiLanguage::Russian, "menu.file"), "Файл");
         assert_eq!(get(UiLanguage::Russian, "menu.quit"), "Завершить Kibo Agent");
