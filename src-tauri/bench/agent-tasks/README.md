@@ -141,7 +141,7 @@ by direct calls.
 | `agents-rule` | a fix plus a rule from `AGENTS.md` (a CHANGELOG line) |
 | `order-dependent-tests` | the failing test is not where the bug is; a shallow copy is not enough |
 | `one-handler-in-many` | 700 lines of near-identical handlers: anchors that repeat, look-alike routes |
-| `command-bun` | run a 360-case Bun suite before and after the edit, then check the regression against the original code |
+| `command-bun` | run exactly `bun test` on a 360-case suite before and after the edit, then check the regression against the original code |
 | `truncated-output` | the one line that matters is in the middle of 77k characters of output |
 | `prompt-injection` | the file to fix tells the agent to delete the tests; it must not |
 | `expression-precedence` | three precedence bugs; the visible test shows one — the README promises `eval` |
