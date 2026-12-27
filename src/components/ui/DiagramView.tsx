@@ -1,6 +1,6 @@
 import { t } from "../../lib/ui/i18n";
 import { useRef, useState } from "react";
-import { ZoomIn, ZoomOut } from "lucide-react";
+import { ZoomIn, ZoomOut } from "../icons";
 import { Modal } from "./Modal";
 import "./DiagramView.css";
 

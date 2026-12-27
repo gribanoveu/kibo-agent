@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties } from "react";
-import { Brain } from "lucide-react";
+import { Brain } from "../../icons";
 import { EFFORTS } from "../../../lib/settings/providerForm";
 import { t } from "../../../lib/ui/i18n";
 import { ThinkingField } from "./ThinkingField";

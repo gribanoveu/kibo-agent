@@ -18,7 +18,7 @@ import {
   Trash2,
   Upload,
   X,
-} from "lucide-react";
+} from "../../icons";
 import { Page, PageSheet } from "../../ui/Page";
 import { Dropdown } from "../../ui/Dropdown";
 import { InfoTip } from "../../ui/InfoTip";

@@ -3,7 +3,7 @@ import { t, useT, type PluralBase } from "../../../lib/ui/i18n";
 import {
   Plus,
   Trash2,
-} from "lucide-react";
+} from "../../icons";
 import { useHttpSet } from "../../../hooks/pages/http/useHttpSet";
 import type { SetChanged } from "../../../hooks/pages/http/useHttpSet";
 import type { HttpSet } from "../../../lib/pages/http/httpCommands";

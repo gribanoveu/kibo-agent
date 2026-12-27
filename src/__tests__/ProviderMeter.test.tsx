@@ -180,7 +180,7 @@ describe("ProviderMeterRows", () => {
     }
     // A window wears a clock that fades with what is left of it — not the generic gauge.
     const windowIcon = screen.getByText("Quota · 5 hours").closest(".provider-meter-row")!.querySelector("svg")!;
-    expect(windowIcon.getAttribute("class")).toContain("lucide-clock-fading");
+    expect(windowIcon.getAttribute("class")).toContain("icon-clock-fading");
     for (const value of ["70%", "0%", "88%"]) expect(screen.getByText(value)).toBeTruthy();
     expect(screen.queryByRole("progressbar")).toBeNull();
 

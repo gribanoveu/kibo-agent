@@ -1,4 +1,4 @@
-import { CornerDownLeft, GitCommitHorizontal, GitFork, GitPullRequest, ListChecks, MessageSquarePlus, RefreshCw, SearchCheck, Trash2 } from "lucide-react";
+import { CornerDownLeft, GitCommitHorizontal, GitFork, GitPullRequest, ListChecks, MessageSquarePlus, RefreshCw, SearchCheck, Trash2 } from "../../icons";
 import type { Offer, OfferKind } from "../../../lib/chat/offer";
 import { t, type MessageKey } from "../../../lib/ui/i18n";
 import "./OfferCards.css";

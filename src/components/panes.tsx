@@ -11,7 +11,8 @@ import {
   FileDiff,
   Store,
   Webhook,
-} from "lucide-react";
+  type Icon,
+} from "./icons";
 import { ChangesPanel } from "./workspace/git/ChangesPanel";
 import { FilesPanel } from "./workspace/files/FilesPanel";
 import { ItemList } from "./ui/ItemList";
@@ -96,7 +97,7 @@ export type Dock = "right" | "bottom";
 export type PaneDef = {
   id: AsideTab;
   label: MessageKey;
-  icon: typeof FileDiff;
+  icon: Icon;
   dock: Dock;
   /** Drawn without the dock's heading and close button: its own button in the chat header names it and closes it. */
   headless?: boolean;

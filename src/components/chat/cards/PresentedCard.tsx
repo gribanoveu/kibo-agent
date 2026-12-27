@@ -1,5 +1,5 @@
 import { t } from "../../../lib/ui/i18n";
-import { AppWindow, RotateCcw } from "lucide-react";
+import { AppWindow, RotateCcw } from "../../icons";
 import type { Presented } from "../../../lib/pages/artifacts/prototype";
 import "./PresentedCard.css";
 

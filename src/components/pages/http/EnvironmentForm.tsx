@@ -9,7 +9,7 @@ import {
   LockOpen,
   Plus,
   Trash2,
-} from "lucide-react";
+} from "../../icons";
 import { Dropdown } from "../../ui/Dropdown";
 import { InfoTip } from "../../ui/InfoTip";
 import {

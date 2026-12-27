@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ChevronRight, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Pencil, Plus, Search, Trash2 } from "../icons";
 import type { PanelItem } from "../../types";
 import "./ItemList.css";
 import { t, useT } from "../../lib/ui/i18n";

@@ -356,17 +356,17 @@ describe("the permission menu", () => {
     const word = () => document.querySelector(".composer-approve .composer-chip-icon")?.textContent;
 
     const first = composer("agent", () => {}, "ask");
-    expect(icon()?.contains("lucide-hand")).toBe(true);
+    expect(icon()?.contains("icon-hand")).toBe(true);
     expect(word()).toBe("Will ask");
     first.unmount();
 
     const second = composer("agent", () => {}, "auto");
-    expect(icon()?.contains("lucide-shield-check")).toBe(true);
+    expect(icon()?.contains("icon-shield-check")).toBe(true);
     expect(word()).toBe("Auto");
     second.unmount();
 
     composer("agent", () => {}, "full");
-    expect(icon()?.contains("lucide-shield-off")).toBe(true);
+    expect(icon()?.contains("icon-shield-off")).toBe(true);
     expect(word()).toBe("Full access");
     expect(document.querySelector(".composer-approve")?.classList.contains("full")).toBe(true);
   });

@@ -33,7 +33,7 @@ import { useChatRouting } from "./hooks/chat/useChatRouting";
 import { useComposerCommands } from "./hooks/chat/useComposerCommands";
 import { ChatSwitcher } from "./components/chat/ChatSwitcher";
 import { Toast } from "./components/ui/Toast";
-import { History, PanelLeft, Plus } from "lucide-react";
+import { History, PanelLeft, Plus } from "./components/icons";
 import { Titlebar } from "./components/window/Titlebar";
 import { shortcutText } from "./lib/shortcuts";
 import { useAgentTurn } from "./hooks/chat/useAgentTurn";

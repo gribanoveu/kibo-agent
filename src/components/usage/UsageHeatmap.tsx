@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays } from "../icons";
 import { useUsage } from "../../hooks/usage/useUsage";
 import {
   HEATMAP_WEEKS,

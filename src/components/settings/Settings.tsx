@@ -1,5 +1,5 @@
 import { Fragment, useState, type ComponentProps } from "react";
-import { Activity, Bell, Bot, Check, Gauge, GitPullRequest, Globe, Languages, Palette, Shield, ShieldCheck, ShipWheel, Sparkles } from "lucide-react";
+import { Activity, Bell, Bot, Check, Gauge, GitPullRequest, Globe, Languages, Palette, Shield, ShieldCheck, ShipWheel, Sparkles } from "../icons";
 import { ProviderSettings } from "./providers/ProviderSettings";
 import { InfoTip } from "../ui/InfoTip";
 import { Switch } from "../ui/Switch";

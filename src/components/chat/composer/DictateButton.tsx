@@ -1,4 +1,4 @@
-import { Loader2, Mic, MicOff, Square } from "lucide-react";
+import { Loader2, Mic, MicOff, Square } from "../../icons";
 import { Dropdown } from "../../ui/Dropdown";
 import { DEFAULT_MIC, micOptions } from "../../../lib/pages/meetings/meeting";
 import { t } from "../../../lib/ui/i18n";

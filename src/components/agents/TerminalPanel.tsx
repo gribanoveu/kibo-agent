@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, X } from "../icons";
 import { AgentList } from "./AgentList";
 import { ProcessList } from "./ProcessList";
 import { useAgents } from "../../hooks/agents/useAgents";

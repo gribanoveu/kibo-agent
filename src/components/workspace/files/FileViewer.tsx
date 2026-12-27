@@ -1,6 +1,6 @@
 import { t, useT, type MessageKey } from "../../../lib/ui/i18n";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "../../icons";
 import { useFileSave } from "../../../hooks/workspace/useFileSave";
 import { useFileView } from "../../../hooks/workspace/useFileView";
 import { fileRows, paintRows, type Painted } from "../../../lib/workspace/diffRows";

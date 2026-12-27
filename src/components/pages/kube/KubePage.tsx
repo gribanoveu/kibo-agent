@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Box, ChevronDown, ChevronRight, FileCode, FileCog, Layers, ListTree, Minus, Pause, Play, Plus, RefreshCw, Rocket, RotateCw, Save, Search, Server, Terminal, X } from "lucide-react";
+import { AlertTriangle, Box, ChevronDown, ChevronRight, FileCode, FileCog, Layers, ListTree, Minus, Pause, Play, Plus, RefreshCw, Rocket, RotateCw, Save, Search, Server, Terminal, X } from "../../icons";
 import { CodeEditor } from "../../workspace/files/CodeEditor";
 import { Dropdown } from "../../ui/Dropdown";
 import { KubernetesIcon } from "./KubernetesIcon";
