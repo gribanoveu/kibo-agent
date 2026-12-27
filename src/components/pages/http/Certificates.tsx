@@ -9,7 +9,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
-} from "lucide-react";
+} from "../../icons";
 import { InfoTip } from "../../ui/InfoTip";
 import { useHttpCerts } from "../../../hooks/pages/http/useHttpCerts";
 import { pemFromBytes } from "../../../lib/settings/providerForm";

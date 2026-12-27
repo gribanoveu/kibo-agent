@@ -1,4 +1,4 @@
-import { ClockFading, Gauge, Wallet } from "lucide-react";
+import { ClockFading, Gauge, Wallet } from "../../icons";
 import { t } from "../../../lib/ui/i18n";
 import { allowanceRows, balanceText, balanceTitle, type ProviderMeter } from "../../../lib/settings/providerMeter";
 import { InfoTip } from "../../ui/InfoTip";

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Copy, SquareKanban, Trash2, X } from "lucide-react";
+import { Copy, SquareKanban, Trash2, X } from "../../icons";
 import { PageSheet } from "../../ui/Page";
 import { t, useT, type MessageKey, locale } from "../../../lib/ui/i18n";
 import { Dropdown } from "../../ui/Dropdown";

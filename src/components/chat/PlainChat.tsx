@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, Globe, MessagesSquare, MousePointerClick, SendHorizontal, ShipWheel, Square, X, type LucideIcon } from "lucide-react";
+import { AppWindow, Globe, MessagesSquare, MousePointerClick, SendHorizontal, ShipWheel, Square, X, type Icon } from "../icons";
 import { AttachImagesButton } from "./composer/AttachImagesButton";
 import { ComposerSettings } from "./composer/ComposerSettings";
 import { KubePanel } from "../pages/kube/KubePanel";
@@ -31,7 +31,7 @@ import { roleDescription, roleName } from "../../lib/chat/chatRoleText";
 
 
 /** Each role's sign, on its chip under the message box. */
-const ROLE_ICONS: Record<ChatRoleId, LucideIcon> = {
+const ROLE_ICONS: Record<ChatRoleId, Icon> = {
   assistant: MessagesSquare,
   kubernetes: ShipWheel,
   prototype: AppWindow,

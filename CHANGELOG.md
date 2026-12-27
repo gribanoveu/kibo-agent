@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-27 The app's icons are now LunIcons (outline style) instead of Lucide.
+
 ## v0.21.0 — 2026-12-26
 
 - 2026-12-26 Board is on for everyone and no longer has a card in the Catalog: its cards and the model's `board` tool come with the app.

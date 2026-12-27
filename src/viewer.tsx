@@ -12,7 +12,7 @@ import "./viewer.css";
 import { Markdown } from "./components/ui/Markdown";
 import { Titlebar } from "./components/window/Titlebar";
 import { useTheme } from "./hooks/settings/useTheme";
-import { AArrowDown, AArrowUp } from "lucide-react";
+import { AArrowDown, AArrowUp } from "./components/icons";
 import { useShortcuts } from "./hooks/ui/useShortcuts";
 import { useViewerTextSize } from "./hooks/settings/useViewerTextSize";
 import { shortcutText } from "./lib/shortcuts";

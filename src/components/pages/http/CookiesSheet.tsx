@@ -1,7 +1,7 @@
 import { t, useT } from "../../../lib/ui/i18n";
 import {
   X,
-} from "lucide-react";
+} from "../../icons";
 import { useHttpCookies } from "../../../hooks/pages/http/useHttpCookies";
 
 

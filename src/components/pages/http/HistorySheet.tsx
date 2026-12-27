@@ -4,7 +4,7 @@ import {
   Bot,
   ChevronDown,
   ChevronRight,
-} from "lucide-react";
+} from "../../icons";
 import { CodeEditor } from "../../workspace/files/CodeEditor";
 import type { HttpHistoryEntry, HttpOutcome } from "../../../lib/pages/http/httpCommands";
 import {

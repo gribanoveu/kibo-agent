@@ -12,7 +12,7 @@ import {
   Trash2,
   WandSparkles,
   X,
-} from "lucide-react";
+} from "../../icons";
 import { CodeEditor } from "../../workspace/files/CodeEditor";
 import { Dropdown } from "../../ui/Dropdown";
 import { PanelResizeHandle } from "../../ui/PanelResizeHandle";

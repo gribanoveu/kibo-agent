@@ -1,7 +1,7 @@
 import { t, type MessageKey } from "../../lib/ui/i18n";
 import { useEffect, useState } from "react";
 import { openExternal } from "../../lib/window/window";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink } from "../icons";
 import { useWebSearchKey } from "../../hooks/settings/useWebSearchKey";
 import { describeUsage, type WebSearchBackend, type WebSearchPlace } from "../../lib/settings/settings";
 import "./WebSearchSettings.css";

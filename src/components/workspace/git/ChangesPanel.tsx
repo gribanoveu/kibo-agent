@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Loader2, Minus, Plus, Sparkles } from "lucide-react";
+import { Loader2, Minus, Plus, Sparkles } from "../../icons";
 import { useStaging } from "../../../hooks/workspace/useStaging";
 import type { ChangedFile, FileTarget } from "../../../lib/workspace/git";
 import { useGitHistory } from "../../../hooks/workspace/useGitHistory";

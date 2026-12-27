@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Database, MessagesSquare, Plus, Radio, RefreshCw, Search, Send, Settings2, Star } from "lucide-react";
+import { ArrowLeft, Check, Database, MessagesSquare, Plus, Radio, RefreshCw, Search, Send, Settings2, Star } from "../../icons";
 import "./KafkaPage.css";
 import { Modal } from "../../ui/Modal";
 import { CopyAction } from "../../ui/CopyAction";

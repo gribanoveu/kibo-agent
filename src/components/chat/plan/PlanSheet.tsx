@@ -1,5 +1,5 @@
 import { t } from "../../../lib/ui/i18n";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList } from "../../icons";
 import { PageSheet } from "../../ui/Page";
 import { PlanPanel } from "./PlanPanel";
 

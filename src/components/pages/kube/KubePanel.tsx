@@ -1,4 +1,4 @@
-import { FileCog, Layers, PencilLine, Server } from "lucide-react";
+import { FileCog, Layers, PencilLine, Server } from "../../icons";
 import { ComposerPanel, PanelLine, PanelSwitch, panelRow } from "../../chat/composer/ComposerSettings";
 import { Dropdown } from "../../ui/Dropdown";
 import type { KubeconfigsState } from "../../../hooks/pages/kube/useKubeconfigs";

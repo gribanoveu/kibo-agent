@@ -1,0 +1,10 @@
+import type { SVGProps } from "react";
+
+export function InboxIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="4"/>
+      <path d="M3 13H6.46A1 1 0 0 1 7.3 13.45L8.7 15.55A1 1 0 0 0 9.54 16H14.46A1 1 0 0 0 15.3 15.55L16.7 13.45A1 1 0 0 1 17.54 13H21"/>
+    </svg>
+  );
+}

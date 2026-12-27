@@ -9,7 +9,7 @@ import {
   FolderOpen,
   Layers,
   MoreHorizontal,
-} from "lucide-react";
+} from "../../icons";
 import { Dropdown } from "../../ui/Dropdown";
 import type { HttpScriptDraft, HttpScriptState } from "../../../lib/pages/http/httpCommands";
 import {
