@@ -37,8 +37,12 @@ const MENU_KEYS: &[&str] = &[
     "menu.select_all",
     "menu.fullscreen",
     "menu.minimize",
+    "menu.microphone",
     "menu.open",
     "menu.close",
+    "menu.record",
+    "menu.record_stop",
+    "menu.recording",
     "menu.zoom",
 ];
 

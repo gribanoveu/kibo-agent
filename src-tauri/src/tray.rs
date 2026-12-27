@@ -6,16 +6,19 @@
 //! 18 pt height `tray-icon` gives it:
 //! `magick -background none -density 600 icons/tray.svg -resize x36 -depth 8 -define png:color-type=6 PNG32:icons/tray.png`
 
+use std::any::Any;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
+
+use crate::services::pages::meeting_notes::MeetingNotes;
 
 /// The tray icon's id: the one `install` builds and `rebuild` finds again.
 pub const ID: &str = "main";
@@ -25,11 +28,65 @@ pub const ID: &str = "main";
 /// `lib.rs`.
 pub const OPEN: &str = "tray-open";
 
+/// Starts a meeting recording while nothing is recorded.
+pub const RECORD: &str = "tray-record";
+/// The recording's length — disabled, its text ticks in place.
+pub const RECORDING_STATUS: &str = "tray-recording-status";
+/// The microphone checked while it is heard, unchecked while muted; a click
+/// switches it.
+pub const MICROPHONE: &str = "tray-microphone";
+/// Stops the recording under way.
+pub const RECORD_STOP: &str = "tray-record-stop";
+
 /// The idle icon: the mark with its white star (`icons/tray.svg`).
 const ICON: Image<'static> = tauri::include_image!("icons/tray.png");
 
 /// A turn running: the star in orange (`icons/tray-busy.svg`).
 const BUSY_ICON: Image<'static> = tauri::include_image!("icons/tray-busy.png");
+
+/// The status line's item while a meeting records, so its text ticks without
+/// rebuilding the menu — a rebuild would close the menu under the cursor.
+static STATUS: Mutex<Option<Box<dyn Any + Send + Sync>>> = Mutex::new(None);
+
+fn keep_status<R: Runtime>(item: Option<MenuItem<R>>) {
+    if let Ok(mut slot) = STATUS.lock() {
+        *slot = item.map(|item| Box::new(item) as Box<dyn Any + Send + Sync>);
+    }
+}
+
+/// Puts the recording's length into the status line, once per tick.
+fn tick_status<R: Runtime>(app: &AppHandle<R>, seconds: f32) {
+    let Ok(slot) = STATUS.lock() else {
+        return;
+    };
+    let Some(item) = slot.as_ref().and_then(|item| item.downcast_ref::<MenuItem<R>>()) else {
+        return;
+    };
+    let name = app.package_info().name.clone();
+    let texts = crate::menu::texts(crate::menu::current_language(), &name);
+    let pattern = texts
+        .iter()
+        .find(|(key, _)| *key == "menu.recording")
+        .map(|(_, text)| text.clone())
+        .unwrap_or_default();
+    let _ = item.set_text(recording_label(&pattern, seconds));
+}
+
+/// Seconds as a recording reads them: 1:50, and 1:05:09 past an hour.
+fn format_elapsed(seconds: f32) -> String {
+    let total = if seconds > 0.0 { seconds.floor() as u64 } else { 0 };
+    let (hours, minutes, secs) = (total / 3600, (total % 3600) / 60, total % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{secs:02}")
+    } else {
+        format!("{minutes}:{secs:02}")
+    }
+}
+
+/// The `menu.recording` text with the length filled in.
+fn recording_label(pattern: &str, seconds: f32) -> String {
+    pattern.replace("{time}", &format_elapsed(seconds))
+}
 
 /// A meeting being recorded, the dot lit: a red dot where the star was
 /// (`icons/tray-recording.svg`).
@@ -135,10 +192,46 @@ impl<R: Runtime> Drop for Busy<R> {
     }
 }
 
-/// A meeting recording started (`on`) or ended.
+/// A meeting recording started (`on`) or ended: the icon and the menu both
+/// follow it.
 pub fn recording<R: Runtime>(app: &AppHandle<R>, on: bool) {
     RECORDING.store(on, Ordering::Relaxed);
+    let _ = rebuild(app);
     refresh(app);
+}
+
+/// Answers the clicks of the items only the tray has; false for any other id.
+pub fn menu_clicked<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
+    if !matches!(id, RECORD | RECORD_STOP | MICROPHONE) {
+        return false;
+    }
+    let app = app.clone();
+    let id = id.to_string();
+    tauri::async_runtime::spawn(async move {
+        let Some(notes) = app.try_state::<Arc<MeetingNotes>>().map(|notes| notes.inner().clone()) else {
+            return;
+        };
+        match id.as_str() {
+            RECORD => {
+                if let Err(e) = crate::commands::agents::meeting::record_start(&app, notes).await {
+                    eprintln!("the recording did not start from the menu bar: {e}");
+                }
+            }
+            RECORD_STOP => {
+                if let Err(e) = crate::commands::agents::meeting::record_stop(&app, notes).await {
+                    eprintln!("the recording did not stop from the menu bar: {e}");
+                }
+            }
+            MICROPHONE => {
+                let muted = notes.recording().map(|recording| recording.muted).unwrap_or(false);
+                if let Err(e) = crate::commands::agents::meeting::record_mute(&app, notes, !muted).await {
+                    eprintln!("the microphone did not switch from the menu bar: {e}");
+                }
+            }
+            _ => {}
+        }
+    });
+    true
 }
 
 /// Puts the icon in the state the counters ask for.
@@ -167,6 +260,14 @@ fn start_blink<R: Runtime>(app: &AppHandle<R>) {
     let blink = spawn_blink(BLINK_EVERY, move || {
         lit = !lit;
         set_icon(&app, if lit { RECORDING_ICON } else { STARLESS_ICON });
+        // The status line moves with the recording, on the same tick.
+        let seconds = app
+            .try_state::<Arc<MeetingNotes>>()
+            .and_then(|notes| notes.recording())
+            .map(|recording| recording.seconds);
+        if let Some(seconds) = seconds {
+            tick_status(&app, seconds);
+        }
     });
     *slot = Some(blink);
 }
@@ -253,6 +354,7 @@ pub fn rebuild<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     tray.set_menu(Some(menu(app)?))
 }
 
+/// Start recording, or the recording's length, microphone and Stop; then
 /// Open and Close, in the interface language.
 fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let name = app.package_info().name.clone();
@@ -260,21 +362,33 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let t = |key: &str| -> String {
         texts.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()).unwrap_or_else(|| key.to_string())
     };
-    Menu::with_items(
-        app,
-        &[
-            &MenuItem::with_id(app, OPEN, t("menu.open"), true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, crate::menu::QUIT, t("menu.close"), true, None::<&str>)?,
-        ],
-    )
+    let open = MenuItem::with_id(app, OPEN, t("menu.open"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, crate::menu::QUIT, t("menu.close"), true, None::<&str>)?;
+    let recording = app.try_state::<Arc<MeetingNotes>>().and_then(|notes| notes.recording());
+    match recording {
+        Some(state) => {
+            let status = MenuItem::with_id(app, RECORDING_STATUS, recording_label(&t("menu.recording"), state.seconds), false, None::<&str>)?;
+            let microphone = CheckMenuItem::with_id(app, MICROPHONE, t("menu.microphone"), true, !state.muted, None::<&str>)?;
+            let stop = MenuItem::with_id(app, RECORD_STOP, t("menu.record_stop"), true, None::<&str>)?;
+            keep_status(Some(status.clone()));
+            let above = PredefinedMenuItem::separator(app)?;
+            let below = PredefinedMenuItem::separator(app)?;
+            Menu::with_items(app, &[&status, &above, &microphone, &stop, &below, &open, &quit])
+        }
+        None => {
+            let record = MenuItem::with_id(app, RECORD, t("menu.record"), true, None::<&str>)?;
+            keep_status::<R>(None);
+            let above = PredefinedMenuItem::separator(app)?;
+            let below = PredefinedMenuItem::separator(app)?;
+            Menu::with_items(app, &[&record, &above, &open, &below, &quit])
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::ui::settings::UiLanguage;
-    use std::sync::Arc;
 
     /// Polls a condition with a deadline — a thread's ticks arrive when the
     /// runner gets to them, not when a fixed pause would end.
@@ -360,6 +474,20 @@ mod tests {
         assert_eq!(ticks.load(Ordering::Relaxed), seen);
     }
 
+    /// The recording's length reads as minutes and seconds, and fills the
+    /// catalog's line.
+    #[test]
+    fn a_recording_label_shows_minutes_and_seconds() {
+        assert_eq!(format_elapsed(0.0), "0:00");
+        assert_eq!(format_elapsed(59.9), "0:59");
+        assert_eq!(format_elapsed(110.4), "1:50");
+        assert_eq!(format_elapsed(3600.0), "1:00:00");
+        assert_eq!(format_elapsed(3725.0), "1:02:05");
+        assert_eq!(format_elapsed(-3.0), "0:00");
+        assert_eq!(recording_label("Запись — {time}", 110.0), "Запись — 1:50");
+        assert_eq!(recording_label("Recording — {time}", 65.0), "Recording — 1:05");
+    }
+
     /// The tray menu's two labels are the catalog's, the app's name in them.
     #[test]
     fn the_tray_menu_speaks_both_languages() {
@@ -372,6 +500,12 @@ mod tests {
         assert_eq!(label(en, "menu.close"), "Close");
         assert_eq!(label(ru, "menu.open"), "Открыть");
         assert_eq!(label(ru, "menu.close"), "Закрыть");
+        assert_eq!(label(en, "menu.record"), "Start recording");
+        assert_eq!(label(ru, "menu.record"), "Начать запись");
+        assert_eq!(label(en, "menu.microphone"), "Microphone");
+        assert_eq!(label(ru, "menu.microphone"), "Микрофон");
+        assert_eq!(label(en, "menu.record_stop"), "Stop");
+        assert_eq!(label(ru, "menu.record_stop"), "Стоп");
         // The app menu's own Quit keeps the app's name.
         assert_eq!(label(en, "menu.quit"), "Quit Kibo Agent");
         assert_eq!(label(ru, "menu.quit"), "Завершить Kibo Agent");

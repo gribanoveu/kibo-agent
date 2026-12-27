@@ -1,6 +1,6 @@
 # Иконка в меню-баре macOS: приложение живёт в строке состояния
 
-План, MB-1…MB-4 сделаны (2026-12-27; в запущенном приложении проверено пользователем: иконка видна, левый клик в полноэкранном режиме прятал окно — исправлено, теперь оба клика открывают меню; пункты переименованы в «Открыть» / «Закрыть»; ход — оранжевая звезда, запись встречи — мигающая красная точка (запись в приоритете), в живую ещё не проверялось). Рядом с батареей и Wi‑Fi появляется иконка Kibo Agent: клик —
+План, MB-1…MB-5 сделаны (2026-12-27; в запущенном приложении проверено пользователем: иконка видна, левый клик в полноэкранном режиме прятал окно — исправлено, теперь оба клика открывают меню; пункты переименованы в «Открыть» / «Закрыть»; ход — оранжевая звезда, запись встречи — мигающая красная точка (запись в приоритете), пункт «Начать запись» и строка записи с микрофоном и «Стоп» — в живую ещё не проверялись). Рядом с батареей и Wi‑Fi появляется иконка Kibo Agent: клик —
 левый или правый, одно и то же меню «Открыть» / «Закрыть» на языке интерфейса, а закрытие окна крестиком больше не завершает приложение — оно остаётся
 в меню-баре. Строится на встроенном `tauri::tray`; с нуля — только иконка, модуль и
 обработка закрытия окна.
@@ -144,16 +144,43 @@ crate::tray::busy(&app);`.
 пользователя, оранжевой звезды нет; если идёт запись, точка продолжает мигать. Ручная
 компакция (`chat_compact`/`plain_chat_compact`) — не ход и значок не трогает.
 
+### 9. Запись из меню трея: начать, длина, микрофон, стоп
+
+Без записи первый пункт — «Начать запись» (`menu.record`, id `tray::RECORD`), зовёт тот же
+путь, что команда `meeting_record_start`. Идёт запись — вместо него три пункта:
+- «Запись — 1:50» (`menu.recording` с `{time}`, id `tray::RECORDING_STATUS`) — выключен,
+  длина читается из `MeetingNotes::recording().seconds`, формат `m:ss`, после часа
+  `h:mm:ss` (`format_elapsed`/`recording_label`);
+- «Микрофон» (`menu.microphone`, id `tray::MICROPHONE`) — `CheckMenuItem`, галочка =
+  микрофон слышен (`!muted`), клик перекидывает `meeting_record_mute(!muted)`;
+- «Стоп» (`menu.record_stop`, id `tray::RECORD_STOP`) — `meeting_record_stop`.
+
+Нативный пункт меню не может держать три кнопки в строке, поэтому строка длины —
+отдельный выключенный пункт, а микрофон и стоп — пункты под ним.
+
+Структура меню меняется только при старте/остановке записи (`tray::recording` теперь
+зовёт `rebuild`) и при смене языка; длину обновляет та же поток-мигалка (тик 500 мс):
+она берёт `MenuItem` из `STATUS` (стёртый `Box<dyn Any>`) и зовёт `set_text` — пересборка
+меню каждый тик закрывала бы открытое меню под курсором. Смена микрофона из меню или
+со страницы тоже пересобирает меню (галочка) — `record_mute` в `meeting.rs`.
+
+Клик по пунктам трея разбирает `tray::menu_clicked`, его зовёт `on_menu_event` в
+`lib.rs`; работа идёт в `tauri::async_runtime::spawn`, ошибки — в stderr. Команды
+`meeting_record_start`/`stop`/`mute` теперь тонкие обёртки над `record_start`/`record_stop`/
+`record_mute` в `meeting.rs`, общими для страницы и меню.
+
 ## Слои
 
 - `src-tauri/src/tray.rs` — macOS-only, как `menu.rs`: сборка иконки и меню,
   `Quitting` и `on_close`, `install`, `rebuild`, `look`/`busy`/`Busy`/`recording`/
-  `refresh`/`Blink` — значок на время хода и записи. Чистые кусочки (`on_close`,
-  `look`, `Running`, тексты пунктов) — под тестами.
+  `refresh`/`Blink` — значок на время хода и записи; `menu_clicked`, `STATUS`/`tick_status`,
+  `format_elapsed`/`recording_label` — пункты записи. Чистые кусочки (`on_close`,
+  `look`, `Running`, `format_elapsed`, `recording_label`, тексты пунктов) — под тестами.
 - `src-tauri/src/commands/chat/chat.rs` и `plain_chat.rs` — `let _busy =
   crate::tray::busy(&app)` в `run_off_the_event_loop` и `run_turn` (только macOS).
 - `src-tauri/src/commands/agents/meeting.rs` — `tray::recording(&app, true/false)` на
-  запуск/останов записи и на `RecordingEnded` в синке `meeting_event_sink`; `commands/window/features.rs`
+  запуск/останов записи и на `RecordingEnded` в синке `meeting_event_sink`; общие
+  `record_start`/`record_stop`/`record_mute` для команд и меню; `commands/window/features.rs`
   — снятие флага при выключении Meeting notes.
 - `src-tauri/src/menu.rs` — `menu.open` в `MENU_KEYS`, `pub(crate)` доступ к текстам и
   текущему языку.
@@ -195,6 +222,14 @@ crate::tray::busy(&app);`.
 `turns_are_counted_across_passes`, `a_recording_wins_over_a_turn`,
 `the_blink_ticks_until_stopped`; мутации: приоритет `look` (ход перебивает запись), `any()` `> 0` → `>= 0`, `finish` `fetch_sub` → `fetch_add`, выпавший `tick()` в `spawn_blink` — все пойманы. В живую не проверялось
 (нужен запущенный ход, запись встречи и взгляд на меню-бар).
+
+**MB-5. Запись из меню трея — сделано.** Ключи `menu.record`/`menu.recording`/`menu.microphone`/`menu.record_stop`
+в обоих каталогах и `MENU_KEYS`; `tray.rs`: пункты, `STATUS`/`tick_status`,
+`format_elapsed`/`recording_label`, `menu_clicked`; `meeting.rs` — общие `record_*`;
+`lib.rs` — `menu_clicked` в `on_menu_event`. Тест
+`a_recording_label_shows_minutes_and_seconds`, метки новых пунктов в тесте языка;
+мутации: `floor` → `round`, минуты после часа без `% 3600`, `hours > 1`, `replace`
+выпал — все пойманы. В живую не проверялось.
 
 ## Вне плана
 

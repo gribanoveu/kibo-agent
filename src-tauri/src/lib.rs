@@ -137,6 +137,9 @@ pub fn run() {
             open_main(app);
             return;
         }
+        if tray::menu_clicked(app, event.id().as_ref()) {
+            return;
+        }
         if event.id() == menu::QUIT {
             // This close is the app's own: the close button would only hide
             // the window in the menu bar.
