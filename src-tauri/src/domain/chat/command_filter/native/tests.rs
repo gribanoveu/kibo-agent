@@ -169,3 +169,32 @@ fn no_rewrite_for_machine_formats_unrecognized_commands_or_larger_results() {
         assert!(filter(command, text, "", code).is_none(), "{command}");
     }
 }
+
+#[test]
+fn only_a_final_standalone_stderr_merge_is_accepted_for_build_reports() {
+    let plain = shorter("bun test", BUN, "", 1);
+    for cmd in ["bun test 2>&1", "bun test\t2>&1  "] {
+        assert_eq!(shorter(cmd, BUN, "", 1), plain);
+    }
+    for cmd in [
+        "bun test2>&1",
+        "bun test 2>&1 | tail",
+        "bun test 2>&1 && echo ok",
+        "bun test 2>&1 2>&1",
+        "bun test > log 2>&1",
+        "bun test 2>&1\n",
+        "bun test 2>&1 -u",
+        "bun test '2>&1'",
+        "bun test 1>&2",
+        "bun test 2>&1; pwd",
+    ] {
+        assert!(filter(cmd, BUN, "", 1).is_none(), "{cmd}");
+    }
+    assert!(filter("git diff 2>&1", DIFF, "", 0).is_none());
+    assert!(filter("gcc 2>&1", "warning", "", 0).is_none());
+    assert_eq!(
+        shorter("cargo test 2>&1", CARGO, "", 1).filter,
+        "cargo-test"
+    );
+    assert_eq!(shorter("tsc 2>&1", TSC, "", 1).filter, "tsc");
+}

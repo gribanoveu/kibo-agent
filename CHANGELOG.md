@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-27 Command output compression now supports Maven and Gradle builds, Spring Boot through their wrappers, and trailing `2>&1` for Bun, Cargo, TypeScript, Maven and Gradle.
+
 - 2026-12-27 The agent can send shorter command results to the model while keeping the full log. Turn off command output compression in the Catalog or skip it for a single call with `raw: true`.
 
 ## v0.21.0 — 2026-12-26

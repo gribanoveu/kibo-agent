@@ -1,6 +1,8 @@
 //! Built-in handlers take precedence over the TOML catalog. A recognized tool
 //! with an unfamiliar output format falls back to its original streams.
 mod git;
+mod jvm;
+pub(super) use jvm::launcher;
 
 use super::{FilteredOutput, ANSI};
 use regex::Regex;
@@ -11,6 +13,8 @@ pub(super) enum Handler {
     Cargo,
     Bun,
     TypeScript,
+    Maven,
+    Gradle,
     Status,
     Diff,
     Log,
@@ -41,8 +45,16 @@ impl Handler {
                     _ => None,
                 }
             }
-            _ => None,
+            [exe, args @ ..] => jvm::select(exe, args),
+            [] => None,
         }
+    }
+
+    pub(super) fn accepts_merged(&self) -> bool {
+        matches!(
+            self,
+            Self::Bun | Self::Cargo | Self::TypeScript | Self::Maven | Self::Gradle
+        )
     }
 
     pub(super) fn apply(self, stdout: &str, stderr: &str, exit: i32) -> Option<FilteredOutput> {
@@ -61,6 +73,12 @@ impl Handler {
             // Bun normally writes its report to stderr. Some runners merge it.
             Self::Bun => ("bun-test", bun(stdout), bun(stderr)),
             Self::TypeScript => ("tsc", typescript(stdout), typescript(stderr)),
+            Self::Maven => ("maven", jvm::maven(stdout, exit), jvm::maven(stderr, exit)),
+            Self::Gradle => (
+                "gradle",
+                jvm::gradle(stdout, exit),
+                jvm::gradle(stderr, exit),
+            ),
             Self::Status if exit == 0 => ("git-status", git::status(stdout), None),
             Self::Log if exit == 0 => ("git-log", git::log(stdout), None),
             Self::Diff if matches!(exit, 0 | 1) => ("git-diff", git::diff(stdout), None),

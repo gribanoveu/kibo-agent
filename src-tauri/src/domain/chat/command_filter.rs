@@ -83,15 +83,31 @@ pub struct FilteredOutput {
 /// A prefix match cannot tell which command produced a line. Decline even
 /// quoted shell syntax rather than guessing how the chosen shell interprets it.
 pub fn filter(command: &str, stdout: &str, stderr: &str, exit_code: i32) -> Option<FilteredOutput> {
+    // Only the matcher sees this spelling. The shell still executes the
+    // approved command, and has already merged the two streams itself.
+    let command = command.trim_end_matches([' ', '\t']);
+    let merged = command
+        .strip_suffix("2>&1")
+        .filter(|s| s.ends_with([' ', '\t']));
+    let command = merged.unwrap_or(command).trim_end_matches([' ', '\t']);
     if command.contains([
         '\n', '\r', '&', '|', ';', '<', '>', '`', '$', '(', ')', '%', '!', '^', '\'', '"',
     ]) {
         return None;
     }
-    if let Some(handler) = native::Handler::select(command) {
+    let command = native::launcher(command);
+    if let Some(handler) = native::Handler::select(&command) {
+        if merged.is_some() && !handler.accepts_merged() {
+            return None;
+        }
         return handler.apply(stdout, stderr, exit_code);
     }
-    let (name, rule) = CATALOG.as_ref().ok()?.select(command)?;
+    // A stdout-only catalog rule could discard diagnostics from stderr.
+    if merged.is_some() {
+        return None;
+    }
+    let catalog = CATALOG.as_ref().ok()?;
+    let (name, rule) = catalog.select(&command)?;
     let (input, remaining) = match (rule.filter_stderr, stdout.is_empty(), stderr.is_empty()) {
         (false, _, _) | (_, _, true) => (Cow::Borrowed(stdout), stderr),
         (true, true, _) => (Cow::Borrowed(stderr), ""),
