@@ -179,6 +179,11 @@ Mute, поставленный из меню трея, страница види
 вместо прежнего локального `was.muted` — раньше страница про выключение из меню не
 знала и кнопка оставалась «Выключить микрофон».
 
+Стоп, нажатый в меню трея (и кнопкой на странице), тоже доходит до страницы: `record_stop`
+шлёт `RecordingEnded { id, error: None }` — поле `error` стало `Option<String>` (`None` =
+остановлено по Stop, без ошибки; `Some(причина)` — запись кончилась сама). Страница убирает
+карточку и перечитывает список (`useMeetings`, `recordingEnded`).
+
 ## Слои
 
 - `src-tauri/src/tray.rs` — macOS-only, как `menu.rs`: сборка иконки и меню,
@@ -246,7 +251,14 @@ Mute из меню → страница: в `Recording`-событие доба�
 `hearLevels`), тесты `a_muted_microphone_says_so_on_the_levels`,
 `a_recording_level_tells_whether_the_microphone_is_muted`, фронтовой
 «a microphone muted from the menu bar…»; мутации: `muted = false` в рекордере и в
-событии, `was.muted` вместо `event.muted`, `||` вместо `??` — все пойманы. В живую не проверялось.
+событии, `was.muted` вместо `event.muted`, `||` вместо `??` — все пойманы.
+
+Ревью ветки (2026-12-27, 1 high / 1 medium / 1 low): стоп из меню не сообщал странице
+(закрыто: `RecordingEnded` с `error: None`, фронтовой тест «a recording stopped from the
+menu bar…»); `tick_status` держал `STATUS` на время `set_text`, а тот ждёт главный поток,
+который на смене языка идёт в `keep_status` — взаимоблокировка (закрыто: пункт клонируется
+под замком, `set_text` после снятия); `unused variable: app` у `record_stop`/`record_mute`
+на не-macOS (закрыто `let _ = app`). В живую последние правки не проверялись.
 
 ## Вне плана
 
