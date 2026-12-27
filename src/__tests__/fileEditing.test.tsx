@@ -5,6 +5,7 @@ import { EditorView } from "@codemirror/view";
 import { language } from "@codemirror/language";
 import { SearchQuery, setSearchQuery } from "@codemirror/search";
 import { IS_MAC } from "../lib/shortcuts";
+import { onWindowClose } from "../lib/window/window";
 import type { FileTarget } from "../lib/workspace/git";
 
 // Editing a file in the IDE layout's viewer: the edit kept as a draft by
@@ -16,6 +17,11 @@ let disk: Record<string, string | null>;
 let gitHas: Record<string, string>;
 let writes: { path: string; expected: string | null; content: string }[];
 let opened: string[] = [];
+// What the window's close handler told the backend: whether the window stays.
+let closes: boolean[] = [];
+// Set, the backend refuses the close: the window is destroyed as before the icon.
+let closeFails = false;
+let destroys = 0;
 // Set, a write lands only when it resolves: a slow disk, for typing during one.
 let slowDisk: Promise<void> | null = null;
 
@@ -40,6 +46,11 @@ mock.module("@tauri-apps/api/core", () => ({
       return slowDisk ? slowDisk.then(write) : Promise.resolve(write());
     }
     if (command === "git_changes") return Promise.resolve({ staged: [], unstaged: [] });
+    if (command === "window_close") {
+      if (closeFails) return Promise.reject("the window did not close");
+      closes.push(args!.stays as boolean);
+      return Promise.resolve(null);
+    }
     return Promise.resolve(null);
   },
   transformCallback: (callback: unknown) => callback,
@@ -77,14 +88,23 @@ mock.module("@tauri-apps/api/window", () => ({
       closeRequested = handler;
       return Promise.resolve(() => void (closeRequested = null));
     },
+    destroy: () => {
+      destroys += 1;
+      return Promise.resolve();
+    },
     // Global to the run: every method a later file's component calls must be here.
     onDragDropEvent: () => Promise.resolve(() => {}),
   }),
 }));
 async function closeWindow() {
-  let kept = false;
-  await act(() => closeRequested!({ preventDefault: () => void (kept = true) }));
-  return kept;
+  let prevented = false;
+  const before = closes.length;
+  await act(() => closeRequested!({ preventDefault: () => void (prevented = true) }));
+  // The API's wrapper would destroy the window without this; the backend
+  // decides from `stays` what the close becomes.
+  expect(prevented).toBe(true);
+  expect(closes.length).toBe(before + 1);
+  return closes[closes.length - 1];
 }
 
 /** The agent wrote a file: the folder's watcher says so, and the viewer reads again. */
@@ -179,6 +199,9 @@ beforeEach(() => {
   disk = { "docs/a.adoc": "= Title\n", "docs/b.adoc": "= B\n" };
   gitHas = {};
   writes = [];
+  closes = [];
+  closeFails = false;
+  destroys = 0;
   slowDisk = null;
 });
 
@@ -710,4 +733,27 @@ describe("editing in the IDE layout", () => {
     expect(disk["docs/a.adoc"]).toBe("= Title\nThe agent's.\n");
     expect(screen.getByRole("alert").textContent).toContain("Changed on disk");
   });
+});
+
+// A close check that throws lets the window close: the backend is told the
+// window does not stay, as the wrapper used to do by destroying it.
+test("a close check that fails lets the window close", async () => {
+  const stop = onWindowClose(() => Promise.reject(new Error("disk gone")));
+  const before = closes.length;
+  let prevented = false;
+  await act(() => closeRequested!({ preventDefault: () => void (prevented = true) }));
+  expect(prevented).toBe(true);
+  expect(closes.slice(before)).toEqual([false]);
+  stop();
+});
+
+// The backend refusing the close leaves the window closing as before the icon.
+test("a close the backend refuses still destroys the window", async () => {
+  closeFails = true;
+  const stop = onWindowClose(async () => false);
+  let prevented = false;
+  await act(() => closeRequested!({ preventDefault: () => void (prevented = true) }));
+  expect(prevented).toBe(true);
+  expect(destroys).toBe(1);
+  stop();
 });

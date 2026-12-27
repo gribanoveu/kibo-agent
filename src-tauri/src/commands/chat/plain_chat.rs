@@ -178,6 +178,9 @@ where
     R: Runtime,
     F: FnOnce(&plain_chat::ChatTurn) -> Result<ChatStreamOutcome, TurnError> + Send + 'static,
 {
+    // The star in the menu bar icon is yellow while a pass runs.
+    #[cfg(target_os = "macos")]
+    let _busy = crate::tray::busy(&app);
     let events = chat_event_sink(&app, turn_id.clone());
     let clusters = app.state::<Arc<Clusters>>().inner().clone();
     let board: Arc<dyn crate::domain::pages::board::TaskBoard> = app.state::<Arc<crate::infra::stores::board_store::Board>>().inner().clone();

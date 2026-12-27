@@ -48,9 +48,22 @@ pub fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Resu
     // A kill and a wait for the recognition process: off the main thread.
     let notes = app.state::<Arc<MeetingNotes>>().inner().clone();
     let dictation = app.state::<Arc<Dictation>>().inner().clone();
+    #[cfg(target_os = "macos")]
+    let tray_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         notes.feature_set(&id, on);
         dictation.feature_set(&id, on);
+        // Turning Meeting notes off stops its recording: the menu bar icon
+        // leaves the recording dot and Start recording goes; on, Start
+        // recording is offered again.
+        #[cfg(target_os = "macos")]
+        if id == Feature::MeetingNotes.manifest().id {
+            if on {
+                let _ = crate::tray::rebuild(&tray_app);
+            } else {
+                crate::tray::recording(&tray_app, false);
+            }
+        }
     });
     let _ = app.emit(FEATURES_EVENT, ());
     Ok(features::list())

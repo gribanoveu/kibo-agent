@@ -12,6 +12,8 @@ pub struct Levels {
     pub seconds: f32,
     pub mic: f32,
     pub call: f32,
+    /// The microphone written as silence right now.
+    pub muted: bool,
 }
 
 /// The recording under way, for a page opened while it runs.
