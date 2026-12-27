@@ -169,6 +169,12 @@ crate::tray::busy(&app);`.
 `meeting_record_start`/`stop`/`mute` теперь тонкие обёртки над `record_start`/`record_stop`/
 `record_mute` в `meeting.rs`, общими для страницы и меню.
 
+Mute, поставленный из меню трея, страница видит не только у себя: событие `Recording`
+несёт `muted` (`Levels.muted` из `Input::is_muted()` в рекордере, через
+`recording_event` в `meeting_notes.rs`), а `hearLevels` на фронте берёт `event.muted`
+вместо прежнего локального `was.muted` — раньше страница про выключение из меню не
+знала и кнопка оставалась «Выключить микрофон».
+
 ## Слои
 
 - `src-tauri/src/tray.rs` — macOS-only, как `menu.rs`: сборка иконки и меню,
@@ -229,7 +235,13 @@ crate::tray::busy(&app);`.
 `lib.rs` — `menu_clicked` в `on_menu_event`. Тест
 `a_recording_label_shows_minutes_and_seconds`, метки новых пунктов в тесте языка;
 мутации: `floor` → `round`, минуты после часа без `% 3600`, `hours > 1`, `replace`
-выпал — все пойманы. В живую не проверялось.
+выпал — все пойманы.
+
+Mute из меню → страница: в `Recording`-событие добавлено поле `muted` (от `Input` до
+`hearLevels`), тесты `a_muted_microphone_says_so_on_the_levels`,
+`a_recording_level_tells_whether_the_microphone_is_muted`, фронтовой
+«a microphone muted from the menu bar…»; мутации: `muted = false` в рекордере и в
+событии, `was.muted` вместо `event.muted`, `||` вместо `??` — все пойманы. В живую не проверялось.
 
 ## Вне плана
 
