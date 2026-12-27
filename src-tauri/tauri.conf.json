@@ -70,6 +70,8 @@
       "models/potion-multilingual-128M-int8-ru-en": "models/potion-multilingual-128M-int8-ru-en",
       "models/meeting/": "models/meeting/",
       "prototype-libs/": "prototype-libs/",
+      "vendor/rtk-filters/LICENSE": "licenses/rtk/LICENSE",
+      "vendor/rtk-filters/NOTICE": "licenses/rtk/NOTICE",
       "infoplist/ru.lproj/InfoPlist.strings": "ru.lproj/InfoPlist.strings"
     },
     "macOS": {
