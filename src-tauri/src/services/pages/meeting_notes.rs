@@ -141,7 +141,7 @@ impl MeetingNotes {
         let (told, named) = (sink.clone(), id.clone());
         let levels = Box::new(move |l: recording::Levels| told(recording_event(&named, l)));
         let (told, named) = (sink.clone(), id.clone());
-        let ended = Box::new(move |e: MeetingError| told(MeetingEvent::RecordingEnded { id: named, error: e.to_string() }));
+        let ended = Box::new(move |e: MeetingError| told(MeetingEvent::RecordingEnded { id: named, error: Some(e.to_string()) }));
         let microphone = settings_store::load().unwrap_or_default().meeting_microphone;
         self.recorder.start(&id, &meeting_store::recording(&id)?, microphone.as_deref(), levels, ended)?;
         Ok(id)

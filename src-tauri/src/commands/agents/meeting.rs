@@ -125,11 +125,20 @@ pub(crate) async fn record_start<R: Runtime>(app: &AppHandle<R>, notes: Arc<Meet
 
 /// Stops the recording under way, its file whole; its id.
 pub(crate) async fn record_stop<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>) -> Result<String, UiError> {
+    let sink = meeting_event_sink(app);
     let result = blocking(move || notes.record_stop()).await;
+    // A stop asked for — the page's button or the menu bar's — tells the
+    // page what a recording ending by itself tells it; `error: None` says
+    // no failure is to be shown.
+    if let Ok(id) = &result {
+        sink(MeetingEvent::RecordingEnded { id: id.clone(), error: None });
+    }
     // Nothing of the recording is left recording whether it stopped cleanly
     // or was already over: the menu bar icon goes back.
     #[cfg(target_os = "macos")]
     crate::tray::recording(app, false);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
     result
 }
 
@@ -137,9 +146,11 @@ pub(crate) async fn record_stop<R: Runtime>(app: &AppHandle<R>, notes: Arc<Meeti
 /// again — from the Meetings page or the menu bar item.
 pub(crate) async fn record_mute<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>, muted: bool) -> Result<(), UiError> {
     blocking(move || notes.record_mute(muted)).await?;
-    // The menu bar item's checkmark follows the microphone.
+    // The menu bar item follows the microphone.
     #[cfg(target_os = "macos")]
     let _ = crate::tray::rebuild(app);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
     Ok(())
 }
 

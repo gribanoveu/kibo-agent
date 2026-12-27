@@ -55,10 +55,14 @@ fn keep_status<R: Runtime>(item: Option<MenuItem<R>>) {
 
 /// Puts the recording's length into the status line, once per tick.
 fn tick_status<R: Runtime>(app: &AppHandle<R>, seconds: f32) {
-    let Ok(slot) = STATUS.lock() else {
-        return;
-    };
-    let Some(item) = slot.as_ref().and_then(|item| item.downcast_ref::<MenuItem<R>>()) else {
+    // Cloned out and the lock let go before `set_text`: that waits on the
+    // main thread, which itself builds the menu (`keep_status`) on a language
+    // change — holding the lock across the wait would hang the window.
+    let item = STATUS
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().and_then(|item| item.downcast_ref::<MenuItem<R>>()).cloned());
+    let Some(item) = item else {
         return;
     };
     let name = app.package_info().name.clone();

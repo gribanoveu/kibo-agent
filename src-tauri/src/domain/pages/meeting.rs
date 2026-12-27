@@ -472,9 +472,9 @@ pub enum MeetingEvent {
     /// most ten a second — and whether the microphone is written as silence
     /// right now, so a page follows a mute switched elsewhere.
     Recording { id: String, seconds: f32, mic: f32, call: f32, muted: bool },
-    /// The call stopped being recorded without a Stop, and why: its file is
-    /// kept as far as it was written.
-    RecordingEnded { id: String, error: String },
+    /// The call stopped being recorded: asked for with a Stop (`None`), or
+    /// by itself and why (`Some`) — its file is kept as far as it was written.
+    RecordingEnded { id: String, error: Option<String> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

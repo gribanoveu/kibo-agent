@@ -532,6 +532,20 @@ describe("the meetings page", () => {
     expect(screen.queryByRole("status", { name: "Recording" })).toBeNull();
   });
 
+  test("a recording stopped from the menu bar leaves the page and its file is listed", async () => {
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    fireEvent.click(screen.getByText("Record"));
+    await settle();
+    expect(screen.getByRole("status", { name: "Recording" })).toBeTruthy();
+
+    recordings = [{ id: "r1", created: "2026-10-21T10:00:00Z", seconds: 12 }];
+    await emit({ kind: "recordingEnded", id: "r1", error: null });
+    await settle();
+    expect(screen.queryByRole("status", { name: "Recording" })).toBeNull();
+    expect(screen.getByText("Recorded call")).toBeTruthy();
+  });
+
   test("your microphone is muted and heard again while the call records; a page opened later knows", async () => {
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
