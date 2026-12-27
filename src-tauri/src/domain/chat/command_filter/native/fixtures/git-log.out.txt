@@ -1,0 +1,13 @@
+commit 5a395f6a0ae3058de4b009f1c15ec54cb4fb39c9
+Author: Example <example@example.org>
+Date:   Sun Dec 27 13:56:34 2026 +0300
+
+    Add manifest
+
+    Keep this body.
+
+commit c13cf19edb23fb5b762383904ba970c4671ed5cf
+Author: Example <example@example.org>
+Date:   Sun Dec 27 13:56:34 2026 +0300
+
+    Initial files

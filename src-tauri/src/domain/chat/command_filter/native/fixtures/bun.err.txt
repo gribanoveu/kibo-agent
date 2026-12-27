@@ -1,0 +1,15 @@
+
+sample.test.ts:
+(pass) ok [0.09ms]
+(pass) ok2 [0.01ms]
+error: expect(received).toBe(expected)
+
+Expected: 2
+Received: 1
+
+(fail) красный [0.29ms]
+
+ 2 pass
+ 1 fail
+ 3 expect() calls
+Ran 3 tests across 1 file. [111.00ms]

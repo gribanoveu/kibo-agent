@@ -1,0 +1,11 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index 496b8ac..31cebd9 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -2,5 +2,5 @@
+ #[test] fn second() {}
+ #[test] fn red() {
+     println!("test keep_me ... ok");
+-    assert_eq!("ёж", "кот");
++    assert_eq!("ёжик", "кот");
+ }

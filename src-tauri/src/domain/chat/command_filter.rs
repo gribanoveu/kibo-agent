@@ -1,5 +1,7 @@
 //! Pure command output filters (docs/86). The caller owns the original streams,
 //! the log path and the decision whether this candidate actually saves space.
+mod native;
+
 use regex::Regex;
 use serde::Deserialize;
 use std::borrow::Cow;
@@ -85,6 +87,9 @@ pub fn filter(command: &str, stdout: &str, stderr: &str, exit_code: i32) -> Opti
         '\n', '\r', '&', '|', ';', '<', '>', '`', '$', '(', ')', '%', '!', '^', '\'', '"',
     ]) {
         return None;
+    }
+    if let Some(handler) = native::Handler::select(command) {
+        return handler.apply(stdout, stderr, exit_code);
     }
     let (name, rule) = CATALOG.as_ref().ok()?.select(command)?;
     let (input, remaining) = match (rule.filter_stderr, stdout.is_empty(), stderr.is_empty()) {
