@@ -3,14 +3,16 @@
 // campplus for telling voices apart, pyannote's segmentation for saying when
 // each of them speaks, and DPDFNet-2 for taking the noise out of a recorded
 // call's microphone, and Silero VAD for dictation's phrases. Pinned to a commit and checked by hash;
-// a file already here with the right hash is not fetched again.
+// a file already here with the right hash is not fetched again. Dictation's own
+// models (docs/93-tinyasr-dictation.md) — tinyasr en-ru-uk, its Silero VAD and
+// tinylid — go to the sibling `models/tinyasr/`, fetched by the same run.
 //
 //   bun scripts/fetch-meeting-models.ts [out dir]   (default: src-tauri/models/meeting)
 //
 // The names here are the ones `infra::speech::speech::MODEL_FILES`, `DICTATION_FILES`
-// and `DIARIZATION_MODEL` read.
+// and `DIARIZATION_MODEL` read; the tinyasr ones, `infra::speech::tinyasr::MODEL_FILES`.
 
-import { mkdirSync, renameSync, existsSync, rmSync } from "node:fs";
+import { mkdirSync, renameSync, existsSync, rmSync, copyFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const out = resolve(process.argv[2] ?? "src-tauri/models/meeting");
@@ -58,10 +60,14 @@ const files: [name: string, url: string, sha256: string][] = [
   ["Silero-LICENSE", `${silero}/LICENSE`, "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"],
 ];
 
-async function sha256(path: string): Promise<string> {
+const hashOf = (bytes: Uint8Array): string => {
   const hasher = new Bun.CryptoHasher("sha256");
-  hasher.update(await Bun.file(path).arrayBuffer());
+  hasher.update(bytes);
   return hasher.digest("hex");
+};
+
+async function sha256(path: string): Promise<string> {
+  return hashOf(new Uint8Array(await Bun.file(path).arrayBuffer()));
 }
 
 for (const [name, url, hash] of files) {
@@ -103,4 +109,58 @@ if (!existsSync(diarization) || (await sha256(diarization)) !== pyannoteModel ||
   const licenceHash = await sha256(pyannoteLicence);
   if (licenceHash !== pyannoteLicense) throw new Error(`pyannote-LICENSE: sha256 ${licenceHash}, expected ${pyannoteLicense}`);
 }
+// Dictation's models (docs/93-tinyasr-dictation.md): tinyasr en-ru-uk, its own
+// Silero VAD (v5 — tinyasr reads v5/v6, not the sherpa copy above) and tinylid
+// for the spoken language. Pinned to a commit of dkaraush/tinyasr; the packed
+// hash holds what is fetched, the unpacked hash what is kept — tinyasr's
+// load_file reads the uncompressed file. GPL-3.0-or-later, as the repo's LICENSE
+// says; the models were trained primarily on YODAS v3 (CC BY 3.0) — the notice
+// beside the weights carries the attribution.
+const tinyasr = "https://raw.githubusercontent.com/dkaraush/tinyasr/39021c5372df3d311c9968583c60331e03ab097b";
+const dictation = resolve(out, "../tinyasr");
+mkdirSync(dictation, { recursive: true });
+const packed: [name: string, path: string, gz: string, plain: string][] = [
+  ["en-ru-uk.tzf", "models/en-ru-uk.tzf.gz", "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69"],
+  ["silero_vad.onnx", "models/silero_vad.onnx.gz", "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"],
+  ["tinylid.bin", "models/tinylid.bin.gz", "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79", "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc"],
+];
+for (const [name, path, gz, plain] of packed) {
+  const target = join(dictation, name);
+  if (existsSync(target) && (await sha256(target)) === plain) continue;
+  console.log(`fetching ${name}`);
+  const response = await fetch(`${tinyasr}/${path}`);
+  if (!response.ok) throw new Error(`${tinyasr}/${path}: ${response.status}`);
+  const packedBytes = new Uint8Array(await response.arrayBuffer());
+  const gotGz = hashOf(packedBytes);
+  if (gotGz !== gz) throw new Error(`${name}: sha256 ${gotGz}, expected ${gz}`);
+  const bytes = Bun.gunzipSync(packedBytes);
+  const gotPlain = hashOf(bytes);
+  if (gotPlain !== plain) throw new Error(`${name}: unpacked sha256 ${gotPlain}, expected ${plain}`);
+  const partial = `${target}.partial`;
+  await Bun.write(partial, bytes);
+  renameSync(partial, target);
+}
+const tinyasrLicense = join(dictation, "TinyASR-LICENSE");
+const tinyasrLicenseHash = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986";
+if (!existsSync(tinyasrLicense) || (await sha256(tinyasrLicense)) !== tinyasrLicenseHash) {
+  console.log("fetching TinyASR-LICENSE");
+  const response = await fetch(`${tinyasr}/LICENSE`);
+  if (!response.ok) throw new Error(`${tinyasr}/LICENSE: ${response.status}`);
+  const partial = `${tinyasrLicense}.partial`;
+  await Bun.write(partial, await response.arrayBuffer());
+  const got = await sha256(partial);
+  if (got !== tinyasrLicenseHash) throw new Error(`TinyASR-LICENSE: sha256 ${got}, expected ${tinyasrLicenseHash}`);
+  renameSync(partial, tinyasrLicense);
+}
+// The VAD here is Silero's too: MIT asks for its text beside every copy.
+copyFileSync(join(out, "Silero-LICENSE"), join(dictation, "Silero-LICENSE"));
+await Bun.write(
+  join(dictation, "TinyASR-NOTICE"),
+  `TinyASR models (en-ru-uk, tinylid) were trained primarily on YODAS v3 (ESPnet),
+licensed CC BY 3.0: https://creativecommons.org/licenses/by/3.0/
+Dataset: https://huggingface.co/datasets/espnet/yodas3
+Voice activity detection uses Silero VAD (MIT): https://github.com/snakers4/silero-vad
+`,
+);
 console.log(`meeting models in ${out}`);
+console.log(`dictation models in ${dictation}`);

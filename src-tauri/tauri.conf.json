@@ -69,6 +69,7 @@
     "resources": {
       "models/potion-multilingual-128M-int8-ru-en": "models/potion-multilingual-128M-int8-ru-en",
       "models/meeting/": "models/meeting/",
+      "models/tinyasr/": "models/tinyasr/",
       "prototype-libs/": "prototype-libs/",
       "infoplist/ru.lproj/InfoPlist.strings": "ru.lproj/InfoPlist.strings"
     },
