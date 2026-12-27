@@ -26,6 +26,12 @@ pub const MEETING_EVENT: &str = "meeting:event";
 fn meeting_event_sink<R: Runtime>(app: &AppHandle<R>) -> MeetingEventSink {
     let app = app.clone();
     Arc::new(move |event: MeetingEvent| {
+        // A recording that ended by itself is no longer one: the menu bar
+        // icon stops its recording dot.
+        #[cfg(target_os = "macos")]
+        if matches!(event, MeetingEvent::RecordingEnded { .. }) {
+            crate::tray::recording(&app, false);
+        }
         let _ = app.emit(MEETING_EVENT, event);
     })
 }
@@ -113,7 +119,10 @@ pub async fn meeting_stop(notes: State<'_, Arc<MeetingNotes>>) -> Result<(), UiE
 pub async fn meeting_record_start<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>) -> Result<String, UiError> {
     let notes = notes.inner().clone();
     let sink = meeting_event_sink(&app);
-    blocking(move || notes.record_start(&sink)).await
+    let id = blocking(move || notes.record_start(&sink)).await?;
+    #[cfg(target_os = "macos")]
+    crate::tray::recording(&app, true);
+    Ok(id)
 }
 
 /// Your microphone written as silence in the recording from now on, or heard again.
@@ -212,9 +221,14 @@ pub fn meeting_auto_process_set(on: bool) -> Result<(), UiError> {
 
 /// The recording stopped and its file whole; its id.
 #[tauri::command]
-pub async fn meeting_record_stop(notes: State<'_, Arc<MeetingNotes>>) -> Result<String, UiError> {
+pub async fn meeting_record_stop<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>) -> Result<String, UiError> {
     let notes = notes.inner().clone();
-    blocking(move || notes.record_stop()).await
+    let result = blocking(move || notes.record_stop()).await;
+    // Nothing of the recording is left recording whether it stopped cleanly
+    // or was already over: the menu bar icon goes back.
+    #[cfg(target_os = "macos")]
+    crate::tray::recording(&app, false);
+    result
 }
 
 /// The job running now, if one is — for the page opened while it runs.
