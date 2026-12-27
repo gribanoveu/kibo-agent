@@ -24,6 +24,9 @@ export const windowsFrame = inTauri() && navigator.userAgent.includes("Windows")
 export const minimizeWindow = () => inTauri() && getCurrentWindow().minimize();
 export const toggleMaximizeWindow = () => inTauri() && getCurrentWindow().toggleMaximize();
 export const closeWindow = () => inTauri() && getCurrentWindow().close();
+// The step after the close handler let a window close: the backend hides it in
+// the macOS menu bar, or ends the app when Quit asked or no menu bar icon is there.
+const windowClose = (stays: boolean) => invoke<void>("window_close", { stays });
 export const startWindowDrag = () => inTauri() && getCurrentWindow().startDragging();
 // The OS draws the window's edge in its own appearance: a light theme in a dark
 // system got a black outline. `null` follows the system again.
@@ -79,7 +82,13 @@ export const onFullscreenChange = onResizedState((window) => window.isFullscreen
 export function onWindowClose(keep: () => Promise<boolean>): () => void {
   if (!inTauri()) return () => {};
   const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
-    if (await keep().catch(() => false)) event.preventDefault();
+    // The API's handler destroys the window itself when this is not called;
+    // the backend decides what a close that goes ahead becomes instead.
+    event.preventDefault();
+    const stays = await keep().catch(() => false);
+    // A backend that could not take the close leaves the window closing the
+    // way it did before the menu bar icon: destroyed.
+    await windowClose(stays).catch(() => getCurrentWindow().destroy());
   });
   return () => void unlisten.then((stop) => stop());
 }
