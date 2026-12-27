@@ -31,6 +31,12 @@ pub struct MeetingNotes {
     recorder: Recorder,
 }
 
+/// What a level of a recording tells the page: the length, both sides and
+/// whether the microphone is written as silence right now.
+fn recording_event(id: &str, l: recording::Levels) -> MeetingEvent {
+    MeetingEvent::Recording { id: id.to_string(), seconds: l.seconds, mic: l.mic, call: l.call, muted: l.muted }
+}
+
 /// How long the recording whose file is `meta` is.
 fn length(meta: &std::fs::Metadata) -> f32 {
     recording::seconds_of(recording::data_bytes_of(meta.len(), recording::CHANNELS) as u64)
@@ -133,7 +139,7 @@ impl MeetingNotes {
         still_on()?;
         let id = uuid::Uuid::new_v4().to_string();
         let (told, named) = (sink.clone(), id.clone());
-        let levels = Box::new(move |l: recording::Levels| told(MeetingEvent::Recording { id: named.clone(), seconds: l.seconds, mic: l.mic, call: l.call }));
+        let levels = Box::new(move |l: recording::Levels| told(recording_event(&named, l)));
         let (told, named) = (sink.clone(), id.clone());
         let ended = Box::new(move |e: MeetingError| told(MeetingEvent::RecordingEnded { id: named, error: e.to_string() }));
         let microphone = settings_store::load().unwrap_or_default().meeting_microphone;
@@ -761,6 +767,14 @@ mod tests {
             assert_eq!(notes.record_stop(), Err(MeetingError::NotRecording));
             notes.stop_all(); // nothing to stop is no failure
         });
+    }
+
+    #[test]
+    fn a_recording_level_tells_whether_the_microphone_is_muted() {
+        let event = recording_event("m", recording::Levels { seconds: 12.5, mic: 0.2, call: 0.1, muted: true });
+        assert_eq!(event, MeetingEvent::Recording { id: "m".to_string(), seconds: 12.5, mic: 0.2, call: 0.1, muted: true });
+        let heard = recording_event("m", recording::Levels { seconds: 13.0, mic: 0.2, call: 0.1, muted: false });
+        assert_eq!(heard, MeetingEvent::Recording { id: "m".to_string(), seconds: 13.0, mic: 0.2, call: 0.1, muted: false });
     }
 
     #[test]

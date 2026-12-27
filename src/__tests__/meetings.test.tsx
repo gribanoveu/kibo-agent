@@ -557,6 +557,19 @@ describe("the meetings page", () => {
     expect(card().textContent).not.toContain("Muted");
   });
 
+  test("a microphone muted from the menu bar shows muted on the page, and heard again", async () => {
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    fireEvent.click(screen.getByText("Record"));
+    await settle();
+    const card = () => screen.getByRole("status", { name: "Recording" });
+    await emit({ kind: "recording", id: "r1", seconds: 5, mic: 0, call: 0.1, muted: true });
+    expect(within(card()).getByText("Unmute").closest("button")!.getAttribute("aria-pressed")).toBe("true");
+    expect(card().textContent).toContain("Muted");
+    await emit({ kind: "recording", id: "r1", seconds: 6, mic: 0, call: 0.1, muted: false });
+    expect(within(card()).getByText("Mute").closest("button")!.getAttribute("aria-pressed")).toBe("false");
+  });
+
   test("Transcribe makes a recording a meeting; one asked for while a job runs waits for it", async () => {
     recordings = [
       { id: "r1", created: "2026-10-21T10:00:00Z", seconds: 60 },

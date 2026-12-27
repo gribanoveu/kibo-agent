@@ -97,8 +97,8 @@ export type MeetingEvent =
   | { kind: "documentDelta"; id: string; topic: string; text: string }
   /** The job ended, however it ended: read the list and the meeting again. */
   | { kind: "ended" }
-  /** A call being recorded: how long by now, how loud each side, 0 to 1 — at most ten a second. */
-  | { kind: "recording"; id: string; seconds: number; mic: number; call: number }
+  /** A call being recorded: how long by now, how loud each side, 0 to 1 — at most ten a second — and whether the microphone is written as silence now. */
+  | { kind: "recording"; id: string; seconds: number; mic: number; call: number; muted: boolean }
   /** The call stopped being recorded without a Stop, and why; its file waits in the list. */
   | { kind: "recordingEnded"; id: string; error: string };
 
@@ -131,7 +131,7 @@ const HEARD = 0.01;
 export const CALL_SILENCE_SECONDS = 120;
 
 /** `now` as a level event about it leaves it; a recording the page did not know of starts here. */
-export function hearLevels(now: Recording | null, event: { id: string; seconds: number; mic: number; call: number }): Recording {
+export function hearLevels(now: Recording | null, event: { id: string; seconds: number; mic: number; call: number; muted?: boolean }): Recording {
   const was: Recording = now?.id === event.id ? now : { id: event.id, seconds: 0, mic: 0, call: 0, callHeardAt: event.seconds, micHeard: false, muted: false };
   return {
     id: event.id,
@@ -140,7 +140,9 @@ export function hearLevels(now: Recording | null, event: { id: string; seconds: 
     call: event.call,
     callHeardAt: event.call > HEARD ? event.seconds : was.callHeardAt,
     micHeard: was.micHeard || event.mic > HEARD,
-    muted: was.muted,
+    // The backend's word wins: a mute switched from the menu bar reaches the
+    // page through the level events, not only its own button.
+    muted: event.muted ?? was.muted,
   };
 }
 

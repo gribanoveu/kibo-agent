@@ -469,8 +469,9 @@ pub enum MeetingEvent {
     /// The job ended, however it ended: read the list and the meeting again.
     Ended,
     /// A call being recorded: how long by now and how loud each side is — at
-    /// most ten a second.
-    Recording { id: String, seconds: f32, mic: f32, call: f32 },
+    /// most ten a second — and whether the microphone is written as silence
+    /// right now, so a page follows a mute switched elsewhere.
+    Recording { id: String, seconds: f32, mic: f32, call: f32, muted: bool },
     /// The call stopped being recorded without a Stop, and why: its file is
     /// kept as far as it was written.
     RecordingEnded { id: String, error: String },

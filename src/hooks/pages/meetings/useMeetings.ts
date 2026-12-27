@@ -139,7 +139,7 @@ export function useMeetings(first?: string) {
       );
       // A call being recorded since before the page opened; what a level event said wins.
       meetingRecording().then(
-        (on) => live && on && setRecording((now) => now ?? { ...hearLevels(null, { ...on, mic: 0, call: 0 }), muted: on.muted }),
+        (on) => live && on && setRecording((now) => now ?? hearLevels(null, { ...on, mic: 0, call: 0 })),
         (e) => live && setError(errorText(e)),
       );
     });
