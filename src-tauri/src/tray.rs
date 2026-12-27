@@ -18,6 +18,8 @@ use tauri::menu::{IconMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Runtime};
 
+use crate::domain::ui::features::Feature;
+use crate::services::pages::features;
 use crate::services::pages::meeting_notes::MeetingNotes;
 
 /// The tray icon's id: the one `install` builds and `rebuild` finds again.
@@ -389,11 +391,17 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             Menu::with_items(app, &[&status, &above, &microphone, &stop, &below, &open, &quit])
         }
         None => {
-            let record = MenuItem::with_id(app, RECORD, t("menu.record"), true, None::<&str>)?;
             keep_status::<R>(None);
             let above = PredefinedMenuItem::separator(app)?;
             let below = PredefinedMenuItem::separator(app)?;
-            Menu::with_items(app, &[&record, &above, &open, &below, &quit])
+            // No Start recording while Meeting notes is off: starting one
+            // would only turn it away.
+            if features::enabled().is_on(Feature::MeetingNotes) {
+                let record = MenuItem::with_id(app, RECORD, t("menu.record"), true, None::<&str>)?;
+                Menu::with_items(app, &[&record, &above, &open, &below, &quit])
+            } else {
+                Menu::with_items(app, &[&open, &above, &quit])
+            }
         }
     }
 }

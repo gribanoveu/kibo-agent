@@ -84,6 +84,8 @@ mock.module("@tauri-apps/api/core", () => ({
       recordingNow = null;
       if (!id) return Promise.reject("nothing is being recorded");
       recordings = [{ id, created: "2026-10-21T10:00:00Z", seconds: 95 }, ...recordings];
+      // The backend tells the page the recording ended, as Stop does.
+      emit({ kind: "recordingEnded", id, error: null });
       return Promise.resolve(id);
     }
     if (command === "meeting_recording_delete") {
@@ -631,6 +633,22 @@ describe("the meetings page", () => {
     fireEvent.click(screen.getByText("Record"));
     await settle();
     fireEvent.click(within(screen.getByRole("status", { name: "Recording" })).getByText("Stop"));
+    await settle();
+    expect(calls.filter((c) => c.command === "meeting_process_recording").map((c) => c.args?.id)).toEqual(["r1"]);
+  });
+
+  test("with Auto-transcribe on, a recording stopped from the menu bar is transcribed; one that failed is not", async () => {
+    autoOn = true;
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    fireEvent.click(screen.getByText("Record"));
+    await settle();
+    await emit({ kind: "recording", id: "r1", seconds: 5, mic: 0.1, call: 0.1, muted: false });
+    // One that ended by itself names a failure, not a Stop: nothing to transcribe.
+    await emit({ kind: "recordingEnded", id: "r2", error: "meeting notes: No space left on device" });
+    await settle();
+    expect(calls.some((c) => c.command === "meeting_process_recording")).toBe(false);
+    await emit({ kind: "recordingEnded", id: "r1", error: null });
     await settle();
     expect(calls.filter((c) => c.command === "meeting_process_recording").map((c) => c.args?.id)).toEqual(["r1"]);
   });

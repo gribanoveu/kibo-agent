@@ -75,6 +75,10 @@ export function useMeetings(first?: string) {
 
   const openRef = useRef<string | null>(null);
   openRef.current = openId;
+  // What the listener (subscribed once) reads now, without re-subscribing.
+  const autoProcessRef = useRef(false);
+  autoProcessRef.current = autoProcess;
+  const transcribeRef = useRef<(id: string) => void>(() => {});
 
   const readList = useCallback(
     () => Promise.all([meetingList().then(setList), meetingRecordings().then(setRecordings)]).catch((e) => setError(errorText(e))),
@@ -117,6 +121,9 @@ export function useMeetings(first?: string) {
         setRecording((now) => (now?.id === event.id ? null : now));
         setError(event.error);
         void readList();
+        // A Stop (`error` null) with "Transcribe when a recording stops" on:
+        // transcribed whichever Stop asked for it — the page's or the menu bar's.
+        if (event.error === null && autoProcessRef.current) transcribeRef.current(event.id);
       } else if (event.kind === "summaryDelta" || event.kind === "documentDelta") {
         const topic = event.kind === "documentDelta" ? event.topic : null;
         setDraft((now) => ({ id: event.id, topic, text: (now?.id === event.id && now.topic === topic ? now.text : "") + event.text }));
@@ -191,6 +198,7 @@ export function useMeetings(first?: string) {
     if (jobRef.current !== null) setQueued((now) => (now.includes(id) ? now : [...now, id]));
     else transcribeNow(id);
   };
+  transcribeRef.current = transcribe;
   // ponytail: the queue is the page's; one left when the page closes stays in the list for Transcribe.
   useEffect(() => {
     if (job !== null || queued.length === 0) return;
@@ -221,7 +229,8 @@ export function useMeetings(first?: string) {
       stoppedIds.current.add(id);
       setRecording(null);
       await readList();
-      if (autoProcess) transcribe(id);
+      // Auto-transcribing is the recordingEnded event's doing, so a Stop from
+      // the menu bar transcribes the same way.
     } catch (e) {
       setRecording(null);
       setError(errorText(e));

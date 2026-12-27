@@ -27,6 +27,11 @@ pub fn window_close<R: Runtime>(app: AppHandle<R>, stays: bool) -> Result<(), Ui
         }
         crate::tray::Close::Hide => {
             if let Some(window) = app.get_webview_window("main") {
+                // A full-screen window hidden as it is leaves its Space empty:
+                // it leaves full screen first.
+                if window.is_fullscreen().unwrap_or(false) {
+                    window.set_fullscreen(false).map_err(UiError::internal)?;
+                }
                 window.hide().map_err(UiError::internal)?;
             }
             return Ok(());

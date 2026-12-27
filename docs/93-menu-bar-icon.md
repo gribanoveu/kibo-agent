@@ -182,7 +182,18 @@ Mute, поставленный из меню трея, страница види
 Стоп, нажатый в меню трея (и кнопкой на странице), тоже доходит до страницы: `record_stop`
 шлёт `RecordingEnded { id, error: None }` — поле `error` стало `Option<String>` (`None` =
 остановлено по Stop, без ошибки; `Some(причина)` — запись кончилась сама). Страница убирает
-карточку и перечитывает список (`useMeetings`, `recordingEnded`).
+карточку и перечитывает список (`useMeetings`, `recordingEnded`). Авто-транскрибация — тоже
+на этом событии: при `error === null` и включённом «Transcribe when a recording stops»
+обработчик зовёт `transcribe(id)` — единый путь для кнопки и трея (свой вызов из
+`stopRecording` убран), а запись, упавшая сама, в транскрибацию не уходит.
+
+«Начать запись» показывается только когда фича Meeting notes включена
+(`services::pages::features::enabled().is_on(Feature::MeetingNotes)`), иначе пункт только
+отвечал бы `MeetingError::Off` в stderr; `features_set` при переключении Meeting notes
+пересобирает меню (вкл) или снимает запись и пересобирает (выкл).
+
+`Close::Hide` сначала выводит окно из полноэкранного режима (`set_fullscreen(false)`),
+если оно в нём: спрятанное из fullscreen окно оставляло пустой Space.
 
 ## Слои
 
@@ -253,12 +264,20 @@ Mute из меню → страница: в `Recording`-событие доба�
 «a microphone muted from the menu bar…»; мутации: `muted = false` в рекордере и в
 событии, `was.muted` вместо `event.muted`, `||` вместо `??` — все пойманы.
 
-Ревью ветки (2026-12-27, 1 high / 1 medium / 1 low): стоп из меню не сообщал странице
+Ревью ветки №1 (2026-12-27, 1 high / 1 medium / 1 low): стоп из меню не сообщал странице
 (закрыто: `RecordingEnded` с `error: None`, фронтовой тест «a recording stopped from the
 menu bar…»); `tick_status` держал `STATUS` на время `set_text`, а тот ждёт главный поток,
 который на смене языка идёт в `keep_status` — взаимоблокировка (закрыто: пункт клонируется
 под замком, `set_text` после снятия); `unused variable: app` у `record_stop`/`record_mute`
-на не-macOS (закрыто `let _ = app`). В живую последние правки не проверялись.
+на не-macOS (закрыто `let _ = app`).
+
+Ревью ветки №2 (2026-12-27, 0 critical / 0 high / 2 medium / 1 low): Stop из трея не
+запускал авто-транскрибацию (закрыто: `transcribe` из `recordingEnded`; тест «with
+Auto-transcribe on, a recording stopped from the menu bar…», мутации `error === null` и
+`autoProcessRef` пойманы); «Начать запись» при выключенной фиче молча ничего не делал
+(закрыто: пункт только при включённой Meeting notes + `rebuild` в `features_set`); скрытие
+из fullscreen оставляло пустой Space (закрыто: выход из fullscreen перед `hide`).
+В живую правки после ревью №1/№2 не проверялись.
 
 ## Вне плана
 

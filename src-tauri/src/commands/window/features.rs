@@ -54,10 +54,15 @@ pub fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Resu
         notes.feature_set(&id, on);
         dictation.feature_set(&id, on);
         // Turning Meeting notes off stops its recording: the menu bar icon
-        // leaves the recording dot.
+        // leaves the recording dot and Start recording goes; on, Start
+        // recording is offered again.
         #[cfg(target_os = "macos")]
-        if !on && id == Feature::MeetingNotes.manifest().id {
-            crate::tray::recording(&tray_app, false);
+        if id == Feature::MeetingNotes.manifest().id {
+            if on {
+                let _ = crate::tray::rebuild(&tray_app);
+            } else {
+                crate::tray::recording(&tray_app, false);
+            }
         }
     });
     let _ = app.emit(FEATURES_EVENT, ());
