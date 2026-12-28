@@ -29,6 +29,7 @@
 //!   the provider setting does.
 //! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `variant-1` or `variant-2` (integrated tools);
 //!   `default` with integrated tools is Variant 1, the prompt the app sends.
+//! - `AGENT_BENCH_COMMAND` — OC-25: control, hint, flag or flag-hint (integrated + compressed).
 //! - `AGENT_BENCH_OUTPUT` — `default`, `preview` or `compressed` (preview plus command filters).
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
 //! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
@@ -91,6 +92,7 @@ use crate::domain::workspace::workspace_index::IndexEventSink;
 use crate::infra::llm::llm_providers::provider_for;
 use crate::infra::llm::local_embeddings::{DEFAULT_IDLE_UNLOAD, LocalEmbeddings, bundled_model_dir};
 use crate::infra::process::process_runner::probe_shell;
+use crate::services::agents::ai_tools::command_experiment::{VARIANT as COMMAND_VARIANT, Variant as CommandVariant};
 use crate::services::agents::ai_tools::tools::compact_descriptions::COMPACT;
 use crate::services::index::code_search;
 use crate::services::index::index_sync::RepoIndexer;
@@ -239,6 +241,7 @@ fn searcher(work: &Path, model: Arc<dyn EmbeddingProvider>) -> CodeSearchFn {
 /// Everything one run is judged by.
 struct Run {
     output_variant: BenchOutput,
+    command_choices: Vec<serde_json::Value>,
     measurements: serde_json::Value,
     survey: serde_json::Value,
     file_change_calls: Option<usize>,
@@ -322,6 +325,8 @@ impl Run {
         json!({
             "task": self.task,
             "outputVariant": self.output_variant,
+            "commandVariant": COMMAND_VARIANT.get(),
+            "commandChoices": self.command_choices,
             "measurements": self.measurements,
             "survey": self.survey,
             "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
@@ -783,6 +788,10 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
 
     Run {
         output_variant,
+        command_choices: events.iter().filter_map(|e| match &e.event {
+            ChatEventPayload::ToolCall(c) if c.name == "runCommand" => Some(command_choice(e.round, &c.arguments)),
+            _ => None,
+        }).collect(),
         turn_starts,
         measurements: data.results(&events),
         survey,
@@ -918,9 +927,45 @@ fn the_compressed_bench_only_adds_command_compression_to_preview() {
     }
 }
 
+// Record the offered spelling before the typed log normalizes it to raw.
+// A pipe marker is a survey hint only. Check trace for quoted text or a
+// deliberate request for the end of a log before counting it as a bypass.
+fn command_choice(round: u32, arguments: &str) -> serde_json::Value {
+    let Ok(args) = serde_json::from_str::<serde_json::Value>(arguments) else {
+        return json!({"round": round, "invalid": true});
+    };
+    let command = args["originalCommand"].as_str().or_else(|| args["command"].as_str()).unwrap_or_default();
+    let pipe = |tool: &str| command.split('|').skip(1).any(|s| s.split_ascii_whitespace().next() == Some(tool));
+    json!({
+        "round": round,
+        "compressOutput": args["compressOutput"].as_bool(),
+        "raw": args["raw"].as_bool(),
+        "pipeTail": pipe("tail"),
+        "pipeHead": pipe("head"),
+        "prepared": args["originalCommand"].is_string(),
+    })
+}
+
+#[test]
+fn command_experiment_distinguishes_flag_use_from_piping_and_omission() {
+    let choice = command_choice(1, r#"{"command":"vitest run 2>&1|tail -40","compressOutput":true}"#);
+    assert_eq!(choice["compressOutput"],true);
+    assert_eq!(choice["pipeTail"],true);
+    let other = command_choice(2, r#"{"command":"tail -20 report.log"}"#);
+    assert!(other["compressOutput"].is_null());
+    assert_eq!(other["pipeTail"],false);
+    let off = command_choice(3, r#"{"command":"vite build | head","compressOutput":false}"#);
+    assert_eq!(off["compressOutput"],false);
+    assert_eq!(off["pipeHead"],true);
+}
+
 fn run_bench() {
     let integrated = var("AGENT_BENCH_TOOLS").as_deref() == Some("integrated");
     let output = BenchOutput::select(var("AGENT_BENCH_OUTPUT").as_deref(), integrated);
+    let command = CommandVariant::select(var("AGENT_BENCH_COMMAND").as_deref());
+    assert!(command == CommandVariant::Control || (integrated && output == BenchOutput::Compressed),
+        "AGENT_BENCH_COMMAND variants require integrated tools and compressed output");
+    COMMAND_VARIANT.set(command);
     preview::ENABLED.set(output != BenchOutput::Default);
     COMPACT.set(match var("AGENT_BENCH_DESCRIPTIONS").as_deref() {
         None => integrated,

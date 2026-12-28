@@ -233,3 +233,46 @@ absolute path of its original fixture. Run
 successful grep queries in trace order, with no model or shell calls. Compare
 the printed sizes to the grep rows in `measurements` for the original run.
 Use a snapshot from before edits, since replay leaves the workspace unchanged.
+
+## OC-25 command compression experiment
+
+Use the [React task](../react-tasks/README.md) with its `free` prompt, or
+another task which leaves the shell command to the model. The fixed prompt
+is useful for measuring output bytes but prescribes the behavior under test.
+Use the same model, tools, task revision and timeout throughout. After setting
+the provider and task variables, run from `src-tauri`. Each iteration uses
+real tokens. Alternate the order on successive repetitions.
+
+```sh
+export AGENT_BENCH_TOOLS=integrated AGENT_BENCH_OUTPUT=compressed
+export AGENT_BENCH_RUNS=1
+for variant in control flag hint flag-hint; do
+  AGENT_BENCH_COMMAND="$variant" cargo test --lib services::bench::agent_bench::agent_bench -- --exact --ignored --nocapture
+done
+```
+
+| AGENT_BENCH_COMMAND | Optional argument | Direct command hint |
+|---|---|---|
+| control (default) | raw | no |
+| flag | compressOutput | no |
+| hint | raw | yes |
+| flag-hint | compressOutput | yes |
+
+All arms compress eligible foreground output by default. In the flag arms,
+`compressOutput: false` maps to `raw: true`. The two options are never offered
+together. The hint explains that piping to head or tail can mask failures,
+change the reported exit status and bypass compression. These alternatives
+are available only in the bench test build.
+
+In each JSONL row, check `commandVariant` and `commandChoices` alongside
+`trace`. The trace uses normalized `raw`. The choices record the exposed
+boolean after schema repair, with null for no explicit boolean. A prepared
+command gained a reporter flag. This alone does not measure output savings.
+Check `measurements.firstBytes`, task success, rounds, tool errors and tokens.
+
+Count build/test commands separately from log inspection. The pipe markers
+are lexical hints. Review quoted strings, multiple commands, alternative
+truncation tools and direct invocations of head or tail in the trace. Count
+a flag used together with a pipe separately from a flag used on its own.
+Report the fraction of tasks with a pipeline on the first verification as
+well as the fraction of piped checks across all attempts.
