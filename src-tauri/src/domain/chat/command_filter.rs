@@ -98,18 +98,18 @@ pub fn prepare(request: &super::command_exec::CommandRequest, enabled: bool) -> 
     Some(format!("{line} {flag}"))
 }
 
-/// A prefix match cannot tell which command produced a line. Decline even
-/// quoted shell syntax rather than guessing how the chosen shell interprets it.
+/// Only the search and file-list grammars accept specific quoted arguments.
+/// Each checks the whole command before the general shell syntax guard.
 pub fn filter(command: &str, stdout: &str, stderr: &str, exit_code: i32) -> Option<FilteredOutput> {
     // Only the matcher sees this spelling. The shell still executes the
     // approved command, and has already merged the two streams itself.
     let command = command.trim_end_matches([' ', '\t']);
-    if command
-        .split_ascii_whitespace()
-        .next()
-        .is_some_and(|tool| matches!(tool, "grep" | "rg"))
-    {
-        return native::search::filter(command, stdout, stderr, exit_code);
+    match command.split_ascii_whitespace().next()? {
+        "grep" | "rg" => return native::search::filter(command, stdout, stderr, exit_code),
+        "find" | "ls" | "tree" | "wc" => {
+            return native::files::filter(command, stdout, stderr, exit_code)
+        }
+        _ => {}
     }
     let merged = command
         .strip_suffix("2>&1")

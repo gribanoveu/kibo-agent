@@ -2,6 +2,7 @@
 //! with an unfamiliar output format falls back to its original streams.
 mod cargo;
 mod eslint;
+pub(super) mod files;
 mod git;
 mod js_tests;
 mod jvm;

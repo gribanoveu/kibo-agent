@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-28 The agent shortens find, ls, tree and wc listings while keeping file names, sizes, hierarchy and counts.
+
 - 2026-12-28 The agent groups numbered grep and rg matches by file, including searches piped to a single head command.
 
 - 2026-12-28 The agent shortens Cargo, Clippy, nextest and Tauri build reports while keeping compiler diagnostics, retries and bundle paths.

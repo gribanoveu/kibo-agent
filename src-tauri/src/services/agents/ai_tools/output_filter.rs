@@ -302,6 +302,58 @@ mod tests {
     }
 
     #[test]
+    fn file_listings_keep_middle_paths_metadata_and_totals_in_both_modes() {
+        let dir = "src/main/java/example/billing/enterprise";
+        let paths = (1..=64)
+            .map(|i| format!("{dir}/Invoice{i}.java\n"))
+            .collect::<String>();
+        let counts = (1..=64)
+            .map(|i| format!(" 2 {dir}/Invoice{i}.java\n"))
+            .collect::<String>()
+            + "128 total\n";
+        let listing = (1..=64)
+            .map(|i| format!("-rw-r--r-- 1 dev staff {i} Dec 27 09:00 Invoice{i}.java\n"))
+            .collect::<String>();
+        let tree = (1..64)
+            .map(|i| format!("├── Invoice{i}.java\n"))
+            .collect::<String>();
+        let tree = format!("{dir}\n{tree}└── Invoice64.java\n\n1 directory, 64 files\n");
+        for (command, name, stdout, evidence) in [
+            ("find src -type f -name '*.java'", "find", paths, dir),
+            ("wc -l src/*.java", "wc", counts, "128 total"),
+            ("ls -l src", "ls", listing, "32 Dec 27 09:00 Invoice32.java"),
+            ("tree src", "tree", tree, "1 directory, 64 files"),
+        ] {
+            let output = CommandOutput {
+                stdout,
+                stderr: "warning".into(),
+                exit_code: Some(0),
+                full_output: Some("report.log".into()),
+                ..Default::default()
+            };
+            for preview in [true, false] {
+                let mut request = CommandRequest {
+                    command: command.into(),
+                    ..Default::default()
+                };
+                let show = |request: &CommandRequest, enabled| {
+                    render(&output, Some(request), None, preview, enabled)
+                };
+                let base = show(&request, false);
+                let text = show(&request, true);
+                assert!(
+                    text.len() < base.len() && text.contains(&format!("Compressed by {name}.")),
+                    "{command}"
+                );
+                assert!(text.contains(evidence) && text.contains("Invoice32.java"));
+                assert!(text.contains("warning") && text.contains("Complete output: report.log"));
+                request.raw = Some(true);
+                assert_eq!(show(&request, true), base);
+            }
+        }
+    }
+
+    #[test]
     fn reports_save_space_after_rendering_and_keep_the_actual_streams() {
         macro_rules! report {
             ($file:literal) => {
