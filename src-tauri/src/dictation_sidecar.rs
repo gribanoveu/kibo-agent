@@ -624,22 +624,24 @@ pub(crate) mod tests {
         assert_eq!(lines, [DictationLine::Done]);
     }
 
-    /// The dev terms are spelled, not guessed (decision 9): the hot words reach
-    /// the session. TD-0: without them «Kafka» came out «Кавка».
+    /// The Russian IT anglicisms are spelled, not guessed (decision 9): the hot
+    /// words reach the session and bias it toward the Russianized forms. Without
+    /// them a borrowed term drifts to a look-alike Russian word (TD-0: «Kafka» →
+    /// «Кавка»).
     #[test]
     #[ignore]
     fn dictation_live_terms() {
-        // «Kubernetes» the Russian voice mangles past recognition; these two it
-        // says clearly, and the hot words spell them (TD-0 f05/f06).
-        let sound = voice_saying("terms", "Создай pull request в GitHub и открой Jira.");
+        let sound = voice_saying("terms", "Нужно пофиксить баг и задеплоить хотфикс на прод.");
         let loaded = tinyasr::load(&models()).expect("the models");
         let terms = dictation_terms::terms();
         let mut listener = Listener::new(tinyasr::Lid(&loaded.lid), |lang| tinyasr::ear(&loaded.asr, lang, terms));
         let mut lines = Vec::new();
         hear_all(&mut listener, &sound, &mut lines);
         listener.take(Frame::Finish, &mut |l| lines.push(l));
-        let text = phrases_of(&lines).join(" ");
+        let text = phrases_of(&lines).join(" ").to_lowercase();
         eprintln!("{text}");
-        assert!(text.contains("pull request") && text.contains("GitHub"), "the terms spelled: {text}");
+        // The verb forms and «баг» are distinctly Russian and stay Cyrillic; a
+        // bare noun like «прод» the en-ru-uk model may still render in Latin.
+        assert!(text.contains("пофиксить") && text.contains("задеплоить") && text.contains("баг"), "the anglicisms spelled: {text}");
     }
 }
