@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-28 Voice input is faster and lighter: dictation now runs on tinyasr with live streaming, picks Russian or English automatically, and spells developer terms (Kafka, pull request, …) from a built-in list. Meetings keep GigaAM.
+
 - 2026-12-27 The app has a new icon: the desktop window and installers, the Android launcher and the iOS app icon set all show it.
 
 ## v0.21.0 — 2026-12-26

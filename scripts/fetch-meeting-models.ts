@@ -2,14 +2,14 @@
 // with the app: GigaAM v4 CTC with punctuation (ai-babai's ONNX export),
 // campplus for telling voices apart, pyannote's segmentation for saying when
 // each of them speaks, and DPDFNet-2 for taking the noise out of a recorded
-// call's microphone, and Silero VAD for dictation's phrases. Pinned to a commit and checked by hash;
+// call's microphone. Pinned to a commit and checked by hash;
 // a file already here with the right hash is not fetched again. Dictation's own
 // models (docs/93-tinyasr-dictation.md) — tinyasr en-ru-uk, its Silero VAD and
 // tinylid — go to the sibling `models/tinyasr/`, fetched by the same run.
 //
 //   bun scripts/fetch-meeting-models.ts [out dir]   (default: src-tauri/models/meeting)
 //
-// The names here are the ones `infra::speech::speech::MODEL_FILES`, `DICTATION_FILES`
+// The names here are the ones `infra::speech::speech::MODEL_FILES`
 // and `DIARIZATION_MODEL` read; the tinyasr ones, `infra::speech::tinyasr::MODEL_FILES`.
 
 import { mkdirSync, renameSync, existsSync, rmSync } from "node:fs";
@@ -110,7 +110,7 @@ if (!existsSync(diarization) || (await sha256(diarization)) !== pyannoteModel ||
   if (licenceHash !== pyannoteLicense) throw new Error(`pyannote-LICENSE: sha256 ${licenceHash}, expected ${pyannoteLicense}`);
 }
 // Dictation's models (docs/93-tinyasr-dictation.md): tinyasr en-ru-uk, its own
-// Silero VAD (v5 — tinyasr reads v5/v6, not the sherpa copy above) and tinylid
+// Silero VAD (v5 — tinyasr reads v5/v6) and tinylid
 // for the spoken language. Pinned to a commit of dkaraush/tinyasr; the packed
 // hash holds what is fetched, the unpacked hash what is kept — tinyasr's
 // load_file reads the uncompressed file. GPL-3.0-or-later, as the repo's LICENSE
