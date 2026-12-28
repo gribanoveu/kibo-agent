@@ -1,4 +1,4 @@
-import { ArrowDownToLine, CircleArrowUp, RotateCw, TriangleAlert } from "lucide-react";
+import { ArrowDownToLine, CircleArrowUp, RotateCw, TriangleAlert } from "../icons";
 import type { UpdateState } from "../../lib/window/updates";
 import { progressFraction, sizeLabel } from "../../lib/window/updateView";
 import { errorText, t } from "../../lib/ui/i18n";

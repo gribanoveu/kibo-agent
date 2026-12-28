@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod close;
 pub mod features;
 pub mod keyboard_layout;
 pub mod logs;

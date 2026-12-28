@@ -244,7 +244,7 @@ describe("the strip's states", () => {
     panel(true, notes);
     await settle();
     expect(screen.getByText("Draft")).toBeTruthy();
-    expect(screen.getByLabelText("draft pull request").classList.contains("lucide-git-pull-request-draft")).toBe(true);
+    expect(screen.getByLabelText("draft pull request").classList.contains("icon-git-pull-request-draft")).toBe(true);
     expect(screen.getByRole("img", { name: "Draft — mark it ready to merge" })).toBeTruthy();
     expect(screen.queryByText("Merge")).toBeNull();
 

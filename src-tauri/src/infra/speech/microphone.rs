@@ -132,6 +132,11 @@ pub(crate) struct Input {
 }
 
 impl Input {
+    /// Whether the side is written as silence right now.
+    pub(crate) fn is_muted(&self) -> bool {
+        self.muted.load(Ordering::Relaxed)
+    }
+
     /// `source`'s side, no device open yet.
     pub(crate) fn new(source: Source, muted: Arc<AtomicBool>) -> Result<Self, MeetingError> {
         Ok(Input { source, chosen: None, refused: false, stream: None, device: None, broken: Arc::default(), muted, track: Track::new(RATE)? })

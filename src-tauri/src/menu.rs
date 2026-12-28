@@ -37,20 +37,34 @@ const MENU_KEYS: &[&str] = &[
     "menu.select_all",
     "menu.fullscreen",
     "menu.minimize",
+    "menu.microphone_on",
+    "menu.microphone_off",
+    "menu.open",
+    "menu.close",
+    "menu.record",
+    "menu.record_stop",
+    "menu.recording",
     "menu.zoom",
 ];
 
+/// The interface language the catalogs are read in: the setting, `auto`
+/// following the system. Shared with the tray menu (`tray.rs`).
+pub(crate) fn current_language() -> UiLanguage {
+    let language = crate::infra::stores::settings_store::load().unwrap_or_default().ui_language;
+    language.resolve(sys_locale::get_locale().as_deref())
+}
+
 /// The menu in the language the setting picks, `auto` following the system.
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let language = crate::infra::stores::settings_store::load().unwrap_or_default().ui_language;
-    build_in(app, language.resolve(sys_locale::get_locale().as_deref()))
+    build_in(app, current_language())
 }
 
 /// Every menu text in `language`, the app's name substituted; a key the
 /// language lacks reads in English (decision 3). Pure: the platform items
 /// below need macOS's main thread, which a test thread is not — the texts
-/// are what a test can hold, the assembly is checked by hand.
-fn texts(language: UiLanguage, name: &str) -> Vec<(&'static str, String)> {
+/// are what a test can hold, the assembly is checked by hand. The tray menu
+/// reads its two labels from the same catalog.
+pub(crate) fn texts(language: UiLanguage, name: &str) -> Vec<(&'static str, String)> {
     // The bundled catalogs are valid JSON — a test parses both.
     let catalog: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(if language == UiLanguage::Russian { RU } else { EN }).expect("the bundled catalog is valid JSON");
@@ -165,6 +179,10 @@ mod tests {
         assert_eq!(get(UiLanguage::English, "menu.file"), "File");
         assert_eq!(get(UiLanguage::English, "menu.quit"), "Quit Kibo Agent");
         assert_eq!(get(UiLanguage::English, "menu.zoom"), "Zoom");
+        assert_eq!(get(UiLanguage::English, "menu.open"), "Open");
+        assert_eq!(get(UiLanguage::Russian, "menu.open"), "Открыть");
+        assert_eq!(get(UiLanguage::English, "menu.close"), "Quit");
+        assert_eq!(get(UiLanguage::Russian, "menu.close"), "Выход");
         assert_eq!(get(UiLanguage::English, "menu.fullscreen"), "Toggle Full Screen");
         assert_eq!(get(UiLanguage::Russian, "menu.file"), "Файл");
         assert_eq!(get(UiLanguage::Russian, "menu.quit"), "Завершить Kibo Agent");

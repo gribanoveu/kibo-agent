@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SendHorizontal, Square, ShieldCheck, ShieldOff, Hand, Bot, BookOpen, CornerDownRight, X } from "lucide-react";
+import { SendHorizontal, Square, ShieldCheck, ShieldOff, Hand, Bot, BookOpen, CornerDownRight, X } from "../../icons";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
 import { Dropdown } from "../../ui/Dropdown";

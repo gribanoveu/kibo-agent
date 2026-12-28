@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { matches } from "../../../lib/shortcuts";
 import { windowsFrame } from "../../../lib/window/window";
-import { AudioLines, Calendar, Volume2, Check, ChevronLeft, ChevronRight, Clock, Copy, FileAudio, FilePlus, FileText, HardDrive, Hourglass, LoaderCircle, MessageSquareText, Mic, MicOff, Pause, Play, Plus, RefreshCw, Settings2, Sparkles, Square, Trash2, Users, X } from "lucide-react";
+import { AudioLines, Calendar, Volume2, Check, ChevronLeft, ChevronRight, Clock, Copy, FileAudio, FilePlus, FileText, HardDrive, Hourglass, LoaderCircle, MessageSquareText, Mic, MicOff, Pause, Play, Plus, RefreshCw, Settings2, Sparkles, Square, Trash2, Users, X } from "../../icons";
 import { Page, PageEmpty, PageSheet } from "../../ui/Page";
 import { Markdown } from "../../ui/Markdown";
 import { ErrorNote } from "../../ui/ErrorNote";

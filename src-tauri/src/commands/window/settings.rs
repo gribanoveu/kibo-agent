@@ -276,6 +276,9 @@ pub fn ui_language_set<R: Runtime>(app: AppHandle<R>, language: UiLanguage) -> R
         if let Err(e) = crate::menu::build(&app).and_then(|menu| app.set_menu(menu)) {
             eprintln!("the menu did not rebuild: {e}");
         }
+        if let Err(e) = crate::tray::rebuild(&app) {
+            eprintln!("the tray menu did not rebuild: {e}");
+        }
     }
     let _ = app.emit(UI_LANGUAGE_EVENT, ());
     Ok(())

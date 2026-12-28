@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import { placeCard, placeCentred, TOUR_STEPS, type Box } from "../../lib/window/tour";
 import { matches } from "../../lib/shortcuts";
 import { t, useT } from "../../lib/ui/i18n";

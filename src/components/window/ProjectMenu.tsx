@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, X } from "../icons";
 import { t } from "../../lib/ui/i18n";
 import { ChatMenu } from "../chat/ChatMenu";
 

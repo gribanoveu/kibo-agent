@@ -1,0 +1,10 @@
+import type { SVGProps } from "react";
+
+export function FolderOpenIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M3 19V7a3 3 0 0 1 3-3h3l2 2h5a3 3 0 0 1 3 3v2"/>
+      <path d="M3.44 18.68L5.66 12.03A1.5 1.5 0 0 1 7.08 11H18.92A1.5 1.5 0 0 1 20.34 12.97L18.46 18.63A2 2 0 0 1 16.56 20H4.39A1 1 0 0 1 3.44 18.68Z"/>
+    </svg>
+  );
+}

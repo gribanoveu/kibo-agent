@@ -1,6 +1,6 @@
 import { t, useT, type PluralBase } from "../../../lib/ui/i18n";
 import type { ReactNode } from "react";
-import { ChevronRight, GitBranch, Plug, Telescope, TerminalSquare } from "lucide-react";
+import { ChevronRight, GitBranch, Plug, Telescope, TerminalSquare } from "../../icons";
 import { ContextDetails } from "../../chat/ContextMeter";
 import { type AgentInfo, briefTitle } from "../../../lib/agents/agents";
 import type { ChatUsage, ContextUsage } from "../../../lib/chat/chat";

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Cpu, Database } from "lucide-react";
+import { ChevronDown, Cpu, Database } from "../../icons";
 import { Dropdown } from "../../ui/Dropdown";
 import { Switch } from "../../ui/Switch";
 import { ThinkingSlider } from "./ThinkingSlider";

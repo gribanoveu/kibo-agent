@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { Sparkles } from "../icons";
 import { Markdown } from "../ui/Markdown";
 import { PageSheet } from "../ui/Page";
 import { skillRead, type SkillListItem } from "../../lib/config/skills";

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { FolderPlus, Plus } from "lucide-react";
+import { FolderPlus, Plus } from "../icons";
 import { ProjectMenu } from "./ProjectMenu";
 import { t } from "../../lib/ui/i18n";
 import type { ChatSummary } from "../../lib/chat/savedChats";

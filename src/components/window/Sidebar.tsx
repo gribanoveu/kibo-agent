@@ -31,7 +31,7 @@ import {
   ShipWheel,
   Sun,
   Trash2,
-} from "lucide-react";
+} from "../icons";
 import { ChangingText } from "../ui/ChangingText";
 import { ProjectRail } from "./ProjectRail";
 import { ProjectMenu } from "./ProjectMenu";

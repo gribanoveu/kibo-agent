@@ -3,28 +3,21 @@
 ## Unreleased
 
 - 2026-12-28 Voice input is faster and lighter: dictation now runs on tinyasr with live streaming, picks Russian or English automatically, and spells developer terms (Kafka, pull request, …) from a built-in list. Meetings keep GigaAM.
-
+- 2026-12-27 Kibo Agent has an icon in the macOS menu bar beside the battery and Wi-Fi: a click opens Open and Quit in the interface language, the star in the icon turns orange while a turn runs in Chat or Agent, a red dot blinks in its place while a meeting is recorded (recording wins over a turn), the menu starts a recording and, while one runs, shows its length with a Microphone on/off item (green microphone, red crossed-out one when muted) and Stop recording, and closing the window hides it there instead of quitting — Quit in the menu is what ends the app.
+- 2026-12-27 The app's icons are now LunIcons (outline style) instead of Lucide.
 - 2026-12-27 The app has a new icon: the desktop window and installers, the Android launcher and the iOS app icon set all show it.
 
 ## v0.21.0 — 2026-12-26
 
 - 2026-12-26 Board is on for everyone and no longer has a card in the Catalog: its cards and the model's `board` tool come with the app.
-
 - 2026-12-26 AlfaGen's context window defaults to 400 000 tokens instead of the app's 260 000, in Settings and for a provider that never set one.
-
 - 2026-12-26 Bitbucket, DeepSeek API and OpenCode Go are on for everyone: their cards are gone from the Catalog, and the features no longer depend on a choice there. DeepSeek's two search tools are offered to the model only while a DeepSeek provider with a key is set up. Bitbucket servers are managed in Settings → Bitbucket.
-
 - 2026-12-26 Chat mode shows the chat history right in the sidebar — the same search, filter, chat folders and chat list the history dialog had, always in view — while Agent mode keeps its projects in the sidebar and the history dialog behind the title bar's button.
-
 - 2026-12-25 The feature pages keep less in the window: the API page holds a response body only while its tab is open and the history only while its sheet is open (both are read afresh from the sealed store on reopen); a Kafka live read faster than the window can show drops the oldest records past a cap and says how many went; Mongo keeps the last ten pages of a find, and going back past them reads afresh.
-
 - 2026-12-25 Closing a chat tab — or the tenth tab pushing an older one out — frees that chat's memory in the window: an idle chat is read afresh when opened again, while a running turn, a turn waiting on an approval card, an unsent draft and messages queued for the next turn keep their session.
-
 - 2026-12-25 Long command output no longer piles up in the window: the live stream shows the head of each stream (the settled result keeps head and tail, the whole stays in the file), and reopening an old chat trims the output its record kept whole — several long chats in tabs cost a fraction of the memory they did.
 - 2026-12-25 Full access stays with the chat it was turned on in when you switch to another chat tab and back, and a mode picked in the composer reaches the turn that is already running: its next decision follows the new mode, and the transcript says so, instead of waiting for the next turn or the answer to an approval card.
-
 - 2026-12-25 The Markdown viewer shows the document's own pictures: a relative image path (plain, reference-style or a raw `<img>`) loads from the document's folder, including subfolders and dot-folders; pictures outside it and outside images stay refused.
-
 - 2026-12-24 A failure anywhere in the app is now recorded instead of lost: a render that throws keeps a card naming the error, the log's path and a Reload button where the window used to be empty, and an uncaught error, an unhandled rejection, a backend panic (with its file, line and thread) and an internal failure of a command each land as a row in `~/.kibo/logs.db` — the newest 2000 rows, every one with its time and an empty `sent_at` for a future API upload.
 - 2026-12-24 The context ring's panel keeps the window as one bar with its total and no longer lists what the tokens are spent on part by part — that breakdown, and the session's totals, read in Overview.
 - 2026-12-24 The prompt's model panel now shows what the chosen provider says about its limit — OpenCode Go's allowance as a row a window (5 hours, week, month), each showing what is left of it with the reset in its tooltip, and DeepSeek's balance as one row — read with the provider's own key after each answer and before the first message too (Catalog features OpenCode Go and DeepSeek API). The context ring's panel keeps the context window alone.

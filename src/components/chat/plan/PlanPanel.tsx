@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronRight, Circle, CircleCheck, CircleDot, CircleX, Pencil } from "lucide-react";
+import { ChevronRight, Circle, CircleCheck, CircleDot, CircleX, Pencil } from "../../icons";
 import type { Task } from "../../../lib/chat/chat";
 import { Markdown } from "../../ui/Markdown";
 import "./PlanPanel.css";

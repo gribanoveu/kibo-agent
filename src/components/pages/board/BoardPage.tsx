@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { DragDropProvider, KeyboardSensor, PointerSensor, useDroppable, type DragDropEventHandlers } from "@dnd-kit/react";
 import { useSortable } from "@dnd-kit/react/sortable";
 import { move } from "@dnd-kit/helpers";
-import { Archive, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MessageSquare, PanelRightOpen, Plus, Trash2 } from "lucide-react";
+import { Archive, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MessageSquare, PanelRightOpen, Plus, Trash2 } from "../../icons";
 import { Page } from "../../ui/Page";
 import { BoardCardSheet } from "./BoardCardSheet";
 import { useBoard } from "../../../hooks/pages/board/useBoard";

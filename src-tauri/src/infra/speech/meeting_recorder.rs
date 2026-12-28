@@ -285,6 +285,7 @@ fn record(
             origin = mic.track.first_at().into_iter().chain(call.track.first_at()).min();
         }
         let (mic_level, call_level) = (mic.track.pull(&mut origin, flush), call.track.pull(&mut origin, flush));
+        let muted = mic.is_muted();
         let (m, c) = (&mut mic.track, &mut call.track);
         let frames = recording::frames_ready((m.pending.len(), m.end), (c.pending.len(), c.end), MAX_LAG, flush);
         let full = match file.append(&recording::interleave(&m.pending, &c.pending, frames)) {
@@ -296,7 +297,7 @@ fn record(
         c.take(frames);
         let written = file.frames();
         frames_written.store(written, Ordering::Relaxed);
-        levels(Levels { seconds: written as f32 / RATE as f32, mic: mic_level, call: call_level });
+        levels(Levels { seconds: written as f32 / RATE as f32, mic: mic_level, call: call_level, muted });
         if flush {
             return Ended::Asked(file.finish());
         }
@@ -449,7 +450,7 @@ mod tests {
     fn record_live() {
         let path = temp("recorder-live");
         let recorder = Recorder::default();
-        let loudest = Arc::new(Mutex::new(Levels { seconds: 0.0, mic: 0.0, call: 0.0 }));
+        let loudest = Arc::new(Mutex::new(Levels { seconds: 0.0, mic: 0.0, call: 0.0, muted: false }));
         let told = loudest.clone();
         // The first microphone listed, chosen by its id: the way the settings open one.
         let first = microphones().unwrap().into_iter().next().expect("a microphone");
@@ -460,7 +461,7 @@ mod tests {
                 Some(&first.id),
                 Box::new(move |l| {
                     let mut m = told.lock().unwrap();
-                    *m = Levels { seconds: l.seconds, mic: m.mic.max(l.mic), call: m.call.max(l.call) };
+                    *m = Levels { seconds: l.seconds, mic: m.mic.max(l.mic), call: m.call.max(l.call), muted: l.muted };
                 }),
                 Box::new(|e| panic!("ended by itself: {e}")),
             )
@@ -653,5 +654,25 @@ mod tests {
         assert_eq!(recorder.current().map(|r| r.muted), Some(true));
         recorder.mute(false).unwrap();
         assert_eq!(recorder.current().map(|r| r.muted), Some(false));
+    }
+
+    /// The microphone's mute travels with every level event, so a page and a
+    /// menu bar item follow a mute switched elsewhere.
+    #[test]
+    fn a_muted_microphone_says_so_on_the_levels() {
+        let path = temp("recorder-muted-levels");
+        let mic = Input::new(Source::Microphone, Arc::new(AtomicBool::new(true))).unwrap();
+        let call = Input::new(Source::Call, Arc::default()).unwrap();
+        give(&mic.track, 0, std::iter::repeat_n(0.5, 16));
+        let told = Arc::new(Mutex::new(None));
+        let heard = told.clone();
+        let (stop, asked) = mpsc::channel();
+        stop.send(()).unwrap();
+        let file = WavWriter::create(&path).unwrap();
+        let ended = record(&cpal::default_host(), file, mic, call, &asked, &AtomicU64::new(0), &|l: Levels| {
+            *heard.lock().unwrap() = Some(l.muted);
+        });
+        assert!(matches!(ended, Ended::Asked(Ok(()))));
+        assert_eq!(*told.lock().unwrap(), Some(true));
     }
 }

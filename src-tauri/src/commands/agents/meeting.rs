@@ -26,6 +26,12 @@ pub const MEETING_EVENT: &str = "meeting:event";
 fn meeting_event_sink<R: Runtime>(app: &AppHandle<R>) -> MeetingEventSink {
     let app = app.clone();
     Arc::new(move |event: MeetingEvent| {
+        // A recording that ended by itself is no longer one: the menu bar
+        // icon stops its recording dot.
+        #[cfg(target_os = "macos")]
+        if matches!(event, MeetingEvent::RecordingEnded { .. }) {
+            crate::tray::recording(&app, false);
+        }
         let _ = app.emit(MEETING_EVENT, event);
     })
 }
@@ -107,19 +113,58 @@ pub async fn meeting_stop(notes: State<'_, Arc<MeetingNotes>>) -> Result<(), UiE
     .await
 }
 
+/// Starts a recording — from the Meetings page or the menu bar item; the
+/// recording's id.
+pub(crate) async fn record_start<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>) -> Result<String, UiError> {
+    let sink = meeting_event_sink(app);
+    let id = blocking(move || notes.record_start(&sink)).await?;
+    #[cfg(target_os = "macos")]
+    crate::tray::recording(app, true);
+    Ok(id)
+}
+
+/// Stops the recording under way, its file whole; its id.
+pub(crate) async fn record_stop<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>) -> Result<String, UiError> {
+    let sink = meeting_event_sink(app);
+    let result = blocking(move || notes.record_stop()).await;
+    // A stop asked for — the page's button or the menu bar's — tells the
+    // page what a recording ending by itself tells it; `error: None` says
+    // no failure is to be shown.
+    if let Ok(id) = &result {
+        sink(MeetingEvent::RecordingEnded { id: id.clone(), error: None });
+    }
+    // Nothing of the recording is left recording whether it stopped cleanly
+    // or was already over: the menu bar icon goes back.
+    #[cfg(target_os = "macos")]
+    crate::tray::recording(app, false);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    result
+}
+
+/// Your microphone written as silence (`muted`) in the recording, or heard
+/// again — from the Meetings page or the menu bar item.
+pub(crate) async fn record_mute<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>, muted: bool) -> Result<(), UiError> {
+    blocking(move || notes.record_mute(muted)).await?;
+    // The menu bar item follows the microphone.
+    #[cfg(target_os = "macos")]
+    let _ = crate::tray::rebuild(app);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    Ok(())
+}
+
 /// The call recorded from now on, both devices open once this resolves; the
 /// recording's id. Its length and levels report on [`MEETING_EVENT`].
 #[tauri::command]
 pub async fn meeting_record_start<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>) -> Result<String, UiError> {
-    let notes = notes.inner().clone();
-    let sink = meeting_event_sink(&app);
-    blocking(move || notes.record_start(&sink)).await
+    record_start(&app, notes.inner().clone()).await
 }
 
 /// Your microphone written as silence in the recording from now on, or heard again.
 #[tauri::command]
-pub fn meeting_record_mute(notes: State<'_, Arc<MeetingNotes>>, on: bool) -> Result<(), UiError> {
-    notes.record_mute(on).map_err(UiError::from)
+pub async fn meeting_record_mute<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>, on: bool) -> Result<(), UiError> {
+    record_mute(&app, notes.inner().clone(), on).await
 }
 
 /// The call being recorded now, if one is — for the page opened while it records.
@@ -212,9 +257,8 @@ pub fn meeting_auto_process_set(on: bool) -> Result<(), UiError> {
 
 /// The recording stopped and its file whole; its id.
 #[tauri::command]
-pub async fn meeting_record_stop(notes: State<'_, Arc<MeetingNotes>>) -> Result<String, UiError> {
-    let notes = notes.inner().clone();
-    blocking(move || notes.record_stop()).await
+pub async fn meeting_record_stop<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>) -> Result<String, UiError> {
+    record_stop(&app, notes.inner().clone()).await
 }
 
 /// The job running now, if one is — for the page opened while it runs.

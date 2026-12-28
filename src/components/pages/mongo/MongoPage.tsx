@@ -1,7 +1,7 @@
 import { errorText, t, type PluralBase } from "../../../lib/ui/i18n";
 import { InfoTip } from "../../ui/InfoTip";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CopyPlus, Database, Eye, History, Lightbulb, Loader2, Minus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Search, Table, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CopyPlus, Database, Eye, History, Lightbulb, Loader2, Minus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Search, Table, Trash2, X } from "../../icons";
 import { Dropdown } from "../../ui/Dropdown";
 import { ErrorNote } from "../../ui/ErrorNote";
 import { Modal } from "../../ui/Modal";
