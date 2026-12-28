@@ -177,6 +177,11 @@ pub struct AgentState {
     /// first. `workspace` is always one of them — registering a folder makes
     /// it the active one, closing it moves the active mark.
     pub(crate) open: Mutex<Vec<PathBuf>>,
+    /// The folders the window closed this run: no longer open, and maybe off
+    /// the recent list too (the user dropped one, or the list of the last
+    /// eight let it fall off) — a worktree among them is still the app's to
+    /// remove.
+    pub(crate) closed: Mutex<HashSet<PathBuf>>,
     pub(crate) workspace: Mutex<Option<PathBuf>>,
     /// Held for the whole of adding or closing a folder: the registry, the
     /// active mark and the folder's index change together. Without it React's
@@ -350,6 +355,17 @@ impl AgentState {
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         open.retain(|known| *known != root);
         open.insert(0, root);
+    }
+
+    /// Keeps `root` known after it was closed: the recent list may not name
+    /// it any more, and a worktree closed by hand is removed from there.
+    pub(crate) fn remember_closed(&self, root: &std::path::Path) {
+        self.closed.lock().unwrap_or_else(PoisonError::into_inner).insert(root.to_path_buf());
+    }
+
+    /// The folders closed this run, in no order.
+    pub(crate) fn closed_folders(&self) -> Vec<PathBuf> {
+        self.closed.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned().collect()
     }
 
     /// Drops `root` from the open set unless a turn runs in it — checked and

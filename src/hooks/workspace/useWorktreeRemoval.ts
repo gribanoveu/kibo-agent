@@ -6,6 +6,9 @@ type Deps = {
   notify: (message: string) => void;
   /** The folder list, read again once the worktree is gone from it. */
   refreshRecent: () => void;
+  /** Lets the window go of the worktree before it is deleted — closes its
+      folder and stops its chats; `false` refuses the removal and nothing goes. */
+  beforeRemove?: (path: string) => Promise<boolean>;
 };
 
 /** What the toast says once it is done. */
@@ -23,8 +26,11 @@ export function describeRemoval({ branchKept, chatsRemoved }: WorktreeRemoved) {
  * Nothing uncommitted is ever deleted: the backend refuses, and the dialog
  * says so before anyone clicks.
  */
-export function useWorktreeRemoval({ notify, refreshRecent }: Deps) {
+export function useWorktreeRemoval({ notify, refreshRecent, beforeRemove }: Deps) {
   const [asked, setAsked] = useState<{ path: string; check: WorktreeCheck } | null>(null);
+  // Letting go of the folder and its chats takes a moment; the question stays
+  // up meanwhile and cannot be dismissed or asked again.
+  const [removing, setRemoving] = useState(false);
 
   const ask = useCallback(
     async (path: string) => {
@@ -37,19 +43,27 @@ export function useWorktreeRemoval({ notify, refreshRecent }: Deps) {
     [notify],
   );
 
-  const close = useCallback(() => setAsked(null), []);
+  const close = useCallback(() => {
+    if (!removing) setAsked(null);
+  }, [removing]);
 
   const confirm = useCallback(async () => {
-    if (!asked) return;
-    setAsked(null);
+    if (!asked || removing) return;
+    setRemoving(true);
     try {
-      notify(describeRemoval(await gitWorktreeRemove(asked.path)));
-    } catch (e) {
-      notify(errorText(e));
+      // Refused: the dialog stays up with the reason said by whoever refused.
+      if (beforeRemove && !(await beforeRemove(asked.path))) return;
+      try {
+        notify(describeRemoval(await gitWorktreeRemove(asked.path)));
+      } catch (e) {
+        notify(errorText(e));
+      }
+      setAsked(null);
     } finally {
+      setRemoving(false);
       refreshRecent();
     }
-  }, [asked, notify, refreshRecent]);
+  }, [asked, removing, beforeRemove, notify, refreshRecent]);
 
-  return { asked, ask, close, confirm };
+  return { asked, removing, ask, close, confirm };
 }

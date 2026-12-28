@@ -75,6 +75,54 @@ describe("removing a worktree from the list", () => {
     expect(log).toEqual([]);
   });
 
+  /// The dialog's Remove closes the folder and lets its chats go first: while
+  /// that runs the question stays up, and a second press or a dismissal does
+  /// nothing.
+  test("while the worktree is let go, the question cannot be dismissed or confirmed twice", async () => {
+    let release!: (ok: boolean) => void;
+    const log: string[] = [];
+    const hook = renderHook(() =>
+      useWorktreeRemoval({
+        notify: (message) => log.push(`notify ${message}`),
+        refreshRecent: () => log.push("refresh"),
+        beforeRemove: (path) => {
+          log.push(`before ${path}`);
+          return new Promise<boolean>((resolve) => { release = resolve; });
+        },
+      }),
+    );
+    await act(() => hook.result.current.ask(WORKTREE));
+    let first!: Promise<void>;
+    act(() => {
+      first = hook.result.current.confirm();
+    });
+    expect(hook.result.current.removing).toBe(true);
+    act(() => hook.result.current.close());
+    expect(hook.result.current.asked).not.toBeNull();
+    act(() => {
+      void hook.result.current.confirm();
+    });
+    await act(async () => {
+      release(true);
+      await first;
+    });
+    expect(calls.map((call) => call.command)).toEqual(["git_worktree_check", "git_worktree_remove"]);
+    expect(hook.result.current.asked).toBeNull();
+    expect(hook.result.current.removing).toBe(false);
+    expect(log).toEqual([`before ${WORKTREE}`, "notify Worktree removed with its 2 chats", "refresh"]);
+  });
+
+  test("a chat that cannot be let go refuses the removal, and nothing is deleted", async () => {
+    const hook = renderHook(() => 
+      useWorktreeRemoval({ notify: () => {}, refreshRecent: () => {}, beforeRemove: async () => false }),
+    );
+    await act(() => hook.result.current.ask(WORKTREE));
+    await act(() => hook.result.current.confirm());
+    expect(calls.map((call) => call.command)).toEqual(["git_worktree_check"]);
+    expect(hook.result.current.asked).not.toBeNull();
+    expect(hook.result.current.removing).toBe(false);
+  });
+
   test("the toast says what went with it and what stayed", () => {
     expect(describeRemoval({ branchKept: null, chatsRemoved: 0 })).toBe("Worktree removed");
     expect(describeRemoval({ branchKept: null, chatsRemoved: 1 })).toBe("Worktree removed with its chat");

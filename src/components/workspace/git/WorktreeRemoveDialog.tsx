@@ -6,6 +6,8 @@ import "./WorktreeRemoveDialog.css";
 type Props = {
   /** The worktree to remove and what was found in it; `null` when closed. */
   asked: { path: string; check: WorktreeCheck } | null;
+  /** The removal has begun: the folder closes and the chats are let go. */
+  removing?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 };
@@ -13,7 +15,7 @@ type Props = {
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 /** What removing the open worktree deletes and keeps — or why it will not. */
-export function WorktreeRemoveDialog({ asked, onConfirm, onClose }: Props) {
+export function WorktreeRemoveDialog({ asked, removing = false, onConfirm, onClose }: Props) {
   const check = asked?.check;
   // Refused before anyone clicks: the backend would refuse too.
   const dirty = (check?.dirty.length ?? 0) > 0;
@@ -32,10 +34,10 @@ export function WorktreeRemoveDialog({ asked, onConfirm, onClose }: Props) {
           </button>
         ) : (
           <>
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
+            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={removing}>
               {t("ui.common.cancel")}
             </button>
-            <button type="button" className="btn btn-primary" onClick={onConfirm}>
+            <button type="button" className="btn btn-primary" onClick={onConfirm} disabled={removing}>
               {t("ui.wt.remove")}
             </button>
           </>

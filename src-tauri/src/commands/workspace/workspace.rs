@@ -168,8 +168,11 @@ pub async fn workspace_close<R: Runtime>(
         state.open_folders().into_iter().find(|open| open.as_os_str() == path.as_str()).ok_or(refused)
     })?;
     let was_active = state.workspace().ok().as_deref() == Some(root.as_path());
-    let shown = root.display().to_string();
+    let closed = root.clone();
     close_folder(root, &app, &state, &index).await?;
+    // Still the window's after the close, though no longer open: the recent
+    // list may have dropped it, and a worktree is removed from there.
+    state.remember_closed(&closed);
     if was_active {
         let next = state.open_folders().into_iter().next();
         *state
@@ -180,12 +183,6 @@ pub async fn workspace_close<R: Runtime>(
             Some(next) => drop(activate(next, &app, &state, &index, &git_watch).await?),
             None => git_watch.stop(),
         }
-    }
-    // A folder closed by hand stays on the recent list: the folder menu offers
-    // it, and a worktree is removed from there — which needs it listed though
-    // it is no longer open.
-    if let Err(e) = crate::infra::stores::recent_workspaces::record(&shown) {
-        eprintln!("recent folders not saved: {e}");
     }
     Ok(())
 }
@@ -608,16 +605,15 @@ mod tests {
         });
     }
 
-    /// A closed folder stays on the recent list — the folder menu offers it
-    /// there and a worktree leaves the app through it — even when it had
-    /// fallen off the list of the last `KEEP`, or came back at launch as a
-    /// folder that was never activated.
+    /// A folder closed by hand stays known to the window without coming back
+    /// to the recent list: a worktree is removed from there after the close,
+    /// and a folder dropped from that list stays dropped.
     #[test]
-    fn a_closed_folder_stays_on_the_recent_list() {
-        crate::testing::with_app_dir("ws-close-recent", || {
+    fn a_closed_folder_stays_known_without_joining_the_recent_list() {
+        crate::testing::with_app_dir("ws-close-known", || {
             let (app, state, _) = folder_app();
-            let a = git_repo("ws-close-recent-a");
-            let b = git_repo("ws-close-recent-b");
+            let a = git_repo("ws-close-known-a");
+            let b = git_repo("ws-close-known-b");
             tauri::async_runtime::block_on(workspace_add(
                 a.display().to_string(),
                 app.handle().clone(),
@@ -626,8 +622,8 @@ mod tests {
                 app.state(),
             ))
             .unwrap();
+            crate::infra::stores::recent_workspaces::forget(&b.display().to_string()).unwrap();
             state.register_open(b.clone());
-            assert!(!crate::infra::stores::recent_workspaces::load().contains(&b.display().to_string()));
 
             tauri::async_runtime::block_on(workspace_close(
                 b.display().to_string(),
@@ -638,7 +634,9 @@ mod tests {
             ))
             .unwrap();
 
-            assert_eq!(crate::infra::stores::recent_workspaces::load().first(), Some(&b.display().to_string()));
+            assert!(!crate::infra::stores::recent_workspaces::load().contains(&b.display().to_string()));
+            assert!(state.closed_folders().contains(&b));
+            assert_eq!(state.closed_folders(), vec![b], "a folder open before is not closed");
             assert_eq!(state.workspace().unwrap(), a, "the active folder stays the active one");
         });
     }

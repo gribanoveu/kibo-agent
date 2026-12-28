@@ -435,29 +435,32 @@ export default function App() {
   const turnBusy = agent.turn.status === "running" || agent.turn.status === "awaitingApproval";
   // The provider turns go to now — the open chat's own, not the global one.
   const imagesEnabled = !!llm.settings?.providers.find((p) => p.id === models.current?.providerId)?.supportsImages;
-  const worktreeRemoval = useWorktreeRemoval({ notify: toast.show, refreshRecent: workspace.refreshRecent });
+  const worktreeRemoval = useWorktreeRemoval({
+    notify: toast.show,
+    refreshRecent: workspace.refreshRecent,
+    // The dialog's Remove: the chats of the worktree leave their tabs and
+    // their sessions go — waiting out a write in flight so none lands after
+    // they are gone — and the folder closes, before the worktree is deleted.
+    // A chat that cannot be let go refuses, and nothing moves.
+    beforeRemove: async (path) => {
+      const wasOpen = workspace.folders.includes(path);
+      const chats = wasOpen ? (history.byFolder[path] ?? []).map((chat) => chat.id) : [];
+      for (const id of chats) {
+        dropDraft("agent", id);
+        if (!(await agent.discard(id))) {
+          toast.show(t("ui.sidebar.stay_deleting"));
+          return false;
+        }
+      }
+      if (wasOpen && !(await workspace.close(path))) return false;
+      return true;
+    },
+  });
   // A worktree in the open list is an open folder: the dialog reads it as it
   // is — its chats keep their tabs and the chat on screen — and the folder
   // closes only once the user confirms. The guard says first what closing
-  // stops, the same as any other close.
+  // stops, the same as any other close; a closed one has nothing to stop.
   const removeFolderWorktree = (path: string) => folderSwitch.guard(() => void worktreeRemoval.ask(path), undefined, [path]);
-  // The dialog's Remove: the folder closes, the chats of the worktree leave
-  // their tabs and their sessions go, and then the worktree is deleted with
-  // its chats — waiting out a write in flight so none lands after they are gone.
-  const confirmRemoveWorktree = () => {
-    const asked = worktreeRemoval.asked;
-    if (!asked) return;
-    const wasOpen = workspace.folders.includes(asked.path);
-    const chats = wasOpen ? (history.byFolder[asked.path] ?? []).map((chat) => chat.id) : [];
-    void (async () => {
-      if (wasOpen && !(await workspace.close(asked.path))) return;
-      for (const id of chats) {
-        dropDraft("agent", id);
-        await agent.discard(id);
-      }
-      void worktreeRemoval.confirm();
-    })();
-  };
   // One dialog for either chat: the one on screen is the one being rewound.
   const rewinding = useRewind(
     agentMode
@@ -638,7 +641,7 @@ export default function App() {
                 recent={workspace.recent}
                 onOpenFolder={openFolder}
                 onPickFolder={chooseFolder}
-                onRemoveWorktree={worktreeRemoval.ask}
+                onRemoveWorktree={removeFolderWorktree}
                 onForgetFolder={(path) => void workspace.forget(path)}
                 branch={branch}
                 worktreeOf={worktreeOf}
@@ -1004,7 +1007,8 @@ export default function App() {
       />
       <WorktreeRemoveDialog
         asked={worktreeRemoval.asked}
-        onConfirm={confirmRemoveWorktree}
+        removing={worktreeRemoval.removing}
+        onConfirm={() => void worktreeRemoval.confirm()}
         onClose={worktreeRemoval.close}
       />
       <BranchConflictDialog
