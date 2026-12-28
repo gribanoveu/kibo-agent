@@ -34,6 +34,7 @@ pub(super) enum Handler {
     Status,
     Diff,
     Log,
+    GitReport(git::Report),
 }
 
 fn js_invocation<'a>(words: &'a [&'a str]) -> Option<(&'a str, &'a [&'a str])> {
@@ -79,7 +80,7 @@ impl Handler {
                     "status" => Some(Self::Status),
                     "diff" => Some(Self::Diff),
                     "log" => Some(Self::Log),
-                    _ => None,
+                    _ => git::select(cmd, args).map(Self::GitReport),
                 }
             }
             _ if eslint::matches(&words) => Some(Self::Eslint),
@@ -161,6 +162,10 @@ impl Handler {
             Self::Javac => ("javac", jvm::javac(stdout), jvm::javac(stderr)),
             Self::Checkstyle => ("checkstyle", jvm::group(stdout), jvm::group(stderr)),
             Self::SpringDiagnostics => ("spring-boot", jvm::stacks(stdout), jvm::stacks(stderr)),
+            Self::GitReport(report) if exit == 0 => {
+                let (name, compact) = report.compact(stdout)?;
+                (name, Some(compact), None)
+            }
             Self::Status if exit == 0 => ("git-status", git::status(stdout), None),
             Self::Log if exit == 0 => ("git-log", git::log(stdout), None),
             Self::Diff if matches!(exit, 0 | 1) => ("git-diff", git::diff(stdout), None),

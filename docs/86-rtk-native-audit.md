@@ -112,7 +112,7 @@ Kibo получает одобренную строку команды, stdout, 
 | `system/pipe_cmd`, `system/constants` | явный выбор фильтра для stdin и общие параметры | Служебные модули. Выбор фильтра для stdin не устанавливает происхождение вывода произвольной цепочки |
 | `rust/cargo_cmd` | Есть test. Остались build, check, clippy, nextest, install, fmt | **Сначала** build/check с сохранением диагностики. Затем clippy и nextest. Для fmt сохранить весь diff, для install — версии и пути |
 | `rust/runner` | общие режимы err и test | Вне. Отбрасывание stdout опасно при смешанном выводе |
-| `git/git_cmd` | Есть status, diff, log. Остались show, branch, stash, worktree, ls-tree, add, commit, checkout, push, pull, fetch | Позже начать с branch и worktree. Для show различать патч и содержимое файла. Сохранить ошибки хуков и конфликты целиком |
+| `git/git_cmd` | status, diff, log, show, branch, stash, worktree, ls-tree, add, commit, checkout, push, pull, fetch | В OC-19 добавлены branch, worktree list, stash list, ls-tree и обычные патчи show HEAD. Вывод файлов, команд записи и сетевых операций оставляем без изменений |
 | `git/diff_cmd` | сравнение двух файлов, diff из stdin | Позже только распознанный текст патча. Не перечитывать файлы |
 | `git/gh_cmd`, `git/glab_cmd`, `git/gt_cmd` | GitHub, GitLab, Graphite | Позже текст CI и gt log. Не запрашивать JSON, не скрывать статусы проверок и причины отклонения |
 | `js/bun_cmd`, `js/tsc_cmd` | Есть bun test и tsc. У Bun ещё install/add/remove, pm ls, build, run, x | Позже пакеты и сборка. run/x требуют распознавания вложенной команды |
@@ -137,7 +137,7 @@ Kibo получает одобренную строку команды, stdout, 
 ## Предлагаемая последовательность
 
 Здесь сохранены критерии исходного аудита. [Актуальная очередь работ](86-command-output-compression.md#следующие-этапы)
-продолжает P2 с OC-19. OC-16, OC-17 и вся P3, включая OC-11, перенесены в MVP 2.
+продолжает P2 с OC-20. OC-16, OC-17 и вся P3, включая OC-11, перенесены в MVP 2.
 
 1. **OC-8.1. Java и Spring.** Реализовано 2026-12-28. JUnit, стеки исключений Spring и Hibernate, компиляция и Checkstyle.
 2. **OC-8.2. React и TypeScript.** Реализовано 2026-12-28. Vitest, Jest, ESLint, Prettier, Vite, Next.js и Playwright.

@@ -73,3 +73,6 @@ pub(super) fn diff(text: &str) -> Option<String> {
         )
     })
 }
+
+mod reports;
+pub(super) use reports::{select, Report};

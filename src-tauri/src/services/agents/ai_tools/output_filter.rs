@@ -318,7 +318,44 @@ mod tests {
             .map(|i| format!("├── Invoice{i}.java\n"))
             .collect::<String>();
         let tree = format!("{dir}\n{tree}└── Invoice64.java\n\n1 directory, 64 files\n");
+        let branches = (1..=32)
+            .map(|i| {
+                format!(
+                    "  feature/billing/reconciliation/rule-{i} abc1234 Update Invoice{i}.java\n"
+                )
+            })
+            .collect();
+        let trees = (1..=32)
+            .map(|i| {
+                format!(
+                    "/workspace/billing/reconciliation/checkout-{i} abc1234 [Invoice{i}.java]\n"
+                )
+            })
+            .collect();
+        let stashes = (0..32)
+            .map(|i| {
+                format!(
+                    "stash@{{{i}}}: On feature/billing/reconciliation: Update Invoice{}.java\n",
+                    i + 1
+                )
+            })
+            .collect();
+        let mut patch=String::from("commit 0123456789012345678901234567890123456789\nAuthor: Dev <dev@example.org>\nDate:   Fri Dec 25 12:00:00 2026 +0000\n\n    Update invoices\n\n");
+        for i in 31..=34 {
+            let path = format!("{dir}/Invoice{i}.java");
+            patch.push_str(&format!("diff --git a/{path} b/{path}\nindex abc1234..def5678 100644\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-old\n+new\n"));
+        }
         for (command, name, stdout, evidence) in [
+            (
+                "git ls-tree -r --name-only HEAD",
+                "git-ls-tree",
+                paths.clone(),
+                dir,
+            ),
+            ("git branch -v", "git-branch", branches, "rule-32 abc1234"),
+            ("git worktree list", "git-worktree", trees, "checkout-32"),
+            ("git stash list", "git-stash", stashes, "stash@{31}"),
+            ("git show HEAD", "git-show", patch, "-old\n+new"),
             ("find src -type f -name '*.java'", "find", paths, dir),
             ("wc -l src/*.java", "wc", counts, "128 total"),
             ("ls -l src", "ls", listing, "32 Dec 27 09:00 Invoice32.java"),
