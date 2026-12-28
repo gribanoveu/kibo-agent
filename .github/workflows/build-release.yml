@@ -1,17 +1,18 @@
 name: Build and Release
 
-# On main too, for the cache: a tag's run can read only its own caches and
-# main's, so without a release build on main every tag compiled from nothing
-# (21 min on Windows). Main's runs also publish their installers as the one
-# `nightly` pre-release, replaced on every push; a tag publishes a release.
+# Tags publish a release. A merge into main builds nothing here — main's tests
+# run in test.yml, and two 40-minute installer builds on every merge kept the
+# macOS runners queued and cancelled. A manual run (workflow_dispatch, with the
+# branch picked in GitHub's Run workflow menu) builds that branch's installers
+# as artifacts; on main it also refreshes the cache a tag's run can read (a tag
+# reads only its own caches and main's) and publishes the `nightly` pre-release.
 on:
   workflow_dispatch:
   push:
-    branches: [main]
     tags:
       - "v*"
 
-# A newer commit on main makes an unfinished build of the last one pointless;
+# A newer manual run on the same branch makes its unfinished build pointless;
 # a tag's build is never cancelled.
 concurrency:
   group: build-${{ github.ref }}
