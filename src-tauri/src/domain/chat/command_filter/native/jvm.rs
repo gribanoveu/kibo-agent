@@ -1,6 +1,7 @@
-//! Keep unfamiliar lines and all diagnostics. Require a matching build
-//! result in the stream being shortened, even on a recognized command.
+//! JVM tools. Check the build result before shortening Maven or Gradle output.
+mod diagnostics;
 use super::{without_lines, Handler, ANSI};
+pub(super) use diagnostics::{group, stacks};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -20,45 +21,67 @@ pub(in crate::domain::chat::command_filter) fn launcher(
     format!("{name} {args}").into()
 }
 
+pub(in crate::domain::chat::command_filter) fn has_diagnostics(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.trim_start().starts_with("at ")
+            || [
+                "ERROR",
+                "Exception",
+                "Caused by:",
+                "Suppressed:",
+                "SQLState",
+                "Application run failed",
+            ]
+            .iter()
+            .any(|marker| line.contains(marker))
+    })
+}
+
 pub(super) fn select(exe: &str, args: &[&str]) -> Option<Handler> {
-    if !matches!(exe, "mvn" | "gradle")
-        || args.iter().any(|arg| {
-            matches!(
-                *arg,
-                "-X" | "-e"
-                    | "-d"
-                    | "-i"
-                    | "-s"
-                    | "-S"
-                    | "--errors"
-                    | "--debug"
-                    | "--info"
-                    | "--stacktrace"
-                    | "--full-stacktrace"
-                    | "--verbose"
-            )
-        })
-    {
+    // -d is a destination directory for javac, but debug for Gradle.
+    if matches!(exe, "javac" | "javac.exe") {
+        return (!args.contains(&"-verbose")).then_some(Handler::Javac);
+    }
+    if !matches!(exe, "mvn" | "gradle" | "checkstyle" | "java") {
         return None;
     }
+    let verbose = [
+        "-X",
+        "-e",
+        "-d",
+        "-i",
+        "-s",
+        "-S",
+        "--errors",
+        "--debug",
+        "--info",
+        "--stacktrace",
+        "--full-stacktrace",
+        "--verbose",
+    ];
+    if args.iter().any(|arg| verbose.contains(arg)) {
+        return None;
+    }
+    let goals = [
+        "compile",
+        "test-compile",
+        "test",
+        "integration-test",
+        "package",
+        "verify",
+        "install",
+        "deploy",
+        "checkstyle:check",
+    ];
     match exe {
-        "mvn"
-            if args.iter().any(|arg| {
-                matches!(
-                    *arg,
-                    "compile"
-                        | "test-compile"
-                        | "test"
-                        | "integration-test"
-                        | "package"
-                        | "verify"
-                        | "install"
-                        | "deploy"
-                )
-            }) =>
-        {
-            Some(Handler::Maven)
+        "checkstyle" => Some(Handler::Checkstyle),
+        "java" => {
+            let ["-jar", jar, ..] = args else { return None };
+            let name = jar.rsplit(['/', '\\']).next()?;
+            (name.starts_with("checkstyle-") && name.ends_with("-all.jar"))
+                .then_some(Handler::Checkstyle)
         }
+        "mvn" if args.iter().any(|arg| goals.contains(arg)) => Some(Handler::Maven),
         "gradle" if args.iter().any(|arg| gradle_task(arg)) => Some(Handler::Gradle),
         _ => None,
     }
@@ -78,6 +101,8 @@ fn gradle_task(arg: &str) -> bool {
             | "assemble"
             | "lint"
             | "dependencies"
+            | "checkstyleMain"
+            | "checkstyleTest"
             | "compileJava"
             | "compileKotlin"
     ) || task.ends_with("Test")
@@ -121,37 +146,74 @@ pub(super) fn maven(text: &str, exit: i32) -> Option<String> {
                 || info.chars().all(|c| c == '-')
                 || info.starts_with("Downloading from ")
                 || info.starts_with("Downloaded from ")
-                || (info.starts_with("--- ") && info.ends_with(" ---"))
+                || (info.starts_with("--- ")
+                    && info.ends_with(" ---")
+                    && !info.contains("surefire:")
+                    && !info.contains("failsafe:"))
             {
                 continue;
             }
         }
         kept.push(line);
     }
-    (kept.len() < text.lines().count()).then(|| kept.join("\n"))
+    let shortened = (kept.len() < text.lines().count()).then(|| kept.join("\n"));
+    group(shortened.as_deref().unwrap_or(&text)).or(shortened)
 }
 
-pub(super) fn gradle(text: &str, exit: i32) -> Option<String> {
-    let text = ANSI.replace_all(text, "");
-    let result = if exit == 0 {
-        "BUILD SUCCESSFUL in "
-    } else {
-        "BUILD FAILED in "
-    };
-    if !text.lines().any(|line| line.starts_with(result)) {
+pub(super) fn javac(text: &str) -> Option<String> {
+    let (count, kind) = text.lines().last()?.split_once(' ')?;
+    if count.parse::<usize>().is_err()
+        || !matches!(kind, "error" | "errors" | "warning" | "warnings")
+    {
         return None;
     }
+    group(text)
+}
+
+// Gradle writes task output to stdout and often the failure footer to stderr.
+// Check the build once, then shorten the streams independently.
+pub(super) fn gradle(
+    stdout: &str,
+    stderr: &str,
+    exit: i32,
+) -> Option<(Option<String>, Option<String>)> {
+    let stdout = ANSI.replace_all(stdout, "");
+    let stderr = ANSI.replace_all(stderr, "");
+    let mut completed = false;
+    for line in stdout.lines().chain(stderr.lines()) {
+        let success = line.starts_with("BUILD SUCCESSFUL in ");
+        if success || line.starts_with("BUILD FAILED in ") {
+            if success != (exit == 0) {
+                return None;
+            }
+            completed = true;
+        }
+    }
+    completed.then(|| (gradle_stream(&stdout), gradle_stream(&stderr)))
+}
+
+fn gradle_stream(text: &str) -> Option<String> {
     static PASSED: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^[\w.$]+ > .+ PASSED$").expect("constant Gradle report pattern")
     });
-    without_lines(&text, |line| {
+    // A passing retry after a failed attempt is evidence of a flaky test.
+    let mut failed = std::collections::HashSet::new();
+    for line in text.lines() {
+        if let Some(test) = line.strip_suffix(" FAILED") {
+            failed.insert(test);
+        }
+    }
+    let shortened = without_lines(text, |line| {
         if let Some(task) = line.strip_prefix("> Task :") {
             return task.split_once(' ').is_some_and(|(_, status)| {
                 matches!(status, "UP-TO-DATE" | "FROM-CACHE" | "NO-SOURCE")
             });
         }
-        line.ends_with(" PASSED") && PASSED.is_match(line)
-    })
+        line.strip_suffix(" PASSED")
+            .is_some_and(|test| !failed.contains(test))
+            && PASSED.is_match(line)
+    });
+    group(shortened.as_deref().unwrap_or(text)).or(shortened)
 }
 
 #[cfg(test)]

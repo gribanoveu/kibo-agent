@@ -230,6 +230,48 @@ mod tests {
     }
 
     #[test]
+    fn gradle_keeps_the_middle_failure_when_the_footer_is_on_stderr() {
+        let passed = "PriceIT > happy path PASSED\n".repeat(900);
+        let failure = "PriceIT > amount(int) > [7] 7 FAILED\n    expected: <14> but was: <1>\n    at shop.PriceIT.amount(PriceIT.java:7)";
+        let streams = CommandStreams {
+            stdout: format!(
+                "> Task :api:test\n{passed}> Task :billing:test FAILED\n{failure}\n{passed}"
+            ),
+            stderr: "1801 tests completed, 1 failed\nBUILD FAILED in 3s".into(),
+        };
+        let (stdout, truncated) = truncate_output(&streams.stdout, MAX_OUTPUT_CHARS);
+        assert!(truncated && !stdout.contains(failure));
+        let output = CommandOutput {
+            stdout,
+            stderr: streams.stderr.clone(),
+            truncated,
+            exit_code: Some(1),
+            full_output: Some("gradle.log".into()),
+            ..Default::default()
+        };
+        let mut request = CommandRequest {
+            command: "./gradlew test".into(),
+            ..Default::default()
+        };
+        for preview in [true, false] {
+            let show = |r: &CommandRequest, enabled| {
+                render(&output, Some(r), Some(&streams), preview, enabled)
+            };
+            let base = model_text::command(&output, None);
+            assert_eq!(show(&request, false), base);
+            request.raw = Some(true);
+            assert_eq!(show(&request, true), base);
+            request.raw = None;
+            let text = show(&request, true);
+            assert!(text.contains("Compressed by gradle."));
+            assert!(text.contains("> Task :billing:test FAILED"));
+            assert!(text.contains(failure));
+            assert!(text.contains(&streams.stderr));
+            assert!(text.contains("Complete output: gradle.log"));
+        }
+    }
+
+    #[test]
     fn output_filter_uses_both_complete_streams_and_never_parses_log_headings() {
         let streams = CommandStreams {
             stdout: format!("running 8000 tests\n{}test middle ... FAILED\n{}failures:\n--- stderr ---\nassertion failed\ntest result: FAILED. 7999 passed; 1 failed;",

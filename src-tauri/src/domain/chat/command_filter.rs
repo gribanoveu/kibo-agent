@@ -108,6 +108,13 @@ pub fn filter(command: &str, stdout: &str, stderr: &str, exit_code: i32) -> Opti
     }
     let catalog = CATALOG.as_ref().ok()?;
     let (name, rule) = catalog.select(&command)?;
+    // The catalog's startup summary has a 30-line cap and discards stack
+    // frames. A failure needs the original diagnostics, even if none repeat.
+    if name == "spring-boot"
+        && (exit_code != 0 || native::has_diagnostics(stdout) || native::has_diagnostics(stderr))
+    {
+        return native::Handler::SpringDiagnostics.apply(stdout, stderr, exit_code);
+    }
     let (input, remaining) = match (rule.filter_stderr, stdout.is_empty(), stderr.is_empty()) {
         (false, _, _) | (_, _, true) => (Cow::Borrowed(stdout), stderr),
         (true, true, _) => (Cow::Borrowed(stderr), ""),

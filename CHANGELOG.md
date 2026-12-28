@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-28 The agent keeps module names and retry results in Java build reports, groups repeated javac and Checkstyle diagnostics, and preserves Spring Boot exception chains.
+
 - 2026-12-27 Command output compression now supports Maven and Gradle builds, Spring Boot through their wrappers, and trailing `2>&1` for Bun, Cargo, TypeScript, Maven and Gradle.
 
 - 2026-12-27 The agent can send shorter command results to the model while keeping the full log. Turn off command output compression in the Catalog or skip it for a single call with `raw: true`.

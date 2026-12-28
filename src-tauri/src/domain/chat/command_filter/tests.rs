@@ -148,7 +148,7 @@ fn streams_are_separate_unless_the_filter_requests_both() {
 
 #[test]
 fn spring_boot_matches_supported_launchers_and_keeps_failures() {
-    let log = "INFO Initializing Spring\nWARN deprecated\nERROR Application run failed";
+    let log = "INFO Initializing Spring\nWARN deprecated\nStarted App in 1s";
     for command in [
         "mvn spring-boot:run",
         "gradle bootRun",
@@ -158,18 +158,16 @@ fn spring_boot_matches_supported_launchers_and_keeps_failures() {
         r".\gradlew.bat :app:bootRun",
         "mvnw.cmd spring-boot:run",
     ] {
-        let result = filter(command, log, "", 1).unwrap();
+        let result = filter(command, log, "", 0).unwrap();
         assert_eq!(result.filter, "spring-boot");
-        assert_eq!(
-            result.stdout,
-            "WARN deprecated\nERROR Application run failed"
-        );
+        assert!(filter(command, "INFO startup\nERROR Application run failed", "", 1).is_none());
+        assert_eq!(result.stdout, "WARN deprecated\nStarted App in 1s");
     }
     for command in [
         "./gradlew bootRun | tail",
         "./mvnw spring-boot:run 2>&1",
         "java -jar app.jar",
     ] {
-        assert!(filter(command, log, "", 1).is_none());
+        assert!(filter(command, log, "", 0).is_none());
     }
 }

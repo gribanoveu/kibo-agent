@@ -2,7 +2,7 @@
 //! with an unfamiliar output format falls back to its original streams.
 mod git;
 mod jvm;
-pub(super) use jvm::launcher;
+pub(super) use jvm::{has_diagnostics, launcher};
 
 use super::{FilteredOutput, ANSI};
 use regex::Regex;
@@ -15,6 +15,9 @@ pub(super) enum Handler {
     TypeScript,
     Maven,
     Gradle,
+    Javac,
+    Checkstyle,
+    SpringDiagnostics,
     Status,
     Diff,
     Log,
@@ -53,7 +56,13 @@ impl Handler {
     pub(super) fn accepts_merged(&self) -> bool {
         matches!(
             self,
-            Self::Bun | Self::Cargo | Self::TypeScript | Self::Maven | Self::Gradle
+            Self::Bun
+                | Self::Cargo
+                | Self::TypeScript
+                | Self::Maven
+                | Self::Gradle
+                | Self::Javac
+                | Self::Checkstyle
         )
     }
 
@@ -74,11 +83,13 @@ impl Handler {
             Self::Bun => ("bun-test", bun(stdout), bun(stderr)),
             Self::TypeScript => ("tsc", typescript(stdout), typescript(stderr)),
             Self::Maven => ("maven", jvm::maven(stdout, exit), jvm::maven(stderr, exit)),
-            Self::Gradle => (
-                "gradle",
-                jvm::gradle(stdout, exit),
-                jvm::gradle(stderr, exit),
-            ),
+            Self::Gradle => {
+                let (out, err) = jvm::gradle(stdout, stderr, exit)?;
+                ("gradle", out, err)
+            }
+            Self::Javac => ("javac", jvm::javac(stdout), jvm::javac(stderr)),
+            Self::Checkstyle => ("checkstyle", jvm::group(stdout), jvm::group(stderr)),
+            Self::SpringDiagnostics => ("spring-boot", jvm::stacks(stdout), jvm::stacks(stderr)),
             Self::Status if exit == 0 => ("git-status", git::status(stdout), None),
             Self::Log if exit == 0 => ("git-log", git::log(stdout), None),
             Self::Diff if matches!(exit, 0 | 1) => ("git-diff", git::diff(stdout), None),
