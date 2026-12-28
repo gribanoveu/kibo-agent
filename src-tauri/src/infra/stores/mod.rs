@@ -1,3 +1,4 @@
+pub mod agent_chat_dir;
 pub mod board_store;
 pub mod catalog_store;
 pub mod chat_store;
