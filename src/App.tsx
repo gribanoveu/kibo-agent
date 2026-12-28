@@ -88,7 +88,7 @@ import { FolderTrustDialog } from "./components/workspace/folder/FolderTrustDial
 import { useFolderTrust } from "./hooks/workspace/useFolderTrust";
 import { useBranchPicker } from "./hooks/workspace/useBranchPicker";
 import { BranchConflictDialog } from "./components/workspace/git/BranchConflictDialog";
-import { useWorktreeRemoval } from "./hooks/workspace/useWorktreeRemoval";
+import { releaseWorktree, useWorktreeRemoval } from "./hooks/workspace/useWorktreeRemoval";
 import { usePullRequest } from "./hooks/workspace/usePullRequest";
 import { WorktreeRemoveDialog } from "./components/workspace/git/WorktreeRemoveDialog";
 import { RewindDialog } from "./components/chat/RewindDialog";
@@ -435,6 +435,10 @@ export default function App() {
   const turnBusy = agent.turn.status === "running" || agent.turn.status === "awaitingApproval";
   // The provider turns go to now — the open chat's own, not the global one.
   const imagesEnabled = !!llm.settings?.providers.find((p) => p.id === models.current?.providerId)?.supportsImages;
+  // The chats of the worktree being removed: their sessions go on confirm,
+  // their drafts and pictures only once the worktree is gone — a refusal
+  // leaves the text where the user typed it.
+  const removingChats = useRef<string[]>([]);
   const worktreeRemoval = useWorktreeRemoval({
     notify: toast.show,
     refreshRecent: workspace.refreshRecent,
@@ -446,20 +450,20 @@ export default function App() {
     beforeRemove: async (path) => {
       const wasOpen = workspace.folders.includes(path);
       const chats = wasOpen ? (history.byFolder[path] ?? []).map((chat) => chat.id) : [];
+      removingChats.current = chats;
       const busy = (id: string) => agent.chatActivity[id] === "running" || agent.chatActivity[id] === "awaitingApproval";
-      if (chats.some(busy)) {
-        toast.show(t("ui.sidebar.stay_deleting"));
-        return false;
-      }
-      for (const id of chats) {
-        if (!(await agent.discard(id))) {
-          toast.show(t("ui.sidebar.stay_deleting"));
-          return false;
-        }
-      }
-      for (const id of chats) dropDraft("agent", id);
-      if (wasOpen && !(await workspace.close(path))) return false;
-      return true;
+      const outcome = await releaseWorktree({
+        chats,
+        busy,
+        discard: (id) => agent.discard(id),
+        close: () => (wasOpen ? workspace.close(path) : Promise.resolve(true)),
+      });
+      if (outcome === "chat") toast.show(t("ui.sidebar.stay_deleting"));
+      return outcome === "ok";
+    },
+    afterRemove: () => {
+      for (const id of removingChats.current) dropDraft("agent", id);
+      removingChats.current = [];
     },
   });
   // A worktree in the open list is an open folder: the dialog reads it as it

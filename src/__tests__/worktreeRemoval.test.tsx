@@ -15,13 +15,16 @@ const clean: WorktreeCheck = {
   chats: 2,
 };
 let check: WorktreeCheck = clean;
+let removeFails = false;
 const calls: { command: string; args: unknown }[] = [];
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args: unknown) => {
     calls.push({ command, args });
     if (command === "git_worktree_check") return Promise.resolve(check);
-    if (command === "git_worktree_remove") return Promise.resolve({ branchKept: null, chatsRemoved: 2 });
+    if (command === "git_worktree_remove") {
+      return removeFails ? Promise.reject(new Error("worktree.dirty")) : Promise.resolve({ branchKept: null, chatsRemoved: 2 });
+    }
     return Promise.resolve(null);
   },
   transformCallback: (callback: unknown) => callback,
@@ -32,10 +35,11 @@ afterAll(() => {
 });
 afterEach(() => {
   check = clean;
+  removeFails = false;
   calls.length = 0;
 });
 
-const { useWorktreeRemoval, describeRemoval } = await import("../hooks/workspace/useWorktreeRemoval");
+const { releaseWorktree, useWorktreeRemoval, describeRemoval } = await import("../hooks/workspace/useWorktreeRemoval");
 const { WorktreeRemoveDialog } = await import("../components/workspace/git/WorktreeRemoveDialog");
 const { FolderTab } = await import("../components/workspace/folder/FolderTab");
 
@@ -123,12 +127,85 @@ describe("removing a worktree from the list", () => {
     expect(hook.result.current.removing).toBe(false);
   });
 
+  test("what was kept for the chats goes only once the worktree is gone", async () => {
+    const log: string[] = [];
+    const hook = renderHook(() =>
+      useWorktreeRemoval({
+        notify: (message) => log.push(`notify ${message}`),
+        refreshRecent: () => {},
+        beforeRemove: async () => true,
+        afterRemove: (path) => log.push(`after ${path}`),
+      }),
+    );
+    await act(() => hook.result.current.ask(WORKTREE));
+    await act(() => hook.result.current.confirm());
+    expect(log).toEqual([`notify Worktree removed with its 2 chats`, `after ${WORKTREE}`]);
+
+    log.length = 0;
+    removeFails = true;
+    await act(() => hook.result.current.ask(WORKTREE));
+    await act(() => hook.result.current.confirm());
+    expect(log).toEqual(["notify worktree.dirty"], "a refused removal keeps the drafts");
+    expect(hook.result.current.asked).toBeNull();
+  });
+
   test("the toast says what went with it and what stayed", () => {
     expect(describeRemoval({ branchKept: null, chatsRemoved: 0 })).toBe("Worktree removed");
     expect(describeRemoval({ branchKept: null, chatsRemoved: 1 })).toBe("Worktree removed with its chat");
     expect(describeRemoval({ branchKept: "kibo/x", chatsRemoved: 3 })).toBe(
       "Worktree removed with its 3 chats — branch kibo/x kept",
     );
+  });
+});
+
+describe("letting go of a worktree before it is deleted", () => {
+  const steps: string[] = [];
+  const release = (over: Partial<Parameters<typeof releaseWorktree>[0]> = {}) =>
+    releaseWorktree({
+      chats: ["c1", "c2"],
+      busy: () => false,
+      discard: async (id) => {
+        steps.push(`discard ${id}`);
+        return true;
+      },
+      close: async () => {
+        steps.push("close");
+        return true;
+      },
+      ...over,
+    });
+
+  test("lets every chat go, then closes the folder", async () => {
+    steps.length = 0;
+    expect(await release()).toBe("ok");
+    expect(steps).toEqual(["discard c1", "discard c2", "close"]);
+  });
+
+  test("a chat working now refuses before any chat is let go or the folder closes", async () => {
+    steps.length = 0;
+    expect(await release({ busy: (id) => id === "c2" })).toBe("chat");
+    expect(steps).toEqual([]);
+  });
+
+  test("a chat that cannot be let go stops the removal there", async () => {
+    steps.length = 0;
+    const outcome = await release({
+      discard: async (id) => {
+        steps.push(`discard ${id}`);
+        return id !== "c2";
+      },
+    });
+    expect(outcome).toBe("chat");
+    expect(steps).toEqual(["discard c1", "discard c2"]);
+  });
+
+  test("a folder that stays open is told apart from a chat that refused", async () => {
+    steps.length = 0;
+    expect(await release({ close: async () => {
+      steps.push("close");
+      return false;
+    } })).toBe("close");
+    expect(steps).toEqual(["discard c1", "discard c2", "close"]);
   });
 });
 
