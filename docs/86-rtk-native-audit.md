@@ -16,7 +16,7 @@
 
 ## Что именно сравнивали
 
-В Kibo есть **62 из 62 TOML-фильтров** и [восемь нативных обработчиков](../src-tauri/src/domain/chat/command_filter/native.rs).
+На момент аудита в Kibo было **62 из 62 TOML-фильтров** и [восемь нативных обработчиков](../src-tauri/src/domain/chat/command_filter/native.rs).
 В RTK в 12 подкаталогах `src/cmds` находится **71 файл Rust** без `mod.rs`.
 Один файл может обслуживать много команд, несколько файлов могут вместе
 разбирать один отчёт. Вычитать восемь из 71 для подсчёта недостающих фильтров нельзя.
@@ -136,7 +136,7 @@ Kibo получает одобренную строку команды, stdout, 
 
 ## Предлагаемая последовательность
 
-1. **OC-8.1. Java и Spring.** JUnit, стеки исключений Spring и Hibernate, компиляция и Checkstyle.
+1. **OC-8.1. Java и Spring.** Реализовано 2026-12-28. JUnit, стеки исключений Spring и Hibernate, компиляция и Checkstyle.
 2. **OC-8.2. React и TypeScript.** Vitest, Jest, ESLint, Prettier, Vite, Next.js и Playwright.
 3. **OC-10. Rust и Tauri.** Cargo build/check, clippy, nextest и многоэтапная сборка Tauri.
 4. **OC-9. Поиск.** На отдельном наборе команд проверить `grep -n` и `rg -n`
