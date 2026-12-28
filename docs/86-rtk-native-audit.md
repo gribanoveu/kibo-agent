@@ -115,9 +115,9 @@ Kibo получает одобренную строку команды, stdout, 
 | `git/git_cmd` | status, diff, log, show, branch, stash, worktree, ls-tree, add, commit, checkout, push, pull, fetch | В OC-19 добавлены branch, worktree list, stash list, ls-tree и обычные патчи show HEAD. Вывод файлов, команд записи и сетевых операций оставляем без изменений |
 | `git/diff_cmd` | сравнение двух файлов, diff из stdin | Позже только распознанный текст патча. Не перечитывать файлы |
 | `git/gh_cmd`, `git/glab_cmd`, `git/gt_cmd` | GitHub, GitLab, Graphite | Позже текст CI и gt log. Не запрашивать JSON, не скрывать статусы проверок и причины отклонения |
-| `js/bun_cmd`, `js/tsc_cmd` | Есть bun test и tsc. У Bun ещё install/add/remove, pm ls, build, run, x | Позже пакеты и сборка. run/x требуют распознавания вложенной команды |
+| `js/bun_cmd`, `js/tsc_cmd` | Есть bun test и tsc. У Bun ещё install/add/remove, pm ls, build, run, x | В OC-20 добавлены install/add/remove и pm ls. Для build и run/x нет общего обработчика произвольного вывода |
 | `js/next_cmd`, `js/ng_cmd`, `js/prettier_cmd`, `js/prisma_cmd` | Next.js, Angular, Prettier, Prisma | Позже таблицы сборки и проверка форматирования. Не скрывать миграции и изменённые пути |
-| `js/deno_cmd`, `js/npm_cmd`, `js/pnpm_cmd` | Deno test/check/lint, установка и списки пакетов, typecheck | Позже только известные текстовые отчёты. Не дописывать run и не выбирать менеджер пакетов |
+| `js/deno_cmd`, `js/npm_cmd`, `js/pnpm_cmd` | Deno test/check/lint, установка и списки пакетов, typecheck | OC-20 обрабатывает текст npm ls, предупреждения npm install/ci и прогресс pnpm install. Deno остаётся в MVP 2 |
 | `js/vitest_cmd`, `js/playwright_cmd`, `js/lint_cmd` | Vitest, Jest, Playwright, ESLint, Pylint. Для Biome есть TOML | Прямой перенос JSON-режимов вне плана. Позже отдельные парсеры штатных текстовых отчётов |
 | `jvm/mvn_cmd`, `jvm/gradlew_cmd` | Maven, mvnd, Gradle и обёртки уже в OC-7. Spring Boot через TOML | Проверить на живых проектах. Android connected tests и дерево зависимостей потребуют своих правил |
 | `python/pytest_cmd`, `python/mypy_cmd` | pytest, mypy и запуск через python -m | **Сначала** pytest без добавления флагов. Затем mypy с сохранением связанных notes. В RTK есть 37 примеров pytest |
@@ -137,7 +137,7 @@ Kibo получает одобренную строку команды, stdout, 
 ## Предлагаемая последовательность
 
 Здесь сохранены критерии исходного аудита. [Актуальная очередь работ](86-command-output-compression.md#следующие-этапы)
-продолжает P2 с OC-20. OC-16, OC-17 и вся P3, включая OC-11, перенесены в MVP 2.
+после завершения P2 переходит к OC-25. OC-16, OC-17 и вся P3, включая OC-11, перенесены в MVP 2.
 
 1. **OC-8.1. Java и Spring.** Реализовано 2026-12-28. JUnit, стеки исключений Spring и Hibernate, компиляция и Checkstyle.
 2. **OC-8.2. React и TypeScript.** Реализовано 2026-12-28. Vitest, Jest, ESLint, Prettier, Vite, Next.js и Playwright.

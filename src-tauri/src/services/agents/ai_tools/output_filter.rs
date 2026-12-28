@@ -391,6 +391,104 @@ mod tests {
     }
 
     #[test]
+    fn package_reports_keep_dependencies_and_peer_warnings_in_both_modes() {
+        let packages = (0..48)
+            .map(|i| format!("@org/package-{i}@1.0.0"))
+            .collect::<Vec<_>>();
+        let rows = |prefix: &str| {
+            packages
+                .iter()
+                .map(|p| format!("{prefix}{p}\n"))
+                .collect::<String>()
+        };
+        let tree =
+            |connector: &str| format!("{}└{connector}last@2.0.0\n", rows(&format!("├{connector}")));
+        let warning = "warning: peer dependency conflict\n";
+        let progress = (1..=48)
+            .map(|i| format!("Progress: resolved {i}, reused 0, downloaded 0, added 0\n"))
+            .collect::<String>();
+        let pnpm = format!("{progress}Progress: resolved 48, reused 0, downloaded 48, added 48, done\nDone in 1.4s\n");
+        let reports = [
+            (
+                "bun pm ls",
+                "bun-pm-ls",
+                format!("/workspace node_modules (49 installed)\n{}", tree("── ")),
+                warning.to_owned(),
+                "@org/package-23@1.0.0",
+            ),
+            (
+                "npm ls",
+                "npm-ls",
+                format!("demo@1.0.0 /workspace\n{}", tree("── ")),
+                warning.to_owned(),
+                "@org/package-23@1.0.0",
+            ),
+            (
+                "yarn list",
+                "yarn-list",
+                format!("yarn list v1.22.22\n{}Done in 0.1s.\n", tree("─ ")),
+                warning.to_owned(),
+                "@org/package-23@1.0.0",
+            ),
+            (
+                "bun install",
+                "bun-install",
+                format!(
+                    "bun install v1.4.5\n\n{}\n48 packages installed [0.1s]\n",
+                    rows("+ ")
+                ),
+                warning.to_owned(),
+                "@org/package-23@1.0.0",
+            ),
+            (
+                "npm ci",
+                "npm-install",
+                "added 48 packages in 1s\n".to_owned(),
+                rows("npm warn deprecated ") + warning,
+                "@org/package-23@1.0.0",
+            ),
+            (
+                "pnpm install",
+                "pnpm-install",
+                pnpm,
+                warning.to_owned(),
+                "added 48, done",
+            ),
+        ];
+        for (command, name, stdout, stderr, evidence) in reports {
+            let output = CommandOutput {
+                stdout,
+                stderr,
+                exit_code: Some(0),
+                full_output: Some("report.log".into()),
+                ..Default::default()
+            };
+            for preview in [true, false] {
+                let mut request = CommandRequest {
+                    command: command.into(),
+                    ..Default::default()
+                };
+                let show = |request: &CommandRequest, enabled| {
+                    render(&output, Some(request), None, preview, enabled)
+                };
+                let base = show(&request, false);
+                let text = show(&request, true);
+                assert!(
+                    text.contains(&format!("Compressed by {name}.")) && text.len() < base.len(),
+                    "{command}"
+                );
+                assert!(
+                    text.contains(evidence)
+                        && text.contains(warning.trim_end())
+                        && text.contains("Complete output: report.log")
+                );
+                request.raw = Some(true);
+                assert_eq!(show(&request, true), base);
+            }
+        }
+    }
+
+    #[test]
     fn reports_save_space_after_rendering_and_keep_the_actual_streams() {
         macro_rules! report {
             ($file:literal) => {

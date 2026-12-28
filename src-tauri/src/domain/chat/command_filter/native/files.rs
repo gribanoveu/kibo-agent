@@ -207,22 +207,68 @@ fn tree(text: &str) -> Option<String> {
         return None;
     }
     let mut out = lines.next()?.to_owned();
+    let seen = tree_rows(lines, TreeStyle::Standard, |depth, name| {
+        out.push('\n');
+        out.push_str(&"  ".repeat(depth));
+        out.push_str(name);
+        Some(())
+    })?;
+    // tree 2.1 includes the root directory in its summary. Other reports
+    // count only descendants. Always retain the original summary verbatim.
+    if !(entries == seen || entries == seen + 1) {
+        return None;
+    }
+    out.push_str("\n\n");
+    out.push_str(summary);
+    out.push('\n');
+    Some(out)
+}
+
+// Standard tree and Bun share the same connectors. npm marks nodes
+// with children explicitly, and Yarn Classic uses a shorter connector.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum TreeStyle {
+    Standard,
+    Npm,
+    Yarn,
+}
+
+pub(super) fn tree_rows<'a>(
+    lines: impl Iterator<Item = &'a str>,
+    style: TreeStyle,
+    mut visit: impl FnMut(usize, &'a str) -> Option<()>,
+) -> Option<usize> {
+    let (blank, vertical) = match style {
+        TreeStyle::Npm => ("  ", "│ "),
+        TreeStyle::Yarn => ("   ", "│  "),
+        TreeStyle::Standard => ("    ", "│   "),
+    };
     let mut seen = 0;
     // Each pending branch must eventually have a sibling at that depth.
     let mut pending = Vec::new();
+    let mut expects_child = false;
     for line in lines {
         let mut row = line;
         let mut depth = 1;
         while let Some(rest) = row
-            .strip_prefix("    ")
-            .or_else(|| row.strip_prefix("│   "))
-            .or_else(|| row.strip_prefix("│\u{a0}\u{a0} "))
+            .strip_prefix(blank)
+            .or_else(|| row.strip_prefix(vertical))
+            .or_else(|| match style {
+                TreeStyle::Standard => row.strip_prefix("│\u{a0}\u{a0} "),
+                _ => None,
+            })
         {
             if *pending.get(depth - 1)? != row.starts_with('│') {
                 return None;
             }
             row = rest;
             depth += 1;
+        }
+        if style == TreeStyle::Npm
+            && !pending.is_empty()
+            && expects_child != (depth > pending.len())
+        {
+            return None;
         }
         while pending.len() > depth {
             if pending.pop()? {
@@ -232,27 +278,21 @@ fn tree(text: &str) -> Option<String> {
         if pending.len() == depth && !pending.pop()? {
             return None;
         }
-        pending.push(row.starts_with("├── "));
-        let name = row
-            .strip_prefix("├── ")
-            .or_else(|| row.strip_prefix("└── "))?;
+        pending.push(row.starts_with('├'));
+        let tail = row.strip_prefix(['├', '└'])?;
+        expects_child = style == TreeStyle::Npm && tail.starts_with("─┬ ");
+        let name = match style {
+            TreeStyle::Yarn => tail.strip_prefix("─ ")?,
+            TreeStyle::Npm if expects_child => tail.strip_prefix("─┬ ")?,
+            _ => tail.strip_prefix("── ")?,
+        };
         if name.is_empty() || name.trim() != name {
             return None;
         }
-        out.push('\n');
-        out.push_str(&"  ".repeat(depth));
-        out.push_str(name);
+        visit(depth, name)?;
         seen += 1;
     }
-    // tree 2.1 includes the root directory in its summary. Other reports
-    // count only descendants. Always retain the original summary verbatim.
-    if !(entries == seen || entries == seen + 1) || pending.contains(&true) {
-        return None;
-    }
-    out.push_str("\n\n");
-    out.push_str(summary);
-    out.push('\n');
-    Some(out)
+    (!expects_child && !pending.contains(&true)).then_some(seen)
 }
 
 #[cfg(test)]

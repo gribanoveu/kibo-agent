@@ -6,6 +6,7 @@ pub(super) mod files;
 mod git;
 mod js_tests;
 mod jvm;
+mod packages;
 pub(super) mod search;
 mod tauri_build;
 mod web;
@@ -35,6 +36,7 @@ pub(super) enum Handler {
     Diff,
     Log,
     GitReport(git::Report),
+    Packages(packages::Report),
 }
 
 fn js_invocation<'a>(words: &'a [&'a str]) -> Option<(&'a str, &'a [&'a str])> {
@@ -84,8 +86,9 @@ impl Handler {
                 }
             }
             _ if eslint::matches(&words) => Some(Self::Eslint),
-            [exe, args @ ..] => web::select(&words)
-                .map(Self::Web)
+            [exe, args @ ..] => packages::select(&words)
+                .map(Self::Packages)
+                .or_else(|| web::select(&words).map(Self::Web))
                 .or_else(|| js_tests::select(&words).map(Self::JsTests))
                 .or_else(|| jvm::select(exe, args)),
             [] => None,
@@ -162,6 +165,7 @@ impl Handler {
             Self::Javac => ("javac", jvm::javac(stdout), jvm::javac(stderr)),
             Self::Checkstyle => ("checkstyle", jvm::group(stdout), jvm::group(stderr)),
             Self::SpringDiagnostics => ("spring-boot", jvm::stacks(stdout), jvm::stacks(stderr)),
+            Self::Packages(report) if exit == 0 => report.apply(stdout, stderr)?,
             Self::GitReport(report) if exit == 0 => {
                 let (name, compact) = report.compact(stdout)?;
                 (name, Some(compact), None)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-28 The agent shortens Bun, npm, pnpm and Yarn Classic reports while keeping package versions, dependency nesting and warnings.
+
 - 2026-12-28 The agent shortens Git branch, worktree, stash and tree listings and removes repeated paths from git show HEAD while keeping all patch context.
 
 - 2026-12-28 The agent shortens find, ls, tree and wc listings while keeping file names, sizes, hierarchy and counts.
