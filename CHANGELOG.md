@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-28 The agent shortens Vitest and Jest reports by skipping passing files while keeping failures, console warnings and totals.
+
 - 2026-12-28 The agent keeps module names and retry results in Java build reports, groups repeated javac and Checkstyle diagnostics, and preserves Spring Boot exception chains.
 
 - 2026-12-27 Command output compression now supports Maven and Gradle builds, Spring Boot through their wrappers, and trailing `2>&1` for Bun, Cargo, TypeScript, Maven and Gradle.

@@ -1,0 +1,39 @@
+FAIL ./Invoice4.test.js
+  ● Console
+
+    console.warn
+      Warning: React act(...)
+
+    > 1 | test("billing > shows total", () => { console.warn("Warning: React act(...)"); expect(14).toBe(1) });
+        |                                               ^
+      2 |
+
+      at Object.warn (Invoice4.test.js:1:47)
+
+  ● billing > shows total
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 1
+    Received: 14
+
+    > 1 | test("billing > shows total", () => { console.warn("Warning: React act(...)"); expect(14).toBe(1) });
+        |                                                                                           ^
+      2 |
+
+      at Object.toBe (Invoice4.test.js:1:91)
+
+PASS ./Invoice9.test.js
+PASS ./Invoice8.test.js
+PASS ./Invoice3.test.js
+PASS ./Invoice7.test.js
+PASS ./Invoice6.test.js
+PASS ./Invoice5.test.js
+PASS ./Invoice2.test.js
+PASS ./Invoice1.test.js
+
+Test Suites: 1 failed, 8 passed, 9 total
+Tests:       1 failed, 8 passed, 9 total
+Snapshots:   0 total
+Time:        0.197 s, estimated 1 s
+Ran all test suites.

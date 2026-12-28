@@ -1,6 +1,7 @@
 //! Built-in handlers take precedence over the TOML catalog. A recognized tool
 //! with an unfamiliar output format falls back to its original streams.
 mod git;
+mod js_tests;
 mod jvm;
 pub(super) use jvm::{has_diagnostics, launcher};
 
@@ -13,6 +14,7 @@ pub(super) enum Handler {
     Cargo,
     Bun,
     TypeScript,
+    JsTests(js_tests::Runner),
     Maven,
     Gradle,
     Javac,
@@ -48,7 +50,9 @@ impl Handler {
                     _ => None,
                 }
             }
-            [exe, args @ ..] => jvm::select(exe, args),
+            [exe, args @ ..] => js_tests::select(&words)
+                .map(Self::JsTests)
+                .or_else(|| jvm::select(exe, args)),
             [] => None,
         }
     }
@@ -58,6 +62,7 @@ impl Handler {
             self,
             Self::Bun
                 | Self::Cargo
+                | Self::JsTests(_)
                 | Self::TypeScript
                 | Self::Maven
                 | Self::Gradle
@@ -81,6 +86,7 @@ impl Handler {
             }
             // Bun normally writes its report to stderr. Some runners merge it.
             Self::Bun => ("bun-test", bun(stdout), bun(stderr)),
+            Self::JsTests(runner) => runner.apply(stdout, stderr, exit)?,
             Self::TypeScript => ("tsc", typescript(stdout), typescript(stderr)),
             Self::Maven => ("maven", jvm::maven(stdout, exit), jvm::maven(stderr, exit)),
             Self::Gradle => {

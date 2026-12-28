@@ -239,6 +239,27 @@ mod tests {
             ),
             stderr: "1801 tests completed, 1 failed\nBUILD FAILED in 3s".into(),
         };
+        check_middle_failure(
+            streams,
+            "./gradlew test",
+            "gradle",
+            &format!("> Task :billing:test FAILED\n{failure}"),
+        );
+    }
+
+    #[test]
+    fn vitest_keeps_the_middle_failure_and_separate_react_warning() {
+        let passed = " ✓ src/components/Invoice.test.tsx (2 tests) 14ms\n".repeat(500);
+        let failure =
+            " ❯ src/Billing.test.tsx (1 test | 1 failed) 3ms\n   × Billing > renders total";
+        let streams = CommandStreams {
+            stdout: format!(" RUN  v3.2.7 /app\n{passed}{failure}\n{passed}\n Test Files  1 failed | 1000 passed (1001)\n      Tests  1 failed | 2000 passed (2001)\n   Start at  10:00:00\n   Duration  1s (tests 1s)"),
+            stderr: "Warning: React act(...)\n FAIL  src/Billing.test.tsx > Billing > renders total\n- Expected\n+ Received".into(),
+        };
+        check_middle_failure(streams, "bun run test", "vitest", failure);
+    }
+
+    fn check_middle_failure(streams: CommandStreams, command: &str, name: &str, failure: &str) {
         let (stdout, truncated) = truncate_output(&streams.stdout, MAX_OUTPUT_CHARS);
         assert!(truncated && !stdout.contains(failure));
         let output = CommandOutput {
@@ -246,11 +267,11 @@ mod tests {
             stderr: streams.stderr.clone(),
             truncated,
             exit_code: Some(1),
-            full_output: Some("gradle.log".into()),
+            full_output: Some("report.log".into()),
             ..Default::default()
         };
         let mut request = CommandRequest {
-            command: "./gradlew test".into(),
+            command: command.into(),
             ..Default::default()
         };
         for preview in [true, false] {
@@ -263,11 +284,10 @@ mod tests {
             assert_eq!(show(&request, true), base);
             request.raw = None;
             let text = show(&request, true);
-            assert!(text.contains("Compressed by gradle."));
-            assert!(text.contains("> Task :billing:test FAILED"));
+            assert!(text.contains(&format!("Compressed by {name}.")));
             assert!(text.contains(failure));
             assert!(text.contains(&streams.stderr));
-            assert!(text.contains("Complete output: gradle.log"));
+            assert!(text.contains("Complete output: report.log"));
         }
     }
 
