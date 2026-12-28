@@ -892,6 +892,49 @@ describe("open folders", () => {
     expect(screen.getAllByText(/worktree of/)).toHaveLength(1);
   });
 
+  /// A worktree's section menu removes it beside closing — offered for the
+  /// worktree only, not for the folder it was made from.
+  test("a worktree's section menu removes it, a folder's does not", () => {
+    const calls: string[] = [];
+    render(
+      <Sidebar historyOpen onHistory={() => {}}
+        mode="agent"
+        onMode={() => {}}
+        pages={[]}
+        page={null}
+        onPage={() => {}}
+        sections={[
+          { path: "/work/api", chats: [] },
+          { path: "/wt/api/fix-login", worktreeOf: "/work/api", chats: [] },
+        ]}
+        groups={[]}
+        activeFolder="/work/api"
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onCloseFolder={(folder) => calls.push("close " + folder)}
+        onRemoveWorktree={(folder) => calls.push("remove " + folder)}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+    const menu = (head: Element) => fireEvent.click(within(head as HTMLElement).getByTitle("More"));
+    const heads = Array.from(document.querySelectorAll(".chat-workspace-head"));
+    menu(heads[0]);
+    expect(screen.queryByRole("menuitem", { name: /Delete worktree/ })).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+    menu(heads[1]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Delete worktree/ }));
+    expect(calls).toEqual(["remove /wt/api/fix-login"]);
+  });
+
   test("each folder heads its own chats, and the active one is lit", () => {
     folders();
     expect(within(section("api")).getByText("api loose")).toBeTruthy();

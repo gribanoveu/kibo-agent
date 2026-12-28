@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { FolderPlus, Plus } from "../icons";
+import { FolderPlus, GitFork, Plus } from "../icons";
 import { ProjectMenu } from "./ProjectMenu";
 import { t } from "../../lib/ui/i18n";
 import type { ChatSummary } from "../../lib/chat/savedChats";
@@ -7,7 +7,7 @@ import type { ChatActivity } from "../../types";
 import "./ProjectRail.css";
 
 type Props = {
-  projects: { path: string | null; chats: ChatSummary[] }[];
+  projects: { path: string | null; chats: ChatSummary[]; worktreeOf?: string | null }[];
   activeFolder: string | null;
   activeChat: string | null;
   activity: Record<string, ChatActivity>;
@@ -17,6 +17,7 @@ type Props = {
   onAdd: () => void;
   onMove?: (path: string, direction: -1 | 1) => void;
   onClose?: (path: string) => void;
+  onRemoveWorktree?: (path: string) => void;
 };
 
 function initials(name: string) {
@@ -24,7 +25,7 @@ function initials(name: string) {
   return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2)).toUpperCase();
 }
 
-export function ProjectRail({ projects, activeFolder, activeChat, activity, onSelect, onNew, onHistory, onAdd, onMove, onClose }: Props) {
+export function ProjectRail({ projects, activeFolder, activeChat, activity, onSelect, onNew, onHistory, onAdd, onMove, onClose, onRemoveWorktree }: Props) {
   // A workspace can become active before its chat has loaded. Only remember
   // a selection once the chat belongs to this project.
   const last = useRef(new Map<string, string>());
@@ -37,7 +38,7 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
   return (
     <div className="project-rail" role="group" aria-label={t("ui.shell.projects")}>
       <span className="project-rail-heading">{t("ui.shell.projects")}</span>
-      {projects.map(({ path, chats }, index) => {
+      {projects.map(({ path, chats, worktreeOf }, index) => {
         if (!path) return null;
         const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
         const current = path === activeFolder;
@@ -53,11 +54,14 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
           if (chat) onSelect(chat.id, path);
           else onNew(path);
         };
+        const title = worktreeOf ? t("ui.shell.worktree.title", { main: worktreeOf, path }) : path;
         return (
           <div className="project-row" key={path}>
             <button type="button" className="project-tile" aria-pressed={current}
-              title={hint ? `${path} · ${hint}` : path} aria-label={path} onClick={open}>
-              <span className="project-initials">{initials(name)}</span>
+              title={hint ? `${title} · ${hint}` : title} aria-label={path} onClick={open}>
+              <span className="project-initials">
+                {worktreeOf ? <GitFork size={14} aria-hidden /> : initials(name)}
+              </span>
               <span className="project-name">{name}</span>
               {status && <span className={`project-signal ${status}`} role="img" aria-label={hint} />}
             </button>
@@ -71,6 +75,7 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
                 onMoveUp={onMove && index > 0 ? () => onMove(path, -1) : undefined}
                 onMoveDown={onMove && index < projects.length - 1 ? () => onMove(path, 1) : undefined}
                 onClose={() => onClose(path)}
+                onRemoveWorktree={onRemoveWorktree && worktreeOf ? () => onRemoveWorktree(path) : undefined}
               />
             )}
           </div>

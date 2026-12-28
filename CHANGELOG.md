@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-28 Open projects mark a worktree with the worktree icon, and the project menu removes it — Delete worktree beside Close project; the folder is checked as it stands and closes only on confirm, so its chat tabs and the chat on screen stay until then.
 - 2026-12-28 Voice input is faster and lighter: dictation now runs on tinyasr with live streaming, picks Russian or English automatically, and spells developer terms (Kafka, pull request, …) from a built-in list. Meetings keep GigaAM.
 - 2026-12-27 Kibo Agent has an icon in the macOS menu bar beside the battery and Wi-Fi: a click opens Open and Quit in the interface language, the star in the icon turns orange while a turn runs in Chat or Agent, a red dot blinks in its place while a meeting is recorded (recording wins over a turn), the menu starts a recording and, while one runs, shows its length with a Microphone on/off item (green microphone, red crossed-out one when muted) and Stop recording, and closing the window hides it there instead of quitting — Quit in the menu is what ends the app.
 - 2026-12-27 The app's icons are now LunIcons (outline style) instead of Lucide.
