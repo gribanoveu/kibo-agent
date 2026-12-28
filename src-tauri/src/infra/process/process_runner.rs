@@ -238,7 +238,7 @@ fn run_inner(
         std::borrow::Cow::Borrowed(_) => s,
         std::borrow::Cow::Owned(text) => text,
     };
-    let complete = truncated.then(|| Box::new(CommandStreams {
+    let complete = (truncated || request.original_command.is_some()).then(|| Box::new(CommandStreams {
         stdout: normalized(stdout),
         stderr: normalized(stderr),
     }));
@@ -254,7 +254,7 @@ fn run_inner(
         stopped,
         truncated,
         duration_ms: started.elapsed().as_millis() as u64,
-        complete: complete.filter(|_| full_output.is_some() && request.raw != Some(true) && !stopped && !timed_out),
+        complete: complete.filter(|_| truncated && full_output.is_some() && request.raw != Some(true) && !stopped && !timed_out),
         full_output,
     }))
 }
@@ -503,6 +503,7 @@ mod tests {
             cwd: None,
             timeout_seconds,
             background: None,
+            original_command: None,
             raw: None,
         }
     }

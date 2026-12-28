@@ -210,7 +210,7 @@ impl Feature {
                 id: "command-compression",
                 name: "Command output compression",
                 summary: "Send shorter command results to the model and keep the full log.",
-                description: "For supported commands, the model gets a shorter result with the path to the full log. The command, approval request and output shown in the chat stay the same. The model can skip compression for one call with raw: true.",
+                description: "For direct commands, Kibo may add --reporter=dot to vitest run or --no-color to eslint before approval. Both command lines are shown. The full log contains the actual output. Use raw: true to skip both preparation and compression.",
                 enabled_by_default: true,
                 always_on: false,
                 tools: &[],

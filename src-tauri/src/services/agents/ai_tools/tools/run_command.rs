@@ -111,7 +111,7 @@ fn build(background: bool) -> LlmToolDefinition {
                 },
                 "raw": {
                     "type": ["boolean", "null"],
-                    "description": "Set true to skip semantic compression for this foreground command. Normal output and preview limits still apply."
+                    "description": "Set true to skip automatic reporter flags and semantic compression for this foreground command. Normal output and preview limits still apply."
                 },
                 "timeoutSeconds": {
                     "type": ["integer", "null"],
@@ -148,6 +148,7 @@ mod tests {
             cwd: cwd.map(|c| c.to_string()),
             timeout_seconds: Some(10),
             background: None,
+            original_command: None,
             raw: None,
         })
     }

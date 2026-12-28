@@ -222,7 +222,12 @@ pub(super) fn run_calls(
                 let preview = matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. })
                     && command_preview::enabled();
                 let enabled = turn.features.is_on(crate::domain::ui::features::Feature::CommandCompression);
-                output_filter::render(output, command.as_ref(), complete.as_deref(), preview, enabled)
+                let mut text = output_filter::render(output, command.as_ref(), complete.as_deref(), preview, enabled);
+                // Provider history keeps the original schema-valid call.
+                if let Some(request) = command.as_ref().filter(|r| r.original_command.is_some()) {
+                    text.push_str(&format!("\nExecuted by Kibo: {}", request.command));
+                }
+                text
             }
             Ok(result) => for_model(result),
             // The prompt says nothing about approval: what to do with a

@@ -104,6 +104,7 @@ pub fn run(hook: &HookCommand, input: &str, cwd: &Path) -> Result<CommandOutput,
         cwd: None,
         timeout_seconds: Some(hook.timeout_secs()),
         background: None,
+        original_command: None,
         raw: None,
     };
     let project = cwd.display().to_string();

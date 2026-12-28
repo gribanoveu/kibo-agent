@@ -1,5 +1,6 @@
 //! Built-in handlers take precedence over the TOML catalog. A recognized tool
 //! with an unfamiliar output format falls back to its original streams.
+mod eslint;
 mod git;
 mod js_tests;
 mod jvm;
@@ -15,6 +16,7 @@ pub(super) enum Handler {
     Bun,
     TypeScript,
     JsTests(js_tests::Runner),
+    Eslint,
     Maven,
     Gradle,
     Javac,
@@ -50,11 +52,25 @@ impl Handler {
                     _ => None,
                 }
             }
+            _ if eslint::matches(&words) => Some(Self::Eslint),
             [exe, args @ ..] => js_tests::select(&words)
                 .map(Self::JsTests)
                 .or_else(|| jvm::select(exe, args)),
             [] => None,
         }
+    }
+
+    pub(super) fn reporter_flag(&self, command: &str) -> Option<&'static str> {
+        let mut words = command.split_ascii_whitespace();
+        let tool = words.next()?.trim_start_matches("./node_modules/.bin/");
+        let flag = match (self, tool) {
+            (Self::JsTests(js_tests::Runner::Vitest), "vitest") if words.next() == Some("run") => {
+                "--reporter=dot"
+            }
+            (Self::Eslint, "eslint") => "--no-color",
+            _ => return None,
+        };
+        words.all(|arg| !arg.starts_with('-')).then_some(flag)
     }
 
     pub(super) fn accepts_merged(&self) -> bool {
@@ -63,6 +79,7 @@ impl Handler {
             Self::Bun
                 | Self::Cargo
                 | Self::JsTests(_)
+                | Self::Eslint
                 | Self::TypeScript
                 | Self::Maven
                 | Self::Gradle
@@ -86,6 +103,7 @@ impl Handler {
             }
             // Bun normally writes its report to stderr. Some runners merge it.
             Self::Bun => ("bun-test", bun(stdout), bun(stderr)),
+            Self::Eslint => ("eslint", eslint::compact(stdout, exit), None),
             Self::JsTests(runner) => runner.apply(stdout, stderr, exit)?,
             Self::TypeScript => ("tsc", typescript(stdout), typescript(stderr)),
             Self::Maven => ("maven", jvm::maven(stdout, exit), jvm::maven(stderr, exit)),

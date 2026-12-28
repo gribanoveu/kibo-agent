@@ -80,6 +80,24 @@ pub struct FilteredOutput {
     pub stderr: String,
 }
 
+/// Only a direct, foreground invocation with plain path arguments can gain a
+/// flag. In particular a package script can do anything with extra arguments.
+pub fn prepare(request: &super::command_exec::CommandRequest, enabled: bool) -> Option<String> {
+    let line = &request.command;
+    if !enabled
+        || request.raw == Some(true)
+        || request.background == Some(true)
+        || request.original_command.is_some()
+        || !line
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b" ./_-".contains(&c))
+    {
+        return None;
+    }
+    let flag = native::Handler::select(line)?.reporter_flag(line)?;
+    Some(format!("{line} {flag}"))
+}
+
 /// A prefix match cannot tell which command produced a line. Decline even
 /// quoted shell syntax rather than guessing how the chosen shell interprets it.
 pub fn filter(command: &str, stdout: &str, stderr: &str, exit_code: i32) -> Option<FilteredOutput> {

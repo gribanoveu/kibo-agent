@@ -443,6 +443,7 @@ mod definition_tests {
                     cwd: Some("crate".to_string()),
                     timeout_seconds: Some(30),
                     background: Some(true),
+                    original_command: None,
                     raw: Some(true),
                 })],
             ),

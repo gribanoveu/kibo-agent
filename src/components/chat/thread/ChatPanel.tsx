@@ -361,6 +361,7 @@ const ToolRow = memo(function ToolRow({
       )}
       {open && block.name === "runCommand" && (
         <>
+          <OriginalCommand command={shown.originalCommand} />
           <ShellCommand command={shown.arg} />
           {shown.detail && <pre className="tool-output">{shown.detail}</pre>}
         </>
@@ -522,6 +523,11 @@ function SubagentCard({
   );
 }
 
+function OriginalCommand({ command }: { command?: string }) {
+  if (!command) return null;
+  return <div className="approval-why">{t("ui.chat.approval.original_command", { command })}</div>;
+}
+
 function ApprovalCard({
   block,
   onDecide,
@@ -561,8 +567,10 @@ function ApprovalCard({
       {previewError && (
         <div className="approval-why">{t("ui.chat.approval.preview_unavailable", { reason: previewError })}</div>
       )}
-      {block.calls.map((call, index) =>
-        call.requiresConfirmation ? (
+      {block.calls.map((call, index) => {
+        if (!call.requiresConfirmation) return null;
+        const shown = describeTool({ ...emptyTool, ...call });
+        return (
           <div key={call.id} className="approval-call">
             {/* What the call is for, in the model's own words — the question the
                 reader answers, before the line that answers it. */}
@@ -572,12 +580,15 @@ function ApprovalCard({
             {/* A diff or a cluster change names itself below; the line a command
                 runs is this block's own. */}
             {previews[index]?.kind !== "diff" && previews[index]?.kind !== "change" && (
-              <pre className="approval-shell">{describeTool({ ...emptyTool, ...call }).arg}</pre>
+              <>
+                <OriginalCommand command={shown.originalCommand} />
+                <pre className="approval-shell">{shown.arg}</pre>
+              </>
             )}
             <Preview preview={previews[index]} />
           </div>
-        ) : null,
-      )}
+        );
+      })}
       {/* Why a tool is asked about although it is always allowed: at the foot,
           where the answer is given, and not in the middle of what is read. */}
       {asked.some((call) => call.reason) && (

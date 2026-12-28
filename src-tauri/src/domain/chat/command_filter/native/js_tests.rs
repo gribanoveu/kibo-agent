@@ -28,7 +28,7 @@ pub(super) fn select(words: &[&str]) -> Option<Runner> {
     }
     match tool {
         "jest" => Some(Runner::Jest),
-        "vitest" => Some(Runner::Vitest),
+        "vitest" | "./node_modules/.bin/vitest" => Some(Runner::Vitest),
         "test" | "build" if words[0] != tool => Some(Runner::Script),
         _ => None,
     }

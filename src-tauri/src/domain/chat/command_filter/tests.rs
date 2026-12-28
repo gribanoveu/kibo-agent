@@ -171,3 +171,67 @@ fn spring_boot_matches_supported_launchers_and_keeps_failures() {
         assert!(filter(command, log, "", 0).is_none());
     }
 }
+
+#[test]
+fn preparation_is_limited_to_direct_foreground_tools_with_plain_paths() {
+    use crate::domain::chat::command_exec::CommandRequest;
+    let ask = |cmd: &str| CommandRequest {
+        command: cmd.into(),
+        ..Default::default()
+    };
+    for (cmd, flag) in [
+        ("vitest run", "--reporter=dot"),
+        (
+            "./node_modules/.bin/vitest run src/app.test.tsx",
+            "--reporter=dot",
+        ),
+        ("eslint .", "--no-color"),
+        ("./node_modules/.bin/eslint src", "--no-color"),
+    ] {
+        let request = ask(cmd);
+        let prepared = prepare(&request, true).unwrap();
+        assert_eq!(prepared, format!("{cmd} {flag}"));
+        assert!(prepare(&ask(&prepared), true).is_none());
+        assert!(prepare(&request, false).is_none());
+        assert!(prepare(
+            &CommandRequest {
+                raw: Some(true),
+                ..ask(cmd)
+            },
+            true
+        )
+        .is_none());
+        assert!(prepare(
+            &CommandRequest {
+                background: Some(true),
+                ..ask(cmd)
+            },
+            true
+        )
+        .is_none());
+    }
+    for cmd in [
+        "vitest",
+        "vitest run --reporter=json",
+        "vitest run --watch",
+        "vitest run -u",
+        "vitest run && echo x",
+        "vitest run\nls",
+        "vitest run | head",
+        "vitest run 2>&1",
+        "vitest run $TEST",
+        "vitest run 'abc'",
+        "bun run test",
+        "npm run lint",
+        "pnpm exec eslint .",
+        "eslint --format json",
+        "eslint -fjson",
+        "eslint --fix",
+        "eslint **/*.js",
+        "eslint . # skip",
+        "eslint . >report",
+        "other/eslint .",
+    ] {
+        assert!(prepare(&ask(cmd), true).is_none(), "{cmd}");
+    }
+}

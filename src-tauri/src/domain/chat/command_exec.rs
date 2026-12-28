@@ -50,6 +50,10 @@ pub const MAX_OUTPUT_CHARS: usize = 30_000;
 pub struct CommandRequest {
     /// One command line, as it would be typed.
     pub command: String,
+    /// Set by Kibo after schema validation, never supplied by the model.
+    /// The gate, hooks and runner all use `command`, including on resume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_command: Option<String>,
     /// What the line does, in the model's own words — for the user reading the
     /// call, not for the runner. It is not examined anywhere a decision is
     /// made: the risk class and the approval gate read the command line alone.
@@ -67,7 +71,7 @@ pub struct CommandRequest {
     /// The timeout does not apply.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::domain::chat::flexible_args::opt_bool")]
     pub background: Option<bool>,
-    /// Skip semantic filtering only. Capture and preview limits still apply.
+    /// Skip command preparation and semantic filtering. Capture and preview limits still apply.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::domain::chat::flexible_args::opt_bool")]
     pub raw: Option<bool>,
 }
@@ -475,6 +479,7 @@ mod tests {
             cwd: None,
             timeout_seconds,
             background: None,
+            original_command: None,
             raw: None,
         }
     }
