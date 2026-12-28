@@ -441,17 +441,23 @@ export default function App() {
     // The dialog's Remove: the chats of the worktree leave their tabs and
     // their sessions go — waiting out a write in flight so none lands after
     // they are gone — and the folder closes, before the worktree is deleted.
-    // A chat that cannot be let go refuses, and nothing moves.
+    // One chat that cannot be let go refuses the whole removal before
+    // anything is closed or a draft is erased.
     beforeRemove: async (path) => {
       const wasOpen = workspace.folders.includes(path);
       const chats = wasOpen ? (history.byFolder[path] ?? []).map((chat) => chat.id) : [];
+      const busy = (id: string) => agent.chatActivity[id] === "running" || agent.chatActivity[id] === "awaitingApproval";
+      if (chats.some(busy)) {
+        toast.show(t("ui.sidebar.stay_deleting"));
+        return false;
+      }
       for (const id of chats) {
-        dropDraft("agent", id);
         if (!(await agent.discard(id))) {
           toast.show(t("ui.sidebar.stay_deleting"));
           return false;
         }
       }
+      for (const id of chats) dropDraft("agent", id);
       if (wasOpen && !(await workspace.close(path))) return false;
       return true;
     },

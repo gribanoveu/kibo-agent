@@ -116,13 +116,9 @@ export function FolderTab({
                 ...row,
                 action: {
                   icon: <Trash2 size={13} />,
-                  // The open one runs processes and terminals, watched
-                  // and indexed; they stop only when another folder opens.
-                  title:
-                    row.value === path
-                      ? t("ui.composer.folder.remove_open")
-                      : t("ui.composer.folder.remove"),
-                  unavailable: row.value === path,
+                  // The open one closes first — the removal asks before it
+                  // goes, the same as from the project menu.
+                  title: t("ui.composer.folder.remove"),
                   onRun: () => onRemoveWorktree(row.value),
                 },
               };

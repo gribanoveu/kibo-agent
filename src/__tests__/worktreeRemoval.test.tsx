@@ -203,11 +203,11 @@ describe("the folder menu", () => {
     expect(asked).toEqual([WORKTREE]);
   });
 
-  test("the open worktree's button is there but unavailable, and says to switch first", () => {
+  test("the open worktree is offered too — its folder closes on confirm", () => {
     const asked = menu(WORKTREE);
-    const button = screen.getByRole("button", { name: /switch to another folder to remove it/ });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
+    const button = screen.getByRole("button", { name: "Remove this worktree…" });
+    expect(button.getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(button);
-    expect(asked).toEqual([]);
+    expect(asked).toEqual([WORKTREE]);
   });
 });

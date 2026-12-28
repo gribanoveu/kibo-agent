@@ -801,7 +801,6 @@
   "ui.composer.folder.heading": "Folder",
   "ui.composer.folder.open": "Open folder…",
   "ui.composer.folder.remove": "Remove this worktree…",
-  "ui.composer.folder.remove_open": "This worktree is open — switch to another folder to remove it",
   "ui.composer.folder.select": "Select folder",
   "ui.composer.approval.ask": "Will ask",
   "ui.composer.approval.auto": "Auto",
