@@ -1,0 +1,52 @@
+Running 16 tests using 1 worker
+
+  ✓   1 [chromium] › invoice.spec.js:1:73 › renders invoice 1 (3ms)
+  ✓   2 [chromium] › invoice.spec.js:1:73 › renders invoice 2 (1ms)
+  ✓   3 [chromium] › invoice.spec.js:1:73 › renders invoice 3 (1ms)
+  ✓   4 [chromium] › invoice.spec.js:1:73 › renders invoice 4 (0ms)
+  ✓   5 [chromium] › invoice.spec.js:1:73 › renders invoice 5 (1ms)
+  ✓   6 [chromium] › invoice.spec.js:1:73 › renders invoice 6 (0ms)
+  ✘   7 [chromium] › invoice.spec.js:1:73 › renders invoice 7 (3ms)
+  ✘   8 [chromium] › invoice.spec.js:1:73 › renders invoice 7 (retry #1) (3ms)
+  ✓   9 [chromium] › invoice.spec.js:1:73 › renders invoice 8 (2ms)
+  ✓  10 [chromium] › invoice.spec.js:1:73 › renders invoice 9 (1ms)
+  ✓  11 [chromium] › invoice.spec.js:1:73 › renders invoice 10 (1ms)
+  ✓  12 [chromium] › invoice.spec.js:1:73 › renders invoice 11 (0ms)
+  ✓  13 [chromium] › invoice.spec.js:1:73 › renders invoice 12 (1ms)
+  ✓  14 [chromium] › invoice.spec.js:1:73 › renders invoice 13 (0ms)
+  ✓  15 [chromium] › invoice.spec.js:1:73 › renders invoice 14 (0ms)
+  ✓  16 [chromium] › invoice.spec.js:1:73 › renders invoice 15 (0ms)
+  ✓  17 [chromium] › invoice.spec.js:1:73 › renders invoice 16 (0ms)
+
+
+  1) [chromium] › invoice.spec.js:1:73 › renders invoice 7 ─────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 7
+
+    > 1 | const {test, expect}=require("@playwright/test"); for(let i=1;i<=16;i++)test("renders invoice "+i,()=>expect(i).toBe(i===7?0:i));
+        |                                                                                                                 ^
+      2 |
+        at /workspace/invoice.spec.js:1:113
+
+    Error Context: test-results/invoice-renders-invoice-7-chromium/error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 7
+
+    > 1 | const {test, expect}=require("@playwright/test"); for(let i=1;i<=16;i++)test("renders invoice "+i,()=>expect(i).toBe(i===7?0:i));
+        |                                                                                                                 ^
+      2 |
+        at /workspace/invoice.spec.js:1:113
+
+    Error Context: test-results/invoice-renders-invoice-7-chromium-retry1/error-context.md
+
+  1 failed
+    [chromium] › invoice.spec.js:1:73 › renders invoice 7 ──────────────────────────────────────────
+  15 passed (583ms)

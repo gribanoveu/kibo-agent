@@ -10,14 +10,7 @@ pub(in crate::domain::chat::command_filter) enum Runner {
 }
 
 pub(super) fn select(words: &[&str]) -> Option<Runner> {
-    let (tool, args) = match words {
-        ["bun" | "npm" | "pnpm" | "yarn", "run", tool, args @ ..]
-        | ["npm" | "pnpm" | "yarn", "exec", tool, args @ ..]
-        | ["bunx" | "npx" | "bun" | "pnpm" | "yarn", tool, args @ ..] => (*tool, args),
-        ["npm", "test", args @ ..] => ("test", args),
-        [tool, args @ ..] => (*tool, args),
-        [] => return None,
-    };
+    let (tool, args) = super::js_invocation(words)?;
     if args.iter().any(|a| {
         a.starts_with("--watch")
             || a.starts_with("--reporter")
@@ -28,8 +21,7 @@ pub(super) fn select(words: &[&str]) -> Option<Runner> {
     }
     match tool {
         "jest" => Some(Runner::Jest),
-        "vitest" | "./node_modules/.bin/vitest" => Some(Runner::Vitest),
-        "test" | "build" if words[0] != tool => Some(Runner::Script),
+        "vitest" => Some(Runner::Vitest),
         _ => None,
     }
 }

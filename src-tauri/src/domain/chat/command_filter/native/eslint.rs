@@ -4,14 +4,12 @@ use super::{LazyLock, Regex, ANSI};
 use serde::Deserialize;
 
 pub(super) fn matches(words: &[&str]) -> bool {
-    let args = match words {
-        ["eslint" | "./node_modules/.bin/eslint", args @ ..]
-        | ["bunx" | "npx" | "bun" | "pnpm" | "yarn", "eslint", args @ ..]
-        | ["bun" | "npm" | "pnpm" | "yarn", "run", "lint" | "eslint", args @ ..]
-        | ["pnpm" | "yarn", "lint", args @ ..]
-        | ["npm" | "pnpm" | "yarn", "exec", "eslint", args @ ..] => args,
-        _ => return false,
+    let Some((tool, args)) = super::js_invocation(words) else {
+        return false;
     };
+    if tool != "eslint" && !(tool == "lint" && words[0] != tool) {
+        return false;
+    }
     args.iter()
         .all(|a| !a.starts_with('-') || *a == "--no-color")
 }

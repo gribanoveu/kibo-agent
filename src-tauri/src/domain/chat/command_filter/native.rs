@@ -4,6 +4,7 @@ mod eslint;
 mod git;
 mod js_tests;
 mod jvm;
+mod web;
 pub(super) use jvm::{has_diagnostics, launcher};
 
 use super::{FilteredOutput, ANSI};
@@ -16,6 +17,7 @@ pub(super) enum Handler {
     Bun,
     TypeScript,
     JsTests(js_tests::Runner),
+    Web(web::Report),
     Eslint,
     Maven,
     Gradle,
@@ -25,6 +27,21 @@ pub(super) enum Handler {
     Status,
     Diff,
     Log,
+}
+
+fn js_invocation<'a>(words: &'a [&'a str]) -> Option<(&'a str, &'a [&'a str])> {
+    let (tool, args) = match words {
+        ["bun" | "npm" | "pnpm" | "yarn", "run", tool, args @ ..]
+        | ["npm" | "pnpm" | "yarn", "exec", tool, args @ ..]
+        | ["bunx" | "npx" | "bun" | "pnpm" | "yarn", tool, args @ ..] => (*tool, args),
+        ["npm", "test", args @ ..] => ("test", args),
+        [tool, args @ ..] => (
+            tool.strip_prefix("./node_modules/.bin/").unwrap_or(tool),
+            args,
+        ),
+        [] => return None,
+    };
+    Some((tool, args))
 }
 
 impl Handler {
@@ -53,8 +70,9 @@ impl Handler {
                 }
             }
             _ if eslint::matches(&words) => Some(Self::Eslint),
-            [exe, args @ ..] => js_tests::select(&words)
-                .map(Self::JsTests)
+            [exe, args @ ..] => web::select(&words)
+                .map(Self::Web)
+                .or_else(|| js_tests::select(&words).map(Self::JsTests))
                 .or_else(|| jvm::select(exe, args)),
             [] => None,
         }
@@ -79,6 +97,7 @@ impl Handler {
             Self::Bun
                 | Self::Cargo
                 | Self::JsTests(_)
+                | Self::Web(_)
                 | Self::Eslint
                 | Self::TypeScript
                 | Self::Maven
@@ -103,6 +122,7 @@ impl Handler {
             }
             // Bun normally writes its report to stderr. Some runners merge it.
             Self::Bun => ("bun-test", bun(stdout), bun(stderr)),
+            Self::Web(report) => report.apply(stdout, stderr, exit)?,
             Self::Eslint => ("eslint", eslint::compact(stdout, exit), None),
             Self::JsTests(runner) => runner.apply(stdout, stderr, exit)?,
             Self::TypeScript => ("tsc", typescript(stdout), typescript(stderr)),

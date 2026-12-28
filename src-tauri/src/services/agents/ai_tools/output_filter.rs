@@ -259,6 +259,96 @@ mod tests {
         check_middle_failure(streams, "bun run test", "vitest", failure);
     }
 
+    #[test]
+    fn web_reports_save_space_after_rendering_and_keep_the_actual_streams() {
+        macro_rules! report {
+            ($file:literal) => {
+                include_str!(concat!(
+                    "../../../domain/chat/command_filter/native/fixtures/",
+                    $file
+                ))
+            };
+        }
+        let warning = "warning: a large chunk";
+        for (command, name, stdout, stderr, exit, evidence) in [
+            (
+                "bun run build",
+                "vite",
+                report!("vite-build.txt"),
+                warning,
+                0,
+                "gzip kB",
+            ),
+            (
+                "next build",
+                "next",
+                report!("next-build.txt"),
+                "",
+                0,
+                "/report18",
+            ),
+            (
+                "prettier -c src",
+                "prettier",
+                "Checking formatting...\n",
+                report!("prettier-check.txt"),
+                1,
+                "invoice18.js",
+            ),
+            (
+                "playwright test",
+                "playwright",
+                report!("playwright-flaky.txt"),
+                "",
+                0,
+                "retry #1",
+            ),
+        ] {
+            let output = CommandOutput {
+                stdout: stdout.into(),
+                stderr: stderr.into(),
+                exit_code: Some(exit),
+                full_output: Some("report.log".into()),
+                ..Default::default()
+            };
+            let mut request = CommandRequest {
+                command: command.into(),
+                ..Default::default()
+            };
+            for preview in [true, false] {
+                let show =
+                    |r: &CommandRequest, enabled| render(&output, Some(r), None, preview, enabled);
+                let base = show(&request, false);
+                request.raw = Some(true);
+                assert_eq!(show(&request, true), base);
+                request.raw = None;
+                let text = show(&request, true);
+                assert!(text.contains(&format!("Compressed by {name}.")), "{name}");
+                assert!(text.contains(evidence) && text.contains("Complete output: report.log"));
+                assert!(text.contains(&format!("Exit code {exit}")));
+                assert!(text.len() < base.len());
+                if !preview {
+                    eprintln!("{name}: {} -> {} bytes", base.len(), text.len());
+                }
+            }
+            assert_eq!(output.stdout, stdout);
+            assert_eq!(output.stderr, stderr);
+            assert_eq!(request.command, command);
+        }
+    }
+
+    #[test]
+    fn playwright_keeps_timeout_and_attachments_between_passing_files() {
+        let passed =
+            "  ✓   1 [webkit] › invoice.spec.ts:1:2 › renders the balance (3ms)\n".repeat(500);
+        let failure = "  ✘   501 [webkit] › invoice.spec.ts:2:1 › pay (30s)\n    Timeout 30000ms exceeded\n    trace: evidence/trace.zip\n    screenshot: evidence/pay.png";
+        let streams = CommandStreams {
+            stdout: format!("Running 1001 tests using 1 worker\n{passed}{failure}\n{passed}  1 failed\n  1000 passed (32s)"),
+            stderr: "worker warning".into(),
+        };
+        check_middle_failure(streams, "bun run test:e2e", "playwright", failure);
+    }
+
     fn check_middle_failure(streams: CommandStreams, command: &str, name: &str, failure: &str) {
         let (stdout, truncated) = truncate_output(&streams.stdout, MAX_OUTPUT_CHARS);
         assert!(truncated && !stdout.contains(failure));
