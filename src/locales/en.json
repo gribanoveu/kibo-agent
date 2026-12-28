@@ -2774,6 +2774,7 @@
   "ui.shell.pin": "Pin",
   "ui.shell.pinned": "Pinned",
   "ui.shell.pinned_icon": "Pinned",
+  "ui.shell.remove_worktree": "Delete worktree…",
   "ui.shell.rename_ellipsis": "Rename…",
   "ui.shell.rename_group": "Rename “{name}”",
   "ui.shell.save": "Save",

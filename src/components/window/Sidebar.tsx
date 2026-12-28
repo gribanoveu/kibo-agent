@@ -190,6 +190,8 @@ type Props = {
   /** Agent mode's section heads: a new chat in that folder, and closing it. */
   onNewChatIn?: (folder: string) => void;
   onCloseFolder?: (folder: string) => void;
+  /** A worktree of the open list: closes its folder and asks to remove it. */
+  onRemoveWorktree?: (folder: string) => void;
   /** Moves a folder's section one place up (-1) or down (+1) (FO-1). */
   onMoveFolder?: (folder: string, dir: -1 | 1) => void;
   onDeleteChat: (id: string) => void;
@@ -242,6 +244,7 @@ export function Sidebar({
   onDeleteGroup,
   onNewChatIn,
   onCloseFolder,
+  onRemoveWorktree,
   onMoveFolder,
   onDeleteChat,
   onOpenSettings,
@@ -564,6 +567,7 @@ export function Sidebar({
             onClose={section.path !== null && onCloseFolder ? () => { onHistory(false); onCloseFolder(section.path as string); } : undefined}
             onMoveUp={section.path !== null && onMoveFolder && i > 0 ? () => onMoveFolder(section.path as string, -1) : undefined}
             onMoveDown={section.path !== null && onMoveFolder && i < sections.length - 1 ? () => onMoveFolder(section.path as string, 1) : undefined}
+            onRemoveWorktree={section.path !== null && section.worktreeOf && onRemoveWorktree ? () => { onHistory(false); onRemoveWorktree(section.path as string); } : undefined}
           />
         ))}
       </div>
@@ -628,7 +632,7 @@ export function Sidebar({
         {mode === "agent" && onAddProject && onNewChatIn && (
           <ProjectRail projects={projects} activeFolder={activeFolder} activeChat={activeChat} activity={chatActivity}
             onSelect={onSelectChat} onNew={onNewChatIn} onAdd={onAddProject}
-            onMove={onMoveFolder} onClose={onCloseFolder}
+            onMove={onMoveFolder} onClose={onCloseFolder} onRemoveWorktree={onRemoveWorktree}
             onHistory={(path) => { setScope(path); setFilter("active"); onHistory(true); }} />
         )}
       </div>
@@ -934,6 +938,8 @@ type SectionProps = {
   /** Set for an open folder's section — the head that names it. */
   onNewChat?: () => void;
   onClose?: () => void;
+  /** Set for a worktree: closes and removes it. */
+  onRemoveWorktree?: () => void;
   /** Moving the section among its neighbours (FO-1); unset at an edge. */
   onMoveUp?: () => void;
   onMoveDown?: () => void;
@@ -1016,7 +1022,7 @@ function ChatFolders({ mode, groups, sections, wanted, row, onRenameGroup, onDel
 
 /** One section's rows under its head: pinned first, then the rest — its chat
  * folders stand above every section (`ChatFolders`). */
-function SectionList({ section, groups, filter, wanted, active, row, onNewChat, onClose, onMoveUp, onMoveDown }: SectionProps) {
+function SectionList({ section, groups, filter, wanted, active, row, onNewChat, onClose, onRemoveWorktree, onMoveUp, onMoveDown }: SectionProps) {
   const { path, chats, worktreeOf } = section;
   // An open folder's whole section folds under its head, remembered per
   // folder; a search shows what matches in it all the same.
@@ -1048,7 +1054,7 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
             </button>
           )}
           {onClose && (
-            <ProjectMenu onNewChat={onNewChat} onMoveUp={onMoveUp} onMoveDown={onMoveDown} onClose={onClose} />
+            <ProjectMenu onNewChat={onNewChat} onMoveUp={onMoveUp} onMoveDown={onMoveDown} onClose={onClose} onRemoveWorktree={onRemoveWorktree} />
           )}
         </div>
       )}

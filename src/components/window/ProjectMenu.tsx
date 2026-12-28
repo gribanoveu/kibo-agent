@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Plus, X } from "../icons";
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from "../icons";
 import { t } from "../../lib/ui/i18n";
 import { ChatMenu } from "../chat/ChatMenu";
 
@@ -7,11 +7,13 @@ type Props = {
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onClose: () => void;
+  /** Set for a worktree in the list: remove it once its folder is closed. */
+  onRemoveWorktree?: () => void;
   projectName?: string;
 };
 
 /** The rail and the history dialog act on the same workspace order. */
-export function ProjectMenu({ projectName, onNewChat, onMoveUp, onMoveDown, onClose }: Props) {
+export function ProjectMenu({ projectName, onNewChat, onMoveUp, onMoveDown, onClose, onRemoveWorktree }: Props) {
   return (
     <ChatMenu
       title={projectName ? t("ui.shell.project_actions", { name: projectName }) : undefined}
@@ -27,9 +29,15 @@ export function ProjectMenu({ projectName, onNewChat, onMoveUp, onMoveDown, onCl
             disabled: !onMoveDown, hint: onMoveDown ? undefined : t("ui.shell.already_last"), onSelect: () => onMoveDown?.(),
           },
         ] : []),
+        ...(onRemoveWorktree
+          ? [{
+              id: "remove", label: t("ui.shell.remove_worktree"), icon: <Trash2 size={14} />,
+              divided: true, onSelect: onRemoveWorktree,
+            }]
+          : []),
         {
           id: "close", label: t(projectName ? "ui.shell.close_project" : "ui.shell.close_folder"),
-          icon: <X size={14} />, divided: true, onSelect: onClose,
+          icon: <X size={14} />, divided: onRemoveWorktree === undefined, onSelect: onClose,
         },
       ]}
     />

@@ -436,6 +436,28 @@ export default function App() {
   // The provider turns go to now — the open chat's own, not the global one.
   const imagesEnabled = !!llm.settings?.providers.find((p) => p.id === models.current?.providerId)?.supportsImages;
   const worktreeRemoval = useWorktreeRemoval({ notify: toast.show, refreshRecent: workspace.refreshRecent });
+  // A worktree in the open list is an open folder: the dialog reads it as it
+  // is — its chats keep their tabs and the chat on screen — and the folder
+  // closes only once the user confirms. The guard says first what closing
+  // stops, the same as any other close.
+  const removeFolderWorktree = (path: string) => folderSwitch.guard(() => void worktreeRemoval.ask(path), undefined, [path]);
+  // The dialog's Remove: the folder closes, the chats of the worktree leave
+  // their tabs and their sessions go, and then the worktree is deleted with
+  // its chats — waiting out a write in flight so none lands after they are gone.
+  const confirmRemoveWorktree = () => {
+    const asked = worktreeRemoval.asked;
+    if (!asked) return;
+    const wasOpen = workspace.folders.includes(asked.path);
+    const chats = wasOpen ? (history.byFolder[asked.path] ?? []).map((chat) => chat.id) : [];
+    void (async () => {
+      if (wasOpen && !(await workspace.close(asked.path))) return;
+      for (const id of chats) {
+        dropDraft("agent", id);
+        await agent.discard(id);
+      }
+      void worktreeRemoval.confirm();
+    })();
+  };
   // One dialog for either chat: the one on screen is the one being rewound.
   const rewinding = useRewind(
     agentMode
@@ -891,6 +913,7 @@ export default function App() {
           activeFolder={agentMode ? workspace.path : null}
           onNewChatIn={agentMode ? newChatIn : undefined}
           onCloseFolder={agentMode ? closeFolder : undefined}
+          onRemoveWorktree={agentMode ? removeFolderWorktree : undefined}
           onMoveFolder={agentMode ? workspace.move : undefined}
           activeChat={agentMode ? agent.chatId : plain.chatId}
           chatActivity={agentMode ? agent.chatActivity : plain.chatActivity}
@@ -981,7 +1004,7 @@ export default function App() {
       />
       <WorktreeRemoveDialog
         asked={worktreeRemoval.asked}
-        onConfirm={() => void worktreeRemoval.confirm()}
+        onConfirm={confirmRemoveWorktree}
         onClose={worktreeRemoval.close}
       />
       <BranchConflictDialog

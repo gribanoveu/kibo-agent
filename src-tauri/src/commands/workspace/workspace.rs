@@ -168,6 +168,7 @@ pub async fn workspace_close<R: Runtime>(
         state.open_folders().into_iter().find(|open| open.as_os_str() == path.as_str()).ok_or(refused)
     })?;
     let was_active = state.workspace().ok().as_deref() == Some(root.as_path());
+    let shown = root.display().to_string();
     close_folder(root, &app, &state, &index).await?;
     if was_active {
         let next = state.open_folders().into_iter().next();
@@ -179,6 +180,12 @@ pub async fn workspace_close<R: Runtime>(
             Some(next) => drop(activate(next, &app, &state, &index, &git_watch).await?),
             None => git_watch.stop(),
         }
+    }
+    // A folder closed by hand stays on the recent list: the folder menu offers
+    // it, and a worktree is removed from there — which needs it listed though
+    // it is no longer open.
+    if let Err(e) = crate::infra::stores::recent_workspaces::record(&shown) {
+        eprintln!("recent folders not saved: {e}");
     }
     Ok(())
 }
@@ -598,6 +605,41 @@ mod tests {
             let restored = tauri::async_runtime::block_on(workspaces_restore(app.handle().clone(), app.state(), app.state(), app.state()));
             assert_eq!(restored, Ok(Some(a.display().to_string())));
             assert_eq!(state.open_folders(), vec![a]);
+        });
+    }
+
+    /// A closed folder stays on the recent list — the folder menu offers it
+    /// there and a worktree leaves the app through it — even when it had
+    /// fallen off the list of the last `KEEP`, or came back at launch as a
+    /// folder that was never activated.
+    #[test]
+    fn a_closed_folder_stays_on_the_recent_list() {
+        crate::testing::with_app_dir("ws-close-recent", || {
+            let (app, state, _) = folder_app();
+            let a = git_repo("ws-close-recent-a");
+            let b = git_repo("ws-close-recent-b");
+            tauri::async_runtime::block_on(workspace_add(
+                a.display().to_string(),
+                app.handle().clone(),
+                app.state(),
+                app.state(),
+                app.state(),
+            ))
+            .unwrap();
+            state.register_open(b.clone());
+            assert!(!crate::infra::stores::recent_workspaces::load().contains(&b.display().to_string()));
+
+            tauri::async_runtime::block_on(workspace_close(
+                b.display().to_string(),
+                app.handle().clone(),
+                app.state(),
+                app.state(),
+                app.state(),
+            ))
+            .unwrap();
+
+            assert_eq!(crate::infra::stores::recent_workspaces::load().first(), Some(&b.display().to_string()));
+            assert_eq!(state.workspace().unwrap(), a, "the active folder stays the active one");
         });
     }
 
