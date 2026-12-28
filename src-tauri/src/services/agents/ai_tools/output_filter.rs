@@ -240,6 +240,7 @@ mod tests {
             stderr: "1801 tests completed, 1 failed\nBUILD FAILED in 3s".into(),
         };
         check_middle_failure(
+            1,
             streams,
             "./gradlew test",
             "gradle",
@@ -256,11 +257,11 @@ mod tests {
             stdout: format!(" RUN  v3.2.7 /app\n{passed}{failure}\n{passed}\n Test Files  1 failed | 1000 passed (1001)\n      Tests  1 failed | 2000 passed (2001)\n   Start at  10:00:00\n   Duration  1s (tests 1s)"),
             stderr: "Warning: React act(...)\n FAIL  src/Billing.test.tsx > Billing > renders total\n- Expected\n+ Received".into(),
         };
-        check_middle_failure(streams, "bun run test", "vitest", failure);
+        check_middle_failure(1, streams, "bun run test", "vitest", failure);
     }
 
     #[test]
-    fn web_reports_save_space_after_rendering_and_keep_the_actual_streams() {
+    fn reports_save_space_after_rendering_and_keep_the_actual_streams() {
         macro_rules! report {
             ($file:literal) => {
                 include_str!(concat!(
@@ -271,6 +272,46 @@ mod tests {
         }
         let warning = "warning: a large chunk";
         for (command, name, stdout, stderr, exit, evidence) in [
+            (
+                "cargo check",
+                "cargo-check",
+                "",
+                report!("cargo-check.txt"),
+                0,
+                "invoice",
+            ),
+            (
+                "cargo build",
+                "cargo-build",
+                "",
+                report!("cargo-build.txt"),
+                0,
+                "invoice",
+            ),
+            (
+                "cargo clippy",
+                "cargo-clippy",
+                "",
+                report!("cargo-clippy.txt"),
+                101,
+                "src/main.rs:4:8",
+            ),
+            (
+                "cargo nextest run",
+                "cargo-nextest",
+                "",
+                report!("nextest-fail.txt"),
+                100,
+                "billing hangs",
+            ),
+            (
+                "bun run tauri build",
+                "tauri-build",
+                report!("tauri-vite.txt"),
+                report!("tauri-build.txt"),
+                0,
+                "Invoice_0.1.0_arm64.deb",
+            ),
             (
                 "bun run build",
                 "vite",
@@ -346,17 +387,50 @@ mod tests {
             stdout: format!("Running 1001 tests using 1 worker\n{passed}{failure}\n{passed}  1 failed\n  1000 passed (32s)"),
             stderr: "worker warning".into(),
         };
-        check_middle_failure(streams, "bun run test:e2e", "playwright", failure);
+        check_middle_failure(1, streams, "bun run test:e2e", "playwright", failure);
     }
 
-    fn check_middle_failure(streams: CommandStreams, command: &str, name: &str, failure: &str) {
+    #[test]
+    fn nextest_exposes_a_failure_hidden_by_both_output_limits() {
+        let failure = "FAIL [   0.001s] (401/801) billing wrong_total";
+        let mut stdout =
+            String::from(" Nextest run ID demo\n    Starting 801 tests across 1 binary\n");
+        for i in 1..=801 {
+            if i == 401 {
+                stdout.push_str(&format!("        {failure}\n"));
+            } else {
+                stdout.push_str(&format!(
+                    "        PASS [   0.001s] ({i}/801) billing invoice_{i}\n"
+                ));
+            }
+        }
+        stdout.push_str("     Summary [   0.413s] 801 tests run: 800 passed, 1 failed, 0 skipped\nerror: test run failed\n");
+        check_middle_failure(
+            100,
+            CommandStreams {
+                stdout,
+                stderr: String::new(),
+            },
+            "cargo nextest run 2>&1",
+            "cargo-nextest",
+            failure,
+        );
+    }
+
+    fn check_middle_failure(
+        exit: i32,
+        streams: CommandStreams,
+        command: &str,
+        name: &str,
+        failure: &str,
+    ) {
         let (stdout, truncated) = truncate_output(&streams.stdout, MAX_OUTPUT_CHARS);
         assert!(truncated && !stdout.contains(failure));
         let output = CommandOutput {
             stdout,
             stderr: streams.stderr.clone(),
             truncated,
-            exit_code: Some(1),
+            exit_code: Some(exit),
             full_output: Some("report.log".into()),
             ..Default::default()
         };

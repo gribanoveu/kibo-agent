@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-28 The agent shortens Cargo, Clippy, nextest and Tauri build reports while keeping compiler diagnostics, retries and bundle paths.
+
 - 2026-12-28 The agent shortens Prettier checks, Vite and Next.js build tables and Playwright test reports while keeping paths, sizes, failures and retries.
 
 - 2026-12-28 Review the original and prepared Vitest or ESLint command before approval. Kibo can use compact Vitest progress and group repeated ESLint diagnostics. Use raw: true to keep the original invocation.

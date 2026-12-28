@@ -1,9 +1,11 @@
 //! Built-in handlers take precedence over the TOML catalog. A recognized tool
 //! with an unfamiliar output format falls back to its original streams.
+mod cargo;
 mod eslint;
 mod git;
 mod js_tests;
 mod jvm;
+mod tauri_build;
 mod web;
 pub(super) use jvm::{has_diagnostics, launcher};
 
@@ -13,7 +15,10 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 pub(super) enum Handler {
-    Cargo,
+    CargoTest,
+    CargoBuild(&'static str),
+    Nextest,
+    TauriBuild,
     Bun,
     TypeScript,
     JsTests(js_tests::Runner),
@@ -48,7 +53,13 @@ impl Handler {
     pub(super) fn select(command: &str) -> Option<Self> {
         let words: Vec<_> = command.split_ascii_whitespace().collect();
         match words.as_slice() {
-            ["cargo", "test", ..] => Some(Self::Cargo),
+            ["bun", "run", "tauri", "build", args @ ..]
+            | ["cargo", "tauri", "build", args @ ..]
+                if !cargo::custom_report(args) =>
+            {
+                Some(Self::TauriBuild)
+            }
+            ["cargo", args @ ..] => cargo::select(args),
             ["bun", "test", ..] => Some(Self::Bun),
             ["tsc", ..] | ["bun", "run", "tsc", ..] | ["bunx", "tsc", ..] => Some(Self::TypeScript),
             ["git", cmd, args @ ..] => {
@@ -95,7 +106,9 @@ impl Handler {
         matches!(
             self,
             Self::Bun
-                | Self::Cargo
+                | Self::CargoTest
+                | Self::CargoBuild(_)
+                | Self::Nextest
                 | Self::JsTests(_)
                 | Self::Web(_)
                 | Self::Eslint
@@ -109,14 +122,26 @@ impl Handler {
 
     pub(super) fn apply(self, stdout: &str, stderr: &str, exit: i32) -> Option<FilteredOutput> {
         let (name, out, err) = match self {
-            Self::Cargo => {
+            Self::CargoBuild(name) => {
+                let (out, err) = cargo::streams(stdout, stderr, exit, cargo::build);
+                (name, out, err)
+            }
+            Self::TauriBuild => {
+                let (out, err) = tauri_build::apply(stdout, stderr, exit)?;
+                ("tauri-build", Some(out), err)
+            }
+            Self::Nextest => {
+                let (out, err) = cargo::streams(stdout, stderr, exit, cargo::nextest);
+                ("cargo-nextest", out, err)
+            }
+            Self::CargoTest => {
                 let text = ANSI.replace_all(stdout, "");
                 if !text.lines().any(is_result) {
                     return None;
                 }
                 (
                     "cargo-test",
-                    cargo(&text),
+                    cargo_test(&text),
                     without_lines(&ANSI.replace_all(stderr, ""), compiling),
                 )
             }
@@ -175,7 +200,7 @@ fn compiling(line: &str) -> bool {
     line.starts_with("   Compiling ") && line.contains(" v")
 }
 
-fn cargo(text: &str) -> Option<String> {
+fn cargo_test(text: &str) -> Option<String> {
     enum Phase {
         Waiting,
         Tests,

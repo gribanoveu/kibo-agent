@@ -1,0 +1,54 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+────────────
+ Nextest run ID 00000000-0000-4000-8000-000000000001 with nextest profile: default
+    Starting 26 tests across 1 binary (2 tests skipped)
+        PASS [   0.002s] ( 1/26) billing invoice_10
+        PASS [   0.002s] ( 2/26) billing invoice_12
+        PASS [   0.002s] ( 3/26) billing invoice_16
+        PASS [   0.002s] ( 4/26) billing invoice_1
+        PASS [   0.002s] ( 5/26) billing invoice_11
+        PASS [   0.002s] ( 6/26) billing invoice_17
+        PASS [   0.003s] ( 7/26) billing invoice_13
+        PASS [   0.003s] ( 8/26) billing invoice_15
+        PASS [   0.003s] ( 9/26) billing invoice_14
+        PASS [   0.003s] (10/26) billing invoice_19
+        PASS [   0.002s] (11/26) billing invoice_2
+        PASS [   0.002s] (12/26) billing invoice_20
+        PASS [   0.002s] (13/26) billing invoice_22
+        PASS [   0.002s] (14/26) billing invoice_21
+        PASS [   0.003s] (15/26) billing invoice_18
+        PASS [   0.002s] (16/26) billing invoice_23
+        PASS [   0.002s] (17/26) billing invoice_24
+        PASS [   0.002s] (18/26) billing invoice_25
+        PASS [   0.002s] (19/26) billing invoice_5
+        PASS [   0.002s] (20/26) billing invoice_3
+        PASS [   0.002s] (21/26) billing invoice_6
+        PASS [   0.002s] (22/26) billing invoice_7
+        PASS [   0.002s] (23/26) billing invoice_9
+        PASS [   0.002s] (24/26) billing invoice_4
+        PASS [   0.002s] (25/26) billing invoice_8
+  TRY 1 FAIL [   0.002s] (─────) billing retry
+  stdout ───
+
+    running 1 test
+    test retry ... FAILED
+
+    failures:
+
+    failures:
+        retry
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'retry' (272) panicked at src/lib.rs:26:21:
+    assertion `left != right` failed
+      left: Ok("1")
+     right: Ok("1")
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  TRY 2 PASS [   0.001s] (26/26) billing retry
+────────────
+     Summary [   0.013s] 26 tests run: 26 passed (1 flaky), 2 skipped
+   FLAKY 2/2 [   0.001s] (26/26) billing retry

@@ -1,0 +1,118 @@
+   Compiling billing v0.1.0 (/workspace/test)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+────────────
+ Nextest run ID 00000000-0000-4000-8000-000000000001 with nextest profile: default
+    Starting 28 tests across 1 binary
+        PASS [   0.001s] ( 1/28) billing invoice_13
+        PASS [   0.002s] ( 2/28) billing invoice_1
+        PASS [   0.002s] ( 3/28) billing invoice_11
+        PASS [   0.002s] ( 4/28) billing invoice_15
+        PASS [   0.003s] ( 5/28) billing invoice_14
+        PASS [   0.003s] ( 6/28) billing invoice_10
+        PASS [   0.003s] ( 7/28) billing invoice_12
+        PASS [   0.002s] ( 8/28) billing invoice_17
+        PASS [   0.003s] ( 9/28) billing invoice_16
+        PASS [   0.002s] (10/28) billing invoice_18
+        PASS [   0.002s] (11/28) billing invoice_2
+        PASS [   0.001s] (12/28) billing invoice_20
+        PASS [   0.001s] (13/28) billing invoice_22
+        PASS [   0.003s] (14/28) billing invoice_19
+        PASS [   0.002s] (15/28) billing invoice_5
+        PASS [   0.002s] (16/28) billing invoice_4
+        PASS [   0.003s] (17/28) billing invoice_24
+        PASS [   0.003s] (18/28) billing invoice_23
+        PASS [   0.003s] (19/28) billing invoice_21
+        PASS [   0.002s] (20/28) billing invoice_3
+        PASS [   0.001s] (21/28) billing invoice_6
+        PASS [   0.003s] (22/28) billing invoice_25
+        PASS [   0.001s] (23/28) billing invoice_7
+  TRY 1 FAIL [   0.002s] (─────) billing retry
+  stdout ───
+
+    running 1 test
+    test retry ... FAILED
+
+    failures:
+
+    failures:
+        retry
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'retry' (149) panicked at src/lib.rs:26:21:
+    assertion `left != right` failed
+      left: Ok("1")
+     right: Ok("1")
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   0.002s] (24/28) billing invoice_9
+        PASS [   0.002s] (25/28) billing invoice_8
+  TRY 1 FAIL [   0.002s] (─────) billing total
+  stdout ───
+
+    running 1 test
+    test total ... FAILED
+
+    failures:
+
+    failures:
+        total
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'total' (151) panicked at src/lib.rs:27:21:
+    assertion `left == right` failed
+      left: 14
+     right: 1
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  TRY 2 PASS [   0.001s] (26/28) billing retry
+  TRY 2 FAIL [   0.001s] (27/28) billing total
+  stdout ───
+
+    running 1 test
+    test total ... FAILED
+
+    failures:
+
+    failures:
+        total
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'total' (154) panicked at src/lib.rs:27:21:
+    assertion `left == right` failed
+      left: 14
+     right: 1
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        SLOW [>  0.100s] (─────) billing hangs
+TRY 1 TRMNTG [>  0.200s] (─────) billing hangs
+   TRY 1 TMT [   0.204s] (─────) billing hangs
+  stdout ───
+
+    running 1 test
+
+    (test timed out)
+
+  TRY 2 SLOW [>  0.100s] (─────) billing hangs
+TRY 2 TRMNTG [>  0.200s] (─────) billing hangs
+   TRY 2 TMT [   0.205s] (28/28) billing hangs
+  stdout ───
+
+    running 1 test
+
+    (test timed out)
+
+────────────
+     Summary [   0.413s] 28 tests run: 26 passed (1 flaky), 1 failed, 1 timed out, 0 skipped
+   FLAKY 2/2 [   0.001s] (26/28) billing retry
+  TRY 2 FAIL [   0.001s] (27/28) billing total
+   TRY 2 TMT [   0.205s] (28/28) billing hangs
+error: test run failed
