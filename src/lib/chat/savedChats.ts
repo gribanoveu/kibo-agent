@@ -134,9 +134,11 @@ export async function saveChat(
   /** The turn this save ends: its journal folds, and only its — the next
       turn may already be writing its own. `null` folds every turn's rows. */
   turnId: string | null = null,
+  /** Save in the chat's own session directory instead of an open project folder. */
+  folderless: boolean = false,
 ): Promise<ChatSummary> {
   requireBackend();
-  return invoke<ChatSummary>("chat_save", { id, messages, blocks, todos, plan, branchedFrom, workspace, turnId });
+  return invoke<ChatSummary>("chat_save", { id, messages, blocks, todos, plan, branchedFrom, workspace, turnId, folderless });
 }
 
 /**

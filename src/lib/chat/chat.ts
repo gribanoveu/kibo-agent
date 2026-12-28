@@ -265,9 +265,11 @@ export async function startChat(
   plan: string | null = null,
   /** The folder a new chat was typed in; ignored once the chat is saved or its turn has started. */
   workspace: string | null = null,
+  /** Start in the chat's own session directory instead of an open project folder. */
+  folderless: boolean = false,
 ): Promise<Outcome> {
   requireBackend();
-  return invoke<Outcome>("chat_start", { turnId, chatId, messages, todos, plan, workspace });
+  return invoke<Outcome>("chat_start", { turnId, chatId, messages, todos, plan, workspace, folderless });
 }
 
 /**

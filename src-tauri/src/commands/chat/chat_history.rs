@@ -151,11 +151,13 @@ pub async fn chat_save(
     branched_from: Option<String>,
     workspace: Option<String>,
     turn_id: Option<String>,
+    folderless: bool,
 ) -> Result<ChatSummary, UiError> {
     // A background chat still saves under its own checkout, even if another
     // chat has since opened a different folder in the window; a new one under
-    // the folder it was typed in (`workspace`).
-    let (workspace, _) = state.chat_workspace_in(&id, workspace.as_deref())?;
+    // the folder it was typed in (`workspace`), or — for `folderless` — in its
+    // own session directory.
+    let (workspace, _) = state.chat_workspace_in(&id, workspace.as_deref(), folderless)?;
     let session = state.session(&id);
     blocking(move || {
         // Read here, beside the write, not before the queue: the next turn
@@ -857,6 +859,7 @@ mod tests {
                 None,
                 None,
                 None,
+                false,
             ))
             .unwrap();
             assert_eq!(chat_store::journal_entries("c1").unwrap().len(), 1, "the pause's journal stays");
@@ -874,6 +877,7 @@ mod tests {
                 None,
                 None,
                 Some("c1/turn-1".into()),
+                false,
             ))
             .unwrap();
             assert!(chat_store::journal_entries("c1").unwrap().is_empty());
@@ -911,6 +915,7 @@ mod tests {
                 None,
                 None,
                 Some("c1/turn-1".into()),
+                false,
             ))
             .unwrap();
             assert_eq!(chat_store::journal_message_count("c1", "c1/turn-1").unwrap(), 0, "the ended turn folded");
@@ -947,7 +952,7 @@ mod tests {
             };
             crate::infra::stores::settings_store::save(&settings("a")).unwrap();
             let save = || tauri::async_runtime::block_on(chat_save(
-                app.state(), "c1".into(), vec![LlmMessage::user("go")], serde_json::json!([]), vec![], None, None, None, None,
+                app.state(), "c1".into(), vec![LlmMessage::user("go")], serde_json::json!([]), vec![], None, None, None, None, false,
             )).unwrap();
 
             save();
@@ -994,6 +999,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ));
             let Ok(crate::domain::chat::turn::ChatStreamOutcome::PendingApproval(_)) = paused else {
                 panic!("expected a pause: {paused:?}")
@@ -1135,6 +1141,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ));
             assert!(matches!(paused, Ok(crate::domain::chat::turn::ChatStreamOutcome::PendingApproval(_))), "{paused:?}");
 

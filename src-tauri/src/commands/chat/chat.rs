@@ -162,9 +162,10 @@ pub async fn chat_start<R: Runtime>(
     todos: Vec<Task>,
     plan: Option<String>,
     workspace: Option<String>,
+    folderless: bool,
 ) -> Result<ChatStreamOutcome, ChatTurnError> {
     let state = state.inner().clone();
-    let (workspace, worktree_base) = state.chat_workspace_in(&chat_id, workspace.as_deref())?;
+    let (workspace, worktree_base) = state.chat_workspace_in(&chat_id, workspace.as_deref(), folderless)?;
     let session = state.session(&chat_id);
     // The agent went on with this chat on its own, and this window has not
     // seen it: the history it holds is older than the record's, and a start
@@ -175,7 +176,7 @@ pub async fn chat_start<R: Runtime>(
     // Admission before anything about the session is touched: a refused
     // start must leave the running turn's stop flag and journal alone.
     let running = state.begin_running(&chat_id, parallel_limit(), &workspace)?;
-    state.still_open(&workspace)?;
+    state.ensure_turn_root(&workspace)?;
     // The user wrote: turns this chat starts on its own count from zero, and
     // what their cap held goes out.
     if let Some(wake) = app.try_state::<Arc<crate::services::agents::wake::Wake>>() {
@@ -220,7 +221,7 @@ pub async fn chat_resume<R: Runtime>(
     // its resume writes on.
     let paused = PausedTurn { turn_id: turn_id.clone(), checkpoint: checkpoint.clone() };
     let running = state.begin_resume(&chat_id, parallel_limit(), &workspace)?;
-    if let Err(closed) = state.still_open(&workspace) {
+    if let Err(closed) = state.ensure_turn_root(&workspace) {
         // `begin_resume` took the card's pause: given back while the turn
         // still counts as running, so no fresh start slips in between and
         // orphans the card.
@@ -723,6 +724,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ));
             assert!(matches!(&started, Err(e) if e.message().contains("not an open folder")), "{started:?}");
             let checkpoint = PendingApproval {
@@ -901,6 +903,7 @@ mod tests {
                 None,
                 None,
                 None,
+                false,
             ))
             .unwrap();
             assert_eq!(crate::infra::stores::chat_store::load("c1").unwrap().workspace, own.display().to_string());
@@ -1104,6 +1107,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ));
             let Ok(ChatStreamOutcome::Done(done)) = outcome else { panic!("the leftover stop ended the fresh turn: {outcome:?}") };
             assert_eq!(done.result.text, "hello");
@@ -1133,6 +1137,7 @@ mod tests {
                     Vec::new(),
                     None,
                     None,
+                    false,
                 ))
             };
             assert!(matches!(start("c1"), Ok(ChatStreamOutcome::Done(_))));
@@ -1154,6 +1159,7 @@ mod tests {
                 None,
                 None,
                 None,
+                false,
             ))
             .unwrap();
             assert_eq!(crate::infra::stores::chat_store::load("c1").unwrap().workspace, a.display().to_string(), "filed under A");
@@ -1186,6 +1192,7 @@ mod tests {
                 None,
                 typed_in.clone(),
                 None,
+                false,
             ))
             .unwrap();
             assert_eq!(crate::infra::stores::chat_store::load("n1").unwrap().workspace, a.display().to_string(), "saved under A");
@@ -1200,12 +1207,13 @@ mod tests {
                     Vec::new(),
                     None,
                     folder,
+                    false,
                 ))
             };
             assert!(matches!(start("n2", typed_in.clone()), Ok(ChatStreamOutcome::Done(_))));
             assert_eq!(state.chat_workspace("n2").unwrap().0, a, "its turn ran in A");
             let shown_elsewhere = b.display().to_string();
-            assert_eq!(state.chat_workspace_in("n2", Some(&shown_elsewhere)).unwrap().0, a, "a started chat keeps its folder");
+            assert_eq!(state.chat_workspace_in("n2", Some(&shown_elsewhere), false).unwrap().0, a, "a started chat keeps its folder");
 
             assert!(state.unregister_if_idle(&a));
             let refused = start("n3", typed_in).expect_err("A is closed");
@@ -1234,6 +1242,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ));
             assert!(matches!(outcome, Ok(ChatStreamOutcome::Done(_))));
             state.set_workspace_for_test(b.clone());
@@ -1241,7 +1250,7 @@ mod tests {
 
             assert_eq!(state.chat_workspace("c1").unwrap().0, b);
             let typed_in = a.display().to_string();
-            assert_eq!(state.chat_workspace_in("c1", Some(&typed_in)).unwrap().0, b, "the window's closed folder is not asked");
+            assert_eq!(state.chat_workspace_in("c1", Some(&typed_in), false).unwrap().0, b, "the window's closed folder is not asked");
             assert_eq!(state.chat_prompt_workspace("c1").unwrap(), Some(b));
         });
     }
@@ -1265,6 +1274,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ));
             assert!(matches!(outcome, Ok(ChatStreamOutcome::Done(_))), "{outcome:?}");
 
@@ -1930,6 +1940,7 @@ mod tests {
             Vec::new(),
             None,
             None,
+            false,
         ))
         .map_err(|e| UiError::raw(e.message()))
     }
@@ -2070,6 +2081,7 @@ mod tests {
                 None,
                 None,
                 None,
+                false,
             ))
             .unwrap();
             assert_eq!(saved.git_branch.as_deref(), Some("feature"));
@@ -2101,5 +2113,212 @@ mod tests {
         assert!(index.indexer(&temp_dir("cmd-search-other-repo")).is_none(), "and no other folder is");
         drop(search);
         assert!(index.indexer(&root).is_none(), "a folder in the background cools once its turn's search goes");
+    }
+
+    /// A chat with no project folder starts in `<app_dir>/agent-chats/<chat_id>`,
+    /// keeps that folder as its home while unsaved and after saving, and never
+    /// enters the open-folder registry — even with a project folder open and active.
+    #[test]
+    fn a_folderless_chat_lives_and_works_in_its_session_dir() {
+        crate::testing::with_app_dir("cmd-chat-folderless", || {
+            crate::testing::spending_provider("hello", 10, 2);
+            let state = state();
+            let plain = |label| crate::infra::paths::canonicalize_plain(&temp_dir(label)).unwrap();
+            let (proj_a, proj_b) = (plain("cmd-fl-proj-a"), plain("cmd-fl-proj-b"));
+            state.set_workspace_for_test(proj_a.clone());
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+
+            // Contradictory arguments: folderless with a window path.
+            let shown_a = proj_a.display().to_string();
+            let refused = tauri::async_runtime::block_on(chat_start(
+                app.handle().clone(), app.state(), "t0".into(), "other".into(),
+                vec![LlmMessage::user("hi")], Vec::new(), None, Some(shown_a), true,
+            ));
+            assert!(refused.is_err(), "folderless with typed_in is refused");
+            assert!(!state.session("other").is_running());
+
+            // First turn without any folder argument, with project A open and active.
+            let first = tauri::async_runtime::block_on(chat_start(
+                app.handle().clone(), app.state(), "t1".into(), "fc1".into(),
+                vec![LlmMessage::user("hi")], Vec::new(), None, None, true,
+            ));
+            assert!(matches!(first, Ok(ChatStreamOutcome::Done(_))), "{first:?}");
+            let session_root = crate::infra::stores::agent_chat_dir::root_dir().unwrap().join("fc1");
+            assert!(session_root.is_dir(), "the session folder was created by the first turn");
+            assert_eq!(state.chat_workspace("fc1").unwrap().0, session_root, "unsaved chat's home is its session dir");
+            assert_eq!(state.chat_prompt_workspace("fc1").unwrap(), Some(session_root.clone()), "prompt workspace finds it without open");
+            assert!(!state.is_open(&session_root));
+            assert_eq!(state.open_folders(), vec![proj_a.clone()]);
+
+            // Moving the window to project B does not move the started folderless chat.
+            state.set_workspace_for_test(proj_b.clone());
+            let second = tauri::async_runtime::block_on(chat_start(
+                app.handle().clone(), app.state(), "t2".into(), "fc1".into(),
+                vec![LlmMessage::user("hi")], Vec::new(), None, None, true,
+            ));
+            assert!(matches!(second, Ok(ChatStreamOutcome::Done(_))), "{second:?}");
+            assert_eq!(state.chat_workspace("fc1").unwrap().0, session_root);
+
+            // chat_preview before the first save resolves the session scope via session.home.
+            std::fs::write(proj_b.join("a.txt"), "project\n").unwrap();
+            std::fs::write(session_root.join("a.txt"), "session\n").unwrap();
+            let preview_call = |path: &str, content: &str| PendingToolCall {
+                id: "w1".into(), name: "writeFile".into(),
+                arguments: serde_json::json!({ "path": path, "content": content }).to_string(),
+                requires_confirmation: true, reason: None, note: None,
+            };
+            let shown = tauri::async_runtime::block_on(chat_preview("fc1".into(), vec![preview_call("a.txt", "after\n")], app.state())).unwrap();
+            let ToolPreview::Diff { diff, .. } = &shown[0] else { panic!("a write has a diff: {shown:?}") };
+            assert!(diff.unified_diff.contains("session"), "preview reads the session folder: {}", diff.unified_diff);
+            assert!(!diff.unified_diff.contains("project"), "not the open project folder: {}", diff.unified_diff);
+
+            // A chat that already started in project A cannot switch to folderless:
+            // session.home and chat_workspace must never disagree.
+            let pinned = tauri::async_runtime::block_on(chat_start(
+                app.handle().clone(), app.state(), "p1".into(), "pinned-proj".into(),
+                vec![LlmMessage::user("hi")], Vec::new(), None, None, false,
+            ));
+            assert!(matches!(pinned, Ok(ChatStreamOutcome::Done(_))), "{pinned:?}");
+            let moved = tauri::async_runtime::block_on(chat_start(
+                app.handle().clone(), app.state(), "p2".into(), "pinned-proj".into(),
+                vec![LlmMessage::user("hi")], Vec::new(), None, None, true,
+            ));
+            assert!(moved.is_err(), "a started chat in a project refuses a folderless turn");
+            assert_eq!(state.chat_workspace("pinned-proj").unwrap().0, proj_b, "still in project B where its first turn ran");
+
+            // Saving with folderless writes the session path into the record.
+            tauri::async_runtime::block_on(crate::commands::chat::chat_history::chat_save(
+                app.state(), "fc1".into(), vec![LlmMessage::user("hi")], serde_json::json!([]), Vec::new(), None, None, None, None, true,
+            ))
+            .unwrap();
+            assert_eq!(crate::infra::stores::chat_store::load("fc1").unwrap().workspace, session_root.display().to_string());
+
+            // After a restart (a fresh AgentState over the same app_dir), the saved
+            // chat finds its folder, and a turn without folderless:true still uses it.
+            let restarted = Arc::new(crate::commands::agents::agent_state::AgentState::default());
+            restarted.set_workspace_for_test(proj_a.clone());
+            let app2 = tauri::test::mock_app();
+            app2.manage(Arc::clone(&restarted));
+            assert_eq!(restarted.chat_workspace("fc1").unwrap().0, session_root);
+            let after_restart = tauri::async_runtime::block_on(chat_start(
+                app2.handle().clone(), app2.state(), "t3".into(), "fc1".into(),
+                vec![LlmMessage::user("hi")], Vec::new(), None, None, false,
+            ));
+            assert!(matches!(after_restart, Ok(ChatStreamOutcome::Done(_))), "{after_restart:?}");
+
+            // A wiped session folder is recreated; the open project is never touched.
+            std::fs::remove_dir_all(&session_root).unwrap();
+            assert_eq!(restarted.chat_workspace("fc1").unwrap().0, session_root);
+            assert!(session_root.is_dir(), "session folder recreated on reopen");
+        });
+    }
+
+    /// A saved folderless chat's folder is not open in the registry, yet both
+    /// preview and resume run against it (`ensure_turn_root` admits it).
+    #[test]
+    fn preview_and_resume_run_in_a_folderless_session_dir_without_open() {
+        crate::testing::with_app_dir("cmd-chat-folderless-resume", || {
+            crate::testing::spending_provider("done", 10, 2);
+            let proj = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-fl-resume-proj")).unwrap();
+            std::fs::write(proj.join("a.txt"), "project\n").unwrap();
+            let state = state();
+            state.set_workspace_for_test(proj.clone());
+
+            // Save an as-yet unsaved chat with folderless: true and workspace: None.
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+            let saved = tauri::async_runtime::block_on(crate::commands::chat::chat_history::chat_save(
+                app.state(), "fc-res".into(), vec![LlmMessage::user("hi")], serde_json::json!([]), Vec::new(), None, None, None, None, true,
+            ));
+            assert!(saved.is_ok(), "folderless save with a project open still saves to the session folder: {saved:?}");
+            let session_root = crate::infra::stores::agent_chat_dir::root_dir().unwrap().join("fc-res");
+            assert_eq!(crate::infra::stores::chat_store::load("fc-res").unwrap().workspace, session_root.display().to_string());
+            assert!(!state.is_open(&session_root), "the session folder is not open");
+            std::fs::write(session_root.join("a.txt"), "session\n").unwrap();
+
+            let call = PendingToolCall {
+                id: "w1".into(),
+                name: "writeFile".into(),
+                arguments: r#"{"path":"a.txt","content":"after\n"}"#.into(),
+                requires_confirmation: true,
+                reason: None,
+                note: None,
+            };
+            let shown = tauri::async_runtime::block_on(chat_preview("fc-res".into(), vec![call], app.state())).unwrap();
+            let ToolPreview::Diff { diff, .. } = &shown[0] else { panic!("a write has a diff: {shown:?}") };
+            assert!(diff.unified_diff.contains("session"), "{}", diff.unified_diff);
+            assert!(!diff.unified_diff.contains("project"), "{}", diff.unified_diff);
+
+            let read = LlmToolCall { id: "r1".into(), name: "readFile".into(), arguments: r#"{"path":"a.txt"}"#.into() };
+            let checkpoint = PendingApproval {
+                history: vec![LlmMessage::user("hi"), LlmMessage::tool_requests(vec![read])],
+                round: 1,
+                budget_used: 0,
+                event_seq: 0,
+                calls: vec![PendingToolCall { id: "r1".into(), name: "readFile".into(), arguments: r#"{"path":"a.txt"}"#.into(), requires_confirmation: true, reason: None, note: None }],
+                todos: Vec::new(),
+                reads: Default::default(),
+            };
+            let outcome = tauri::async_runtime::block_on(chat_resume(
+                app.handle().clone(),
+                app.state(),
+                "fc-res/turn-r".into(),
+                "fc-res".into(),
+                checkpoint,
+                vec![ToolCallDecision { id: "r1".into(), approved: true, reason: None }],
+                None,
+            ));
+            let Ok(ChatStreamOutcome::Done(done)) = outcome else { panic!("resume in session dir failed: {outcome:?}") };
+            let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some("r1")).unwrap();
+            let content = result.content.as_deref().unwrap();
+            assert!(content.contains("session"), "{content}");
+            assert!(!content.contains("project"), "{content}");
+        });
+    }
+
+    /// Folderless start and save succeed with an empty `open` set and leave
+    /// `workspaces.json` untouched; a wiped session folder of an unsaved
+    /// chat is recreated rather than replaced by the active project.
+    #[test]
+    fn folderless_needs_no_open_folder_and_never_falls_into_a_project() {
+        crate::testing::with_app_dir("cmd-chat-folderless-no-open", || {
+            crate::testing::spending_provider("hello", 10, 2);
+            let proj = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-fl-no-open-proj")).unwrap();
+            crate::infra::stores::open_folders::record(&proj.display().to_string()).unwrap();
+            let ws_json = crate::infra::app_dir::dir().unwrap().join("workspaces.json");
+            let before = std::fs::read(&ws_json).unwrap();
+
+            let state = state(); // nothing open in the registry at all
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+
+            let first = tauri::async_runtime::block_on(chat_start(
+                app.handle().clone(), app.state(), "t1".into(), "nf1".into(),
+                vec![LlmMessage::user("hi")], Vec::new(), None, None, true,
+            ));
+            assert!(matches!(first, Ok(ChatStreamOutcome::Done(_))), "no folder open, still runs: {first:?}");
+            let session_root = crate::infra::stores::agent_chat_dir::root_dir().unwrap().join("nf1");
+            assert_eq!(state.chat_workspace("nf1").unwrap().0, session_root);
+
+            // The session folder is wiped between turns; active project `proj` opens,
+            // yet the unsaved chat still resolves and recreates its own folder.
+            std::fs::remove_dir_all(&session_root).unwrap();
+            state.set_workspace_for_test(proj.clone());
+            assert_eq!(state.chat_workspace("nf1").unwrap().0, session_root);
+            assert!(session_root.is_dir(), "recreated rather than replaced by the active project");
+            std::fs::remove_dir_all(&session_root).unwrap();
+            assert_eq!(state.chat_prompt_workspace("nf1").unwrap(), Some(session_root.clone()));
+            assert!(session_root.is_dir(), "chat_prompt_workspace's home is recreated too");
+
+            // Saving while nothing is open succeeds too.
+            state.unregister_if_idle(&proj);
+            assert!(state.open_folders().is_empty());
+            let saved = tauri::async_runtime::block_on(crate::commands::chat::chat_history::chat_save(
+                app.state(), "nf1".into(), vec![LlmMessage::user("hi")], serde_json::json!([]), Vec::new(), None, None, None, None, true,
+            ));
+            assert!(saved.is_ok(), "save with zero open folders works: {saved:?}");
+            assert_eq!(std::fs::read(&ws_json).unwrap(), before, "workspaces.json was never touched");
+        });
     }
 }
