@@ -136,9 +136,12 @@ Kibo получает одобренную строку команды, stdout, 
 
 ## Предлагаемая последовательность
 
+Здесь сохранены критерии исходного аудита. [Актуальная очередь работ](86-command-output-compression.md#следующие-этапы)
+начинается с P2 (OC-9). OC-16, OC-17 и вся P3, включая OC-11, отложены.
+
 1. **OC-8.1. Java и Spring.** Реализовано 2026-12-28. JUnit, стеки исключений Spring и Hibernate, компиляция и Checkstyle.
-2. **OC-8.2. React и TypeScript.** Vitest, Jest, ESLint, Prettier, Vite, Next.js и Playwright.
-3. **OC-10. Rust и Tauri.** Cargo build/check, clippy, nextest и многоэтапная сборка Tauri.
+2. **OC-8.2. React и TypeScript.** Реализовано 2026-12-28. Vitest, Jest, ESLint, Prettier, Vite, Next.js и Playwright.
+3. **OC-10. Rust и Tauri.** Реализовано 2026-12-28. Cargo build/check, clippy, nextest и многоэтапная сборка Tauri.
 4. **OC-9. Поиск.** На отдельном наборе команд проверить `grep -n` и `rg -n`
    с путями и только одну явно распознанную форму `… | head -N` или `… | head -n N`.
    До включения доказать, что исключение не расширяет обработку остальных команд.
