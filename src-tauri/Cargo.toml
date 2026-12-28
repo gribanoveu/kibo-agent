@@ -109,6 +109,10 @@ percent-encoding = "2.3"
 # (`meeting_sidecar`) — a native crash there costs one recording, not the window.
 # The crate's build.rs downloads sherpa's prebuilt static library.
 sherpa-onnx = "2.0.3"
+# tinyasr for dictation (docs/93-tinyasr-dictation.md): pure Rust, no prebuilt
+# download. Pinned to a git rev — crates.io 0.1.0 predates the verified API
+# (Models::load_file, the one-language Session); move to a release when one ships.
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "39021c5372df3d311c9968583c60331e03ab097b" }
 symphonia = { version = "0.6.1", features = ["all"] }
 # The eigen-decomposition of spectral clustering (`domain::meeting::spectral`).
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }

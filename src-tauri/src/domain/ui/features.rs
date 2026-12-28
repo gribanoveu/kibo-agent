@@ -182,9 +182,9 @@ impl Feature {
             Feature::VoiceInput => Manifest {
                 id: "voice-input",
                 name: "Voice input",
-                summary: "Dictate into the message box in Russian; the speech is recognized here.",
+                summary: "Dictate into the message box in Russian or English; the speech is recognized here.",
                 description: "Dictate into the message box: the microphone button beside Send, or hold the right Option or Alt key. \
-                    Russian only. The speech is recognized on this computer and no sound is kept; the text goes nowhere until you send it.",
+                    Russian and English, picked automatically. The speech is recognized on this computer and no sound is kept; the text goes nowhere until you send it.",
                 enabled_by_default: false,
                 always_on: false,
                 tools: &[],

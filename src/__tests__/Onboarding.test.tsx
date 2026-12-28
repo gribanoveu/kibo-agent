@@ -655,7 +655,7 @@ describe("the extras", () => {
     await atExtrasStep();
     expect(screen.getByText("A Meetings page: a call's recording becomes notes, the speech recognized here.")).toBeTruthy();
     expect(screen.getByText("A MongoDB page: your connections, their documents, queries and indexes.")).toBeTruthy();
-    expect(screen.getByText("Dictate into the message box in Russian; the speech is recognized here.")).toBeTruthy();
+    expect(screen.getByText("Dictate into the message box in Russian or English; the speech is recognized here.")).toBeTruthy();
     // The manifest's own words are the backend's, English, and the window shows the catalog's instead.
     expect(screen.queryByText("Meeting notes in one line")).toBeNull();
     // Board is on by default: the app's normal surface, not an extra to ask about.
@@ -716,7 +716,7 @@ describe("the extras", () => {
     await atExtrasStep();
     fireEvent.click(button("Next"));
     fireEvent.click(button("Back"));
-    expect(screen.getByText("Dictate into the message box in Russian; the speech is recognized here.")).toBeTruthy();
+    expect(screen.getByText("Dictate into the message box in Russian or English; the speech is recognized here.")).toBeTruthy();
   });
 
   test("Back from the last step keeps the form as it was saved", async () => {

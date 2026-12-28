@@ -335,6 +335,7 @@ fn the_russian_access_phrases_are_bundled_where_macos_reads_them() {
         ("infoplist/ru.lproj/InfoPlist.strings", "ru.lproj/InfoPlist.strings"),
         ("models/potion-multilingual-128M-int8-ru-en", "models/potion-multilingual-128M-int8-ru-en"),
         ("models/meeting/", "models/meeting/"),
+        ("models/tinyasr/", "models/tinyasr/"),
         ("prototype-libs/", "prototype-libs/"),
     ];
     for (source, target) in places {

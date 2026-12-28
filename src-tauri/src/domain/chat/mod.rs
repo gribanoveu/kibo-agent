@@ -8,6 +8,7 @@ pub mod command_risk;
 pub mod compaction;
 pub mod conversation_mode;
 pub mod dictation;
+pub mod dictation_terms;
 pub mod file_change;
 pub mod file_write;
 pub mod flexible_args;

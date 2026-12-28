@@ -16,11 +16,14 @@ use crate::domain::pages::recording::{self, RATE};
 /// `<exe> --dictation-sidecar <models>` is the recognition process.
 pub const SIDECAR_FLAG: &str = "--dictation-sidecar";
 
-/// How often an open phrase is recognized again, counted from the end of the
-/// last pass: a slow machine shows less often, it does not fall behind.
-pub const PARTIAL_STEP: Duration = Duration::from_millis(500);
-/// Less of a phrase than this, in samples, recognizes as noise.
-const SHORTEST_PARTIAL: usize = RATE as usize / 2;
+/// How much sound accumulates between attempts to name the language: tinylid
+/// hears the whole buffer each call, so asking on every tick would re-hear it
+/// all ten times a second (`docs/93-tinyasr-dictation.md`, decision 6).
+pub const DETECT_STEP: usize = RATE as usize / 2;
+/// The most sound one language attempt hears: tinylid takes the first half-minute
+/// of speech anyway, and re-hearing a growing buffer every step is quadratic on a
+/// dictation that stays silent (`docs/93-tinyasr-dictation.md`).
+pub const DETECT_WINDOW: usize = 30 * RATE as usize;
 
 /// A frame's tag, then its data's length as a little-endian `u32`.
 const HEADER_BYTES: usize = 5;
@@ -127,7 +130,7 @@ impl DictationError {
             Self::FrameTooLong(90_000),
             Self::BrokenSound(5),
             Self::ModelsMissing,
-            Self::ModelFailed("GigaAM"),
+            Self::ModelFailed("tinyasr"),
             Self::Off,
             Self::Busy,
             Self::Microphone("permission denied".into()),
@@ -137,22 +140,27 @@ impl DictationError {
     }
 }
 
-/// What makes text of a phrase's sound.
-pub trait PhraseRecognizer {
-    fn recognize(&self, samples: &[f32]) -> String;
+/// What a streaming recognizer reports of the sound it was given, in order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Heard {
+    /// A phrase ended: its final words, which never change.
+    Phrase(String),
+    /// The open phrase so far, replacing the previous partial.
+    Partial(String),
 }
 
-/// What finds where phrases begin and end in sound as it comes.
-pub trait PhraseDetector {
-    fn accept(&self, samples: &[f32]);
-    /// Whether a phrase is open now.
-    fn speaking(&self) -> bool;
-    /// The oldest phrase ended and not yet taken, taken out.
-    fn next_phrase(&self) -> Option<Vec<f32>>;
-    /// What is open ends here, as a phrase.
-    fn flush(&self);
-    /// Everything heard is forgotten, phrases not yet taken too.
-    fn reset(&self);
+/// What names the language of the sound heard so far, once it can be told.
+/// `None` while there is too little speech to say.
+pub trait Language {
+    fn detect(&self, samples: &[f32]) -> Option<String>;
+}
+
+/// Recognition in one decided language: sound in, words out. The session
+/// commits phrases and updates the open one itself; the sidecar only forwards.
+pub trait Streaming {
+    fn push(&mut self, samples: &[f32]) -> Vec<Heard>;
+    /// The dictation is over: whatever is open becomes final.
+    fn finish(&mut self) -> Vec<Heard>;
 }
 
 /// The microphone as a dictation reads it.
@@ -257,31 +265,6 @@ pub fn spoken(recognized: &str) -> Option<&str> {
 /// move smoothly on ten messages a second.
 pub fn quarters(samples: &[f32]) -> [f32; 4] {
     std::array::from_fn(|i| recording::peak(&samples[samples.len() * i / 4..samples.len() * (i + 1) / 4]))
-}
-
-/// When to recognize the open phrase again. Times are since any fixed moment.
-#[derive(Debug, Default)]
-pub struct PartialPasses {
-    ended: Option<Duration>,
-    /// How much of the open phrase the last pass heard.
-    heard: usize,
-}
-
-impl PartialPasses {
-    /// Whether a pass is worth it at `now`, `open` samples into the phrase.
-    pub fn due(&self, open: usize, now: Duration) -> bool {
-        open >= SHORTEST_PARTIAL && open > self.heard && self.ended.is_none_or(|ended| now >= ended + PARTIAL_STEP)
-    }
-
-    /// A pass over `open` samples ended at `now`.
-    pub fn passed(&mut self, open: usize, now: Duration) {
-        (self.ended, self.heard) = (Some(now), open);
-    }
-
-    /// The open phrase ended: the next one starts from nothing heard.
-    pub fn phrase_closed(&mut self) {
-        self.heard = 0;
-    }
 }
 
 #[cfg(test)]
@@ -389,28 +372,4 @@ mod tests {
         assert_eq!(spoken(" ... ?"), None, "punctuation alone is noise");
     }
 
-    #[test]
-    fn a_pass_waits_for_the_last_one_and_for_something_new() {
-        let at = Duration::from_millis;
-        let mut passes = PartialPasses::default();
-        assert!(!passes.due(SHORTEST_PARTIAL - 1, at(0)), "too little to read");
-        assert!(passes.due(SHORTEST_PARTIAL, at(0)), "the first as soon as there is enough");
-
-        // A slow pass: the step counts from its end, so the next one does not follow at once.
-        passes.passed(SHORTEST_PARTIAL, at(2000));
-        assert!(!passes.due(40_000, at(2499)));
-        assert!(passes.due(40_000, at(2500)));
-        assert!(!passes.due(SHORTEST_PARTIAL, at(9000)), "nothing new since: the same text again");
-    }
-
-    #[test]
-    fn a_phrase_closed_leaves_the_next_one_nothing_heard() {
-        let at = Duration::from_millis;
-        let mut passes = PartialPasses::default();
-        passes.passed(40_000, at(1000));
-        assert!(!passes.due(SHORTEST_PARTIAL, at(5000)), "shorter than what was heard");
-        passes.phrase_closed();
-        assert!(passes.due(SHORTEST_PARTIAL, at(5000)));
-        assert!(!passes.due(SHORTEST_PARTIAL, at(1499)), "the step still holds across phrases");
-    }
 }

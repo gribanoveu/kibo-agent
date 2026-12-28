@@ -8,7 +8,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::domain::chat::dictation::{DictationEvent, DictationEventSink};
-use crate::infra::speech::speech;
+use crate::infra::speech::tinyasr;
 use crate::services::chat::dictation::Dictation;
 use crate::domain::ui::ui_error::UiError;
 
@@ -26,7 +26,7 @@ fn channel_sink(channel: Channel<DictationEvent>) -> DictationEventSink {
 #[tauri::command]
 pub async fn dictation_start<R: Runtime>(app: AppHandle<R>, dictation: State<'_, Arc<Dictation>>, on_event: Channel<DictationEvent>) -> Result<(), UiError> {
     let dictation = dictation.inner().clone();
-    let models = speech::models_dir(app.path().resource_dir().ok().as_deref());
+    let models = tinyasr::models_dir(app.path().resource_dir().ok().as_deref());
     let exe = std::env::current_exe().map_err(|e| UiError::internal(format!("where this app is: {e}")))?;
     blocking(move || dictation.start(exe, models, channel_sink(on_event))).await
 }
