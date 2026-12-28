@@ -261,6 +261,47 @@ mod tests {
     }
 
     #[test]
+    fn search_pipeline_preserves_the_shell_status_and_all_visible_matches() {
+        let path = "src/main/java/example/billing/InvoiceSummaryService.java";
+        let stdout = (1..=100)
+            .map(|n| format!("{path}:{n}:  return invoice.total();\n"))
+            .collect::<String>();
+        for (command, exit, name) in [
+            ("grep -rn 'invoice' src | head -100", 0, "grep"),
+            ("rg -n invoice src missing", 2, "rg"),
+        ] {
+            let output = CommandOutput {
+                stdout: stdout.clone(),
+                stderr: "missing: No such file or directory".into(),
+                exit_code: Some(exit),
+                full_output: Some("report.log".into()),
+                ..Default::default()
+            };
+            let mut request = CommandRequest {
+                command: command.into(),
+                ..Default::default()
+            };
+            for preview in [true, false] {
+                let show = |request: &CommandRequest, enabled| {
+                    render(&output, Some(request), None, preview, enabled)
+                };
+                let base = show(&request, false);
+                let text = show(&request, true);
+                assert!(text.starts_with(&format!("Exit code {exit}\nCompressed by {name}.")));
+                assert!(
+                    text.contains(&output.stderr) && text.contains("Complete output: report.log")
+                );
+                assert_eq!(text.matches(path).count(), 1);
+                assert_eq!(text.matches("return invoice.total();").count(), 100);
+                assert!(text.len() < base.len());
+                request.raw = Some(true);
+                assert_eq!(show(&request, true), base);
+                request.raw = None;
+            }
+        }
+    }
+
+    #[test]
     fn reports_save_space_after_rendering_and_keep_the_actual_streams() {
         macro_rules! report {
             ($file:literal) => {

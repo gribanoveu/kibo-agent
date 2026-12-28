@@ -5,6 +5,7 @@ mod eslint;
 mod git;
 mod js_tests;
 mod jvm;
+pub(super) mod search;
 mod tauri_build;
 mod web;
 pub(super) use jvm::{has_diagnostics, launcher};

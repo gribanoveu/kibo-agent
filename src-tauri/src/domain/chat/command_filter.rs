@@ -104,6 +104,13 @@ pub fn filter(command: &str, stdout: &str, stderr: &str, exit_code: i32) -> Opti
     // Only the matcher sees this spelling. The shell still executes the
     // approved command, and has already merged the two streams itself.
     let command = command.trim_end_matches([' ', '\t']);
+    if command
+        .split_ascii_whitespace()
+        .next()
+        .is_some_and(|tool| matches!(tool, "grep" | "rg"))
+    {
+        return native::search::filter(command, stdout, stderr, exit_code);
+    }
     let merged = command
         .strip_suffix("2>&1")
         .filter(|s| s.ends_with([' ', '\t']));
