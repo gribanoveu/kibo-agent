@@ -96,7 +96,7 @@ describe("the folder", () => {
     expect(opened).toEqual([]);
   });
 
-  test("a started folderless chat locks its dropdown on «No folder» and offers Open working folder", () => {
+  test("a started folderless chat locks its dropdown on «No folder» and offers Open artifacts", () => {
     let revealed = 0;
     tab({ path: null, folderless: true, folderFixed: true, onPickFolderless: () => {}, onRevealFolder: () => revealed++ });
 
@@ -107,13 +107,13 @@ describe("the folder", () => {
     fireEvent.click(dropdown);
     expect(screen.queryAllByRole("option")).toEqual([]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Open working folder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open artifacts" }));
     expect(revealed).toBe(1);
   });
 
-  test("a non-folderless chat never shows the Open working folder button", () => {
+  test("a non-folderless chat never shows the Open artifacts button", () => {
     tab({ path: null, folderless: false, folderFixed: true, onRevealFolder: () => {} });
-    expect(screen.queryByRole("button", { name: "Open working folder" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open artifacts" })).toBeNull();
   });
 
   test("a started chat that lost its folder keeps its folder picker and is not offered «No folder»", () => {

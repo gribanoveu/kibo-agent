@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { FolderPlus, GitFork, Plus } from "../icons";
+import { Folder, FolderPlus, GitFork, Plus } from "../icons";
 import { ProjectMenu } from "./ProjectMenu";
 import { t } from "../../lib/ui/i18n";
 import type { ChatSummary } from "../../lib/chat/savedChats";
@@ -18,6 +18,11 @@ type Props = {
   onMove?: (path: string, direction: -1 | 1) => void;
   onClose?: (path: string) => void;
   onRemoveWorktree?: (path: string) => void;
+  /** The folderless «project»: its chats, and whether one is on screen. */
+  folderless?: { chats: ChatSummary[]; active: boolean };
+  onNewFolderless?: () => void;
+  onSelectFolderless?: (id: string) => void;
+  onHistoryFolderless?: () => void;
 };
 
 function initials(name: string) {
@@ -25,7 +30,7 @@ function initials(name: string) {
   return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2)).toUpperCase();
 }
 
-export function ProjectRail({ projects, activeFolder, activeChat, activity, onSelect, onNew, onHistory, onAdd, onMove, onClose, onRemoveWorktree }: Props) {
+export function ProjectRail({ projects, activeFolder, activeChat, activity, onSelect, onNew, onHistory, onAdd, onMove, onClose, onRemoveWorktree, folderless, onNewFolderless, onSelectFolderless, onHistoryFolderless }: Props) {
   // A workspace can become active before its chat has loaded. Only remember
   // a selection once the chat belongs to this project.
   const last = useRef(new Map<string, string>());
@@ -34,6 +39,13 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
       last.current.set(activeFolder, activeChat);
     }
   }, [activeFolder, activeChat, projects]);
+
+  const folderlessName = t("ui.shell.folderless_chats");
+  const folderlessStatuses = folderless?.chats.map((c) => activity[c.id]) ?? [];
+  const folderlessStatus = folderlessStatuses.includes("awaitingApproval") ? "awaitingApproval"
+    : folderlessStatuses.includes("running") ? "running" : folderlessStatuses.includes("finished") ? "finished" : null;
+  const folderlessHint = folderlessStatus === "awaitingApproval" ? t("ui.shell.approval_needed")
+    : folderlessStatus === "running" ? t("ui.shell.turn_running") : folderlessStatus === "finished" ? t("ui.shell.finished_background") : "";
 
   return (
     <div className="project-rail" role="group" aria-label={t("ui.shell.projects")}>
@@ -81,6 +93,30 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
           </div>
         );
       })}
+      {folderless && (folderless.chats.length > 0 || folderless.active) && (
+        <div className="project-row">
+          <button type="button" className="project-tile" aria-pressed={folderless.active}
+            title={folderlessHint ? `${folderlessName} · ${folderlessHint}` : folderlessName} aria-label={folderlessName}
+            onClick={() => {
+              if (folderless.active) onHistoryFolderless?.();
+              else {
+                const chat = folderless.chats.find((c) => !c.archived);
+                if (chat) onSelectFolderless?.(chat.id);
+                else onNewFolderless?.();
+              }
+            }}>
+            <span className="project-initials"><Folder size={14} aria-hidden /></span>
+            <span className="project-name">{folderlessName}</span>
+            {folderlessStatus && <span className={`project-signal ${folderlessStatus}`} role="img" aria-label={folderlessHint} />}
+          </button>
+          {onNewFolderless && (
+            <button type="button" className="project-new" title={t("ui.shell.new_chat_folderless")}
+              aria-label={t("ui.shell.new_chat_folderless")} onClick={onNewFolderless}>
+              <Plus size={14} />
+            </button>
+          )}
+        </div>
+      )}
       <button type="button" className="project-tile add" title={t("ui.dialog.open_folder")}
         aria-label={t("ui.dialog.open_folder")} onClick={onAdd}>
         <FolderPlus size={16} />

@@ -98,6 +98,9 @@ export type ChatSection = {
 /** The last part of a folder's path, as its section head names it. */
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
+/** The history scope of the folderless chats: not a folder path, so a sentinel. */
+const FOLDERLESS_SCOPE = "\u0000folderless";
+
 /** Whether the filter and the search leave a chat in the list. */
 const shownBy = (chat: ChatSummary, filter: Filter, wanted: string, path: string | null) =>
   (filter === "all" || chat.archived === (filter === "archived")) &&
@@ -177,6 +180,8 @@ type Props = {
   sections: ChatSection[];
   /** The folder the chat on screen is in — its section's head is lit. */
   activeFolder?: string | null;
+  /** A folderless chat (or draft) is on screen: the rail's «No folder» tile is lit. */
+  folderlessActive?: boolean;
   activeChat: string | null;
   chatActivity?: Record<string, ChatActivity>;
   /** `folder` is the section the row is in: opening its chat makes it the active folder. */
@@ -238,6 +243,7 @@ export function Sidebar({
   onPage,
   sections: projects,
   activeFolder = null,
+  folderlessActive = false,
   activeChat,
   chatActivity = {},
   onSelectChat,
@@ -293,7 +299,11 @@ export function Sidebar({
   const searchField = useRef<HTMLInputElement>(null);
   const historyList = useRef<HTMLDivElement>(null);
   const wanted = query.trim().toLowerCase();
-  const sections = scope && projects.some((p) => p.path === scope) ? projects.filter((p) => p.path === scope) : projects;
+  const sections = scope === FOLDERLESS_SCOPE
+    ? projects.filter((p) => p.folderless)
+    : scope && projects.some((p) => p.path === scope)
+      ? projects.filter((p) => p.path === scope)
+      : projects;
   const folderIndices = sections.flatMap((section, index) => (section.path !== null ? [index] : []));
   useEffect(() => {
     if (!historyOpen) {
@@ -497,8 +507,8 @@ export function Sidebar({
   const historyPanel = (autoFocus: boolean) => (
     <>
       {scope && (
-        <button type="button" className="history-scope" title={scope} onClick={() => setScope(null)}>
-          {folderName(scope)} <X size={12} />
+        <button type="button" className="history-scope" title={scope === FOLDERLESS_SCOPE ? t("ui.shell.folderless_chats") : scope} onClick={() => setScope(null)}>
+          {scope === FOLDERLESS_SCOPE ? t("ui.shell.folderless_chats") : folderName(scope)} <X size={12} />
         </button>
       )}
       {/* The search field: the list narrowed as it is typed, and the filter
@@ -661,7 +671,11 @@ export function Sidebar({
           <ProjectRail projects={projects.filter((p) => p.path !== null)} activeFolder={activeFolder} activeChat={activeChat} activity={chatActivity}
             onSelect={onSelectChat} onNew={onNewChatIn} onAdd={onAddProject}
             onMove={onMoveFolder} onClose={onCloseFolder} onRemoveWorktree={onRemoveWorktree}
-            onHistory={(path) => { setScope(path); setFilter("active"); onHistory(true); }} />
+            onHistory={(path) => { setScope(path); setFilter("active"); onHistory(true); }}
+            folderless={onNewFolderlessChat ? { chats: projects.find((p) => p.folderless)?.chats ?? [], active: folderlessActive } : undefined}
+            onNewFolderless={onNewFolderlessChat}
+            onSelectFolderless={(id) => onSelectChat(id, null)}
+            onHistoryFolderless={() => { setScope(FOLDERLESS_SCOPE); setFilter("active"); onHistory(true); }} />
         )}
       </div>
 

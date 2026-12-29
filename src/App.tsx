@@ -969,6 +969,7 @@ export default function App() {
           }
           groups={chatGroups.groups}
           activeFolder={agentMode ? shownWorkspacePath : null}
+          folderlessActive={agentMode && currentFolderless}
           onNewChatIn={agentMode ? newChatIn : undefined}
           onNewFolderlessChat={agentMode ? newFolderlessChat : undefined}
           onCloseFolder={agentMode ? closeFolder : undefined}

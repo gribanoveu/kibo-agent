@@ -159,9 +159,9 @@ export function FolderTab({
         onPick={(value) => (value === FOLDERLESS ? onPickFolderless?.() : value === PICK ? onPickFolder() : value !== path && onOpenFolder(value))}
       />
       {folderless && folderFixed && onRevealFolder && (
-        <button type="button" className="folder-tab-reveal" title={t("ui.composer.folder.open_working")} aria-label={t("ui.composer.folder.open_working")} onClick={onRevealFolder}>
+        <button type="button" className="folder-tab-reveal" title={t("ui.composer.folder.open_artifacts")} aria-label={t("ui.composer.folder.open_artifacts")} onClick={onRevealFolder}>
           <FolderOpen size={13} />
-          <span>{t("ui.composer.folder.open_working_short")}</span>
+          <span>{t("ui.composer.folder.open_artifacts_short")}</span>
         </button>
       )}
       {branchShown && branchPicker && (

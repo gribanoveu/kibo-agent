@@ -1303,7 +1303,7 @@ describe("the folderless section", () => {
     expect(screen.getByRole("button", { name: "/a" }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  test("with activeFolder null (folderless chat on screen), project head and ProjectRail tile are unpressed but stay with signals, and rail gets no folderless tile", () => {
+  test("with a folderless chat on screen, the project tile stays unpressed with its signal and the rail's folderless tile is lit", () => {
     renderSections(
       [
         { path: "/a", chats: [row("a1")] },
@@ -1311,6 +1311,7 @@ describe("the folderless section", () => {
       ],
       {
         activeFolder: null,
+        folderlessActive: true,
         activeChat: "f1",
         chatActivity: { a1: "running" },
         onAddProject: () => {},
@@ -1323,12 +1324,39 @@ describe("the folderless section", () => {
     expect(headOf("No folder").className).toContain("active");
     expect(headOf("a").className).not.toContain("active");
 
-    // ProjectRail tiles carry their folder path as accessible name.
+    // ProjectRail tiles carry their folder path as accessible name; the
+    // folderless tile follows the projects, named «No folder».
     const tiles = document.querySelectorAll(".project-tile:not(.add)");
-    expect(tiles).toHaveLength(1);
+    expect(tiles).toHaveLength(2);
     const tile = screen.getByRole("button", { name: "/a" });
     expect(tile.getAttribute("aria-pressed")).toBe("false");
     expect(tile.querySelector(".project-signal.running")).toBeTruthy();
+    expect(tiles[1].getAttribute("aria-label")).toBe("No folder");
+    expect(tiles[1].getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("the folderless rail tile opens history scoped to the folderless chats, like a project's", () => {
+    renderSections(
+      [
+        { path: "/a", chats: [row("a1")] },
+        { path: null, folderless: true, chats: [row("f1"), row("f2")] },
+      ],
+      {
+        activeFolder: null,
+        folderlessActive: true,
+        activeChat: "f1",
+        onAddProject: () => {},
+        onNewChatIn: () => {},
+        onNewFolderlessChat: () => {},
+      },
+    );
+    expect(headOf("a")).toBeTruthy();
+    const tile = document.querySelector(".project-rail .project-tile[aria-label='No folder']") as HTMLElement;
+    fireEvent.click(tile);
+    // Only the folderless section remains, and the scope chip names it.
+    expect(headOf("a")).toBeUndefined();
+    expect(headOf("No folder")).toBeTruthy();
+    expect(document.querySelector(".history-scope")?.textContent).toContain("No folder");
   });
 
   test("folder move arrows follow folder neighbours, never indices shifted by the folderless section", () => {
