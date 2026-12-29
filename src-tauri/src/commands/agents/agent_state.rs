@@ -394,11 +394,18 @@ impl AgentState {
     /// close removes the folder and its answers under it.
     pub(crate) fn allow_always(&self, root: &std::path::Path, tool: &str) -> Result<(), UiError> {
         let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-        if !open.iter().any(|known| known == root) {
+        if !open.iter().any(|known| known == root) && !crate::infra::stores::agent_chat_dir::is_session_dir(root) {
             return Err(WorkspaceError::NotOpen { path: root.display().to_string() }.into());
         }
         let mut allowed = self.allowed.lock().unwrap_or_else(PoisonError::into_inner);
         allowed.entry(root.to_path_buf()).or_default().allow_always(tool).map_err(UiError::from)
+    }
+
+    /// Drops what `allow_always` and full access remembered for a deleted
+    /// chat's session directory, without touching the open-folder registry.
+    pub(crate) fn forget_session_dir(&self, root: &std::path::Path) {
+        self.allowed.lock().unwrap_or_else(PoisonError::into_inner).remove(root);
+        self.full_access.lock().unwrap_or_else(PoisonError::into_inner).retain(|(folder, _)| folder != root);
     }
 
     /// Full access for turns in `root`, as chosen in `chat`. Refused for a
@@ -593,9 +600,21 @@ impl AgentState {
 
     /// Prompt measuring also works before any folder is open, as it did for
     /// an unsaved chat; a saved chat still reads only its own checkout.
-    pub(crate) fn chat_prompt_workspace(&self, chat_id: &str) -> Result<Option<PathBuf>, UiError> {
+    pub(crate) fn chat_prompt_workspace(&self, chat_id: &str, folderless: bool) -> Result<Option<PathBuf>, UiError> {
         match crate::infra::stores::chat_store::load(chat_id) {
             Ok(_) => self.chat_workspace(chat_id).map(|(root, _)| Some(root)),
+            Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) if folderless => {
+                if let Some(home) = self.pinned_home(chat_id) {
+                    if !crate::infra::stores::agent_chat_dir::is_session_path(&home) {
+                        return Err(WorkspaceError::CannotUse {
+                            path: home.display().to_string(),
+                            reason: "a chat started in a folder cannot measure a session directory".to_string(),
+                        }
+                        .into());
+                    }
+                }
+                Ok(Some(crate::infra::stores::agent_chat_dir::path_for(chat_id)?))
+            }
             Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) => Ok(self.unsaved_home(chat_id).or_else(|| self.workspace().ok())),
             Err(e) => Err(e.into()),
         }
@@ -639,6 +658,61 @@ mod tests {
     
     use crate::testing::temp_dir;
     use std::path::Path;
+
+    /// "Always allow" works in a session directory without registering it as
+    /// open, is kept per session folder in memory, and `forget_session_dir`
+    /// drops its `allowed` and `full_access` without touching neighbours.
+    #[test]
+    fn allow_always_and_forget_session_dir_work_for_session_folder_only() {
+        crate::testing::with_app_dir("agent-state-session-always", || {
+            let state = state();
+            let one = crate::infra::stores::agent_chat_dir::ensure("always-s-one").unwrap();
+            let two = crate::infra::stores::agent_chat_dir::ensure("always-s-two").unwrap();
+            let outside = crate::testing::temp_dir("always-outside-folder");
+
+            state.allow_always(&one, "writeFile").unwrap();
+            state.allow_always(&two, "editFile").unwrap();
+            state.full_access.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert((one.clone(), Some("s-one".into())));
+            assert_eq!(state.approval(&one, Some("s-one")).always_allowed.len(), 1);
+            assert!(state.full_access_for(&one, Some("s-one")));
+
+            // A non-open folder that is not a session directory is still refused.
+            assert!(state.allow_always(&outside, "writeFile").is_err());
+            // Full access for a session folder is still refused by grant_full_access.
+            assert!(state.grant_full_access(&one, Some("s-one")).is_err());
+
+            state.forget_session_dir(&one);
+            assert!(state.approval(&one, Some("s-one")).always_allowed.is_empty(), "allowed for deleted session forgotten");
+            assert!(!state.full_access_for(&one, Some("s-one")), "full_access for deleted session forgotten");
+            assert_eq!(state.approval(&two, Some("s-two")).always_allowed.len(), 1, "sibling session's answers kept");
+            assert!(!state.is_open(&one), "forget_session_dir touched no open-folder registry");
+        });
+    }
+
+    /// Before the first turn an unsaved folderless draft's prompt workspace is
+    /// its session folder (not the open project), while an ordinary draft's is
+    /// the active project as before.
+    #[test]
+    fn chat_prompt_workspace_of_a_folderless_draft_is_its_session_dir() {
+        crate::testing::with_app_dir("agent-state-prompt-ws-fl", || {
+            let state = state();
+            let proj = crate::infra::paths::canonicalize_plain(&crate::testing::temp_dir("prompt-ws-proj")).unwrap();
+            state.set_workspace_for_test(proj.clone());
+            state.register_open(proj.clone());
+
+            let fl = state.chat_prompt_workspace("fl-ctx-draft", true).unwrap().unwrap();
+            assert_eq!(fl.parent(), crate::infra::stores::agent_chat_dir::root_dir().ok().as_deref());
+            assert_eq!(fl.file_name().and_then(|s| s.to_str()), Some("fl-ctx-draft"));
+            assert_ne!(fl, proj);
+            assert!(!fl.exists(), "prompt lookup did not create the session folder before first turn");
+            assert_eq!(state.chat_prompt_workspace("proj-draft", false).unwrap(), Some(proj));
+
+            // A draft already pinned in project P is not re-measured in a session folder.
+            let (pinned, _) = state.chat_workspace_in("pinned-in-proj", None, false).unwrap();
+            state.session("pinned-in-proj").home.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| pinned.clone());
+            assert!(state.chat_prompt_workspace("pinned-in-proj", true).is_err());
+        });
+    }
 
     /// The state is reachable without a running app, which is what keeps these
     /// checks about behaviour rather than about Tauri.

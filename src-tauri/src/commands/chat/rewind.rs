@@ -100,6 +100,41 @@ mod prototype_tests {
         });
     }
 
+    /// Rewind `preview`/`apply` of a folderless agent chat (no Prototype chat id,
+    /// `agent_chat_id` = folderless chat) works in its session folder and never
+    /// touches the same-named file in the open project folder.
+    #[test]
+    fn a_folderless_agent_chat_rewinds_its_session_folder_not_the_project() {
+        use tauri::Manager;
+        crate::testing::with_app_dir("rewind-folderless-session", || {
+            let project = crate::infra::paths::canonicalize_plain(&crate::testing::temp_dir("rewind-fl-project")).unwrap();
+            std::fs::write(project.join("shared.txt"), "project original").unwrap();
+            let session = crate::infra::stores::agent_chat_dir::ensure("fl-rw-c1").unwrap();
+            std::fs::write(session.join("shared.txt"), "session after").unwrap();
+            crate::infra::stores::chat_store::save("fl-rw-c1", &session.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            let state = Arc::new(AgentState::default());
+            state.set_workspace_for_test(project.clone());
+            state.register_open(project.clone());
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+
+            let store = |text: &str| crate::domain::chat::rewind::FileState::Stored { hash: crate::infra::stores::file_history::keep(text.as_bytes()).unwrap() };
+            let changes = vec![FileChange { path: "shared.txt".into(), before: store("session before"), after: store("session after") }];
+
+            let preview = tauri::async_runtime::block_on(rewind_preview(changes.clone(), None, Some("fl-rw-c1".into()), app.state())).unwrap();
+            assert!(preview.iter().all(|f| f.skip.is_none()), "{preview:?}");
+            assert_eq!(std::fs::read_to_string(session.join("shared.txt")).unwrap(), "session after", "preview touches nothing");
+
+            let done = tauri::async_runtime::block_on(rewind_apply(changes, None, Some("fl-rw-c1".into()), app.state())).unwrap();
+            assert!(done.iter().all(|f| f.skip.is_none()), "{done:?}");
+            assert_eq!(std::fs::read_to_string(session.join("shared.txt")).unwrap(), "session before");
+            assert_eq!(std::fs::read_to_string(project.join("shared.txt")).unwrap(), "project original", "project folder untouched");
+            assert!(!state.is_open(&session));
+            assert!(state.is_open(&project));
+        });
+    }
+
     /// A chat's rewind waits for no turn: while one holds the folder it is
     /// refused, the files as they are; the agent's needs no hold.
     #[test]

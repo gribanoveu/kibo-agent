@@ -288,6 +288,7 @@ pub async fn chat_compact<R: Runtime>(
     force: bool,
     turn_id: String,
     chat_id: String,
+    folderless: bool,
     app: AppHandle<R>,
     state: State<'_, Arc<AgentState>>,
 ) -> Result<Option<CompactedHistory>, UiError> {
@@ -298,7 +299,7 @@ pub async fn chat_compact<R: Runtime>(
     // waits too — it reads the chat record, probes the shell and reads the
     // marker row — so it all happens off the loop, as `chat_context_usage`.
     tauri::async_runtime::spawn_blocking(move || {
-        let workspace = state.chat_prompt_workspace(&chat_id)?;
+        let workspace = state.chat_prompt_workspace(&chat_id, folderless)?;
         // The folder is known here even for an unsaved chat — a partial
         // branch compacted before its first turn has no row to read it from.
         let folder_key = workspace.as_ref().map(|p| p.display().to_string());
@@ -368,12 +369,13 @@ pub async fn chat_branch_summary(messages: Vec<LlmMessage>, chat_id: String) -> 
 pub async fn chat_context_usage<R: Runtime>(
     messages: Vec<LlmMessage>,
     chat_id: String,
+    folderless: bool,
     app: AppHandle<R>,
     state: State<'_, Arc<AgentState>>,
 ) -> Result<ContextUsage, UiError> {
     let state = Arc::clone(&state);
     crate::commands::blocking(move || {
-        let workspace = state.chat_prompt_workspace(&chat_id)?;
+        let workspace = state.chat_prompt_workspace(&chat_id, folderless)?;
         // The chat's own provider: the meter measures the session the turn
         // will actually use (docs/64-chat-model.md).
         let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
@@ -502,6 +504,12 @@ pub fn chat_cancel_steer(id: String, chat_id: String, state: State<'_, Arc<Agent
 /// background, and keeps it open while the turn, or a helper of it, holds the
 /// searcher (LZ-4). Blocking: it may read the folder's store.
 fn searcher_of<R: Runtime>(app: &AppHandle<R>, workspace: &std::path::Path) -> Option<CodeSearchFn> {
+    // A session folder's tools are grep/listFiles: opening the index here
+    // would put a store and a file watcher on an internal folder that never
+    // closes like a project folder does.
+    if crate::infra::stores::agent_chat_dir::is_session_dir(workspace) {
+        return None;
+    }
     let sink = crate::commands::workspace::workspace_events::index_event_sink(app, workspace.display().to_string());
     app.try_state::<Arc<WorkspaceIndex>>()?.searcher(workspace, sink)
 }
@@ -817,7 +825,7 @@ mod tests {
             app.manage(state);
 
             let usage = tauri::async_runtime::block_on(chat_context_usage(
-                vec![LlmMessage::user("hi")], "c1".into(), app.handle().clone(), app.state(),
+                vec![LlmMessage::user("hi")], "c1".into(), false, app.handle().clone(), app.state(),
             ))
             .unwrap();
 
@@ -837,7 +845,7 @@ mod tests {
             app.manage(state);
             // Past the default window, so there is an older part to fold.
             let history = (0..40).map(|i| if i % 2 == 0 { LlmMessage::user(format!("question {i} {}", "x".repeat(20_000))) } else { LlmMessage::assistant(format!("answer {i}")) }).collect();
-            let compacted = tauri::async_runtime::block_on(chat_compact(history, true, "t".into(), "c8".into(), app.handle().clone(), app.state()));
+            let compacted = tauri::async_runtime::block_on(chat_compact(history, true, "t".into(), "c8".into(), false, app.handle().clone(), app.state()));
             assert!(compacted.expect("compacted").is_some());
             assert_eq!(crate::testing::chat_tokens("c8"), 46);
             // The chat is not saved yet: the folder comes from the state,
@@ -1017,7 +1025,7 @@ mod tests {
             let own_usage = ContextUsage::new(own_frame, &history, limit);
             assert!(own_usage.total >= threshold);
 
-            let compacted = tauri::async_runtime::block_on(chat_compact(history, false, "t1".into(), "c1".into(), app.handle().clone(), app.state()));
+            let compacted = tauri::async_runtime::block_on(chat_compact(history, false, "t1".into(), "c1".into(), false, app.handle().clone(), app.state()));
             assert!(compacted.expect("the saved folder's large frame compacts").is_some());
         });
     }
@@ -1144,7 +1152,7 @@ mod tests {
 
             state.set_workspace_for_test(b.clone());
             assert_eq!(state.chat_workspace("c1").unwrap().0, a, "the started chat stays in A");
-            assert_eq!(state.chat_prompt_workspace("c1").unwrap(), Some(a.clone()));
+            assert_eq!(state.chat_prompt_workspace("c1", false).unwrap(), Some(a.clone()));
             assert_eq!(state.chat_workspace("c2").unwrap().0, b, "one not started yet is the active folder's");
             assert!(matches!(start("c1"), Ok(ChatStreamOutcome::Done(_))), "its next turn runs in A");
             assert_eq!(state.chat_workspace("c1").unwrap().0, a);
@@ -1251,7 +1259,7 @@ mod tests {
             assert_eq!(state.chat_workspace("c1").unwrap().0, b);
             let typed_in = a.display().to_string();
             assert_eq!(state.chat_workspace_in("c1", Some(&typed_in), false).unwrap().0, b, "the window's closed folder is not asked");
-            assert_eq!(state.chat_prompt_workspace("c1").unwrap(), Some(b));
+            assert_eq!(state.chat_prompt_workspace("c1", false).unwrap(), Some(b));
         });
     }
 
@@ -1531,9 +1539,9 @@ mod tests {
             }
             let app = tauri::test::mock_app();
             app.manage(Arc::clone(&state));
-            tauri::async_runtime::block_on(approval_set_mode(ApprovalMode::Full, Some("in-a".into()), app.state())).unwrap();
+            tauri::async_runtime::block_on(approval_set_mode(ApprovalMode::Full, Some("in-a".into()), false, app.state())).unwrap();
             assert_eq!(
-                tauri::async_runtime::block_on(approval_restore(Some("in-a2".into()), app.state())).unwrap(),
+                tauri::async_runtime::block_on(approval_restore(Some("in-a2".into()), false, app.state())).unwrap(),
                 ApprovalMode::Auto,
                 "the chat looked at last runs in Auto"
             );
@@ -1566,9 +1574,9 @@ mod tests {
 
             // The chip on the other tab left in Ask: this chat's turns still
             // go on without asking.
-            tauri::async_runtime::block_on(approval_set_mode(ApprovalMode::Ask, Some("in-a2".into()), app.state())).unwrap();
+            tauri::async_runtime::block_on(approval_set_mode(ApprovalMode::Ask, Some("in-a2".into()), false, app.state())).unwrap();
             assert_eq!(
-                tauri::async_runtime::block_on(approval_restore(Some("in-a2".into()), app.state())).unwrap(),
+                tauri::async_runtime::block_on(approval_restore(Some("in-a2".into()), false, app.state())).unwrap(),
                 ApprovalMode::Ask
             );
             assert_eq!(policy_of("in-a"), (true, true, ApprovalMode::Full));
@@ -1588,7 +1596,7 @@ mod tests {
             let folder = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-turn-live-policy-root")).unwrap();
             state.register_open(folder.clone());
             state.set_workspace_for_test(folder.clone());
-            set_approval_mode(&state, ApprovalMode::Auto, Some("c1")).unwrap();
+            set_approval_mode(&state, ApprovalMode::Auto, Some("c1"), false).unwrap();
             let app = tauri::test::mock_app();
             app.manage(Arc::clone(&state));
             let running = state.begin_running("c1", 3, &folder).expect("the turn runs");
@@ -1607,7 +1615,7 @@ mod tests {
                 None,
                 move |turn| {
                     record.lock().unwrap().push((turn.policy().full_access, turn.policy().skip_all));
-                    set_approval_mode(&live_state, ApprovalMode::Full, Some("c1")).unwrap();
+                    set_approval_mode(&live_state, ApprovalMode::Full, Some("c1"), false).unwrap();
                     record.lock().unwrap().push((turn.policy().full_access, turn.policy().skip_all));
                     Err(TurnError::BadResume("only looking".into()))
                 },
@@ -1634,7 +1642,7 @@ mod tests {
             }
             let app = tauri::test::mock_app();
             app.manage(Arc::clone(&state));
-            let restore = |chat: &str| tauri::async_runtime::block_on(approval_restore(Some(chat.into()), app.state())).unwrap();
+            let restore = |chat: &str| tauri::async_runtime::block_on(approval_restore(Some(chat.into()), false, app.state())).unwrap();
             let policy_of = |chat: &'static str| -> (bool, bool) {
                 let running = state.begin_running(chat, 3, &folder).expect("the turn runs");
                 let seen = Arc::new(Mutex::new((false, false)));
@@ -1659,7 +1667,7 @@ mod tests {
                 let seen = *seen.lock().unwrap();
                 seen
             };
-            tauri::async_runtime::block_on(approval_set_mode(ApprovalMode::Ask, Some("in-a".into()), app.state())).unwrap();
+            tauri::async_runtime::block_on(approval_set_mode(ApprovalMode::Ask, Some("in-a".into()), false, app.state())).unwrap();
 
             // in-a was left in Ask; opening in-b (Auto) while its turn runs
             // takes nothing from it.
@@ -2090,6 +2098,99 @@ mod tests {
         });
     }
 
+    /// `chat_context_usage` measures an unsaved folderless draft against its
+    /// session folder when `folderless: true`, not the open project's rules.
+    #[test]
+    fn context_usage_of_a_folderless_draft_uses_its_session_folder() {
+        crate::testing::with_app_dir("cmd-ctx-usage-fl-draft", || {
+            crate::testing::spending_provider("ok", 10, 2);
+            let state = state();
+            let proj = crate::infra::paths::canonicalize_plain(&temp_dir("ctx-usage-fl-proj")).unwrap();
+            std::fs::write(proj.join("AGENTS.md"), format!("project instruction {}", "rule ".repeat(4000))).unwrap();
+            state.set_workspace_for_test(proj.clone());
+            state.register_open(proj);
+
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+
+            let fl = tauri::async_runtime::block_on(chat_context_usage(
+                vec![LlmMessage::user("hi")], "fl-meter-draft".into(), true, app.handle().clone(), app.state(),
+            ))
+            .unwrap();
+            let ordinary = tauri::async_runtime::block_on(chat_context_usage(
+                vec![LlmMessage::user("hi")], "fl-meter-draft".into(), false, app.handle().clone(), app.state(),
+            ))
+            .unwrap();
+
+            assert!(fl.instructions < ordinary.instructions / 2, "folderless draft measured without project rules: {fl:?} vs {ordinary:?}");
+            assert!(!crate::infra::stores::agent_chat_dir::path_for("fl-meter-draft").unwrap().exists(), "metering a draft left an empty session folder on disk");
+        });
+    }
+
+    /// `chat_compact` of an unsaved folderless draft passes `folderless: true`
+    /// to `chat_prompt_workspace`: its threshold uses the scratch frame, not
+    /// the open project's huge rules frame.
+    #[test]
+    fn compact_of_a_folderless_draft_uses_its_session_folder_threshold() {
+        crate::testing::with_app_dir("cmd-chat-compact-fl-draft", || {
+            crate::testing::spending_provider("the earlier part", 10, 2);
+            let chat_id = "fl-compact-draft";
+            let proj = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-compact-fl-proj")).unwrap();
+            std::fs::write(proj.join("AGENTS.md"), "x".repeat(1_000_000)).unwrap();
+            let state = state();
+            state.set_workspace_for_test(proj.clone());
+            state.register_open(proj.clone());
+
+            let app = tauri::test::mock_app();
+            let session_path = crate::infra::stores::agent_chat_dir::path_for(chat_id).unwrap();
+            let session_frame = next_request_frame(app.handle(), &state, chat_id, Some(session_path.clone()), &[], None).0;
+            let proj_frame = next_request_frame(app.handle(), &state, chat_id, Some(proj), &[], None).0;
+            app.manage(state);
+
+            let mut history: Vec<_> = (0..40).map(|i| if i % 2 == 0 { LlmMessage::user(format!("question {i}")) } else { LlmMessage::assistant(format!("answer {i}")) }).collect();
+            let limit = Some(crate::domain::ui::settings::DEFAULT_CONTEXT_LIMIT);
+            let baseline = ContextUsage::new(session_frame, &history, limit);
+            let threshold = baseline.compacts_at.unwrap();
+            history[0] = LlmMessage::user("x".repeat((threshold - baseline.total + 1) * 4));
+            assert!(ContextUsage::new(session_frame, &history, limit).total < threshold, "scratch frame is below the threshold");
+            assert!(ContextUsage::new(proj_frame, &history, limit).total >= threshold, "project rules frame is above it");
+
+            let compacted = tauri::async_runtime::block_on(chat_compact(history, false, "t-fl-compact".into(), chat_id.into(), true, app.handle().clone(), app.state())).unwrap();
+            assert!(compacted.is_none(), "folderless draft did not compact on the project's rules frame");
+            assert!(!session_path.exists(), "compact of a draft created no session folder on disk");
+        });
+    }
+
+    /// A session folder never opens a code index or watcher: `search` is None
+    /// even when `WorkspaceIndex` state is managed, while an ordinary folder opens.
+    #[test]
+    fn a_session_folder_is_never_opened_for_code_search() {
+        use crate::domain::workspace::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
+        struct NoModel;
+        impl EmbeddingProvider for NoModel {
+            fn embed(&self, _: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {
+                Err(EmbeddingError::Invalid("no model in this test".into()))
+            }
+            fn dimensions(&self) -> usize {
+                2
+            }
+        }
+        crate::testing::with_app_dir("cmd-search-session-none", || {
+            let app = tauri::test::mock_app();
+            let index = Arc::new(WorkspaceIndex::new(temp_dir("cmd-search-session-index"), Arc::new(NoModel)));
+            tauri::Manager::manage(&app, Arc::clone(&index));
+
+            let session = crate::infra::stores::agent_chat_dir::ensure("search-session-none").unwrap();
+            assert!(searcher_of(app.handle(), &session).is_none(), "session folder has no search");
+            assert!(index.indexer(&session).is_none(), "session folder's index and watcher were never opened");
+
+            let ordinary = temp_dir("cmd-search-ordinary-folder");
+            let search = searcher_of(app.handle(), &ordinary).expect("an ordinary folder still opens search");
+            assert!(index.indexer(&ordinary).is_some(), "ordinary folder's index is opened for the turn");
+            drop(search);
+        });
+    }
+
     #[test]
     fn a_turn_opens_the_search_of_its_folder() {
         use crate::domain::workspace::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
@@ -2147,7 +2248,7 @@ mod tests {
             let session_root = crate::infra::stores::agent_chat_dir::root_dir().unwrap().join("fc1");
             assert!(session_root.is_dir(), "the session folder was created by the first turn");
             assert_eq!(state.chat_workspace("fc1").unwrap().0, session_root, "unsaved chat's home is its session dir");
-            assert_eq!(state.chat_prompt_workspace("fc1").unwrap(), Some(session_root.clone()), "prompt workspace finds it without open");
+            assert_eq!(state.chat_prompt_workspace("fc1", false).unwrap(), Some(session_root.clone()), "prompt workspace finds it without open");
             assert!(!state.is_open(&session_root));
             assert_eq!(state.open_folders(), vec![proj_a.clone()]);
 
@@ -2308,7 +2409,7 @@ mod tests {
             assert_eq!(state.chat_workspace("nf1").unwrap().0, session_root);
             assert!(session_root.is_dir(), "recreated rather than replaced by the active project");
             std::fs::remove_dir_all(&session_root).unwrap();
-            assert_eq!(state.chat_prompt_workspace("nf1").unwrap(), Some(session_root.clone()));
+            assert_eq!(state.chat_prompt_workspace("nf1", false).unwrap(), Some(session_root.clone()));
             assert!(session_root.is_dir(), "chat_prompt_workspace's home is recreated too");
 
             // Saving while nothing is open succeeds too.

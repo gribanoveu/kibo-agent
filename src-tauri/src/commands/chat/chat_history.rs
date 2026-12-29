@@ -317,14 +317,53 @@ pub async fn chat_delete(
 ) -> Result<(), UiError> {
     let state = Arc::clone(&state);
     let processes = Arc::clone(&processes);
-    blocking(move || {
-        cleanup_worktree(&id, &state)?;
-        crate::services::chat::plain_chat::delete_chat(&id, &processes).map_err(UiError::from)
-    })
-    .await?;
+    blocking(move || delete_chat_with_state(&state, &processes, &id)).await?;
     // Its HTTP drafts went with it: the page reads them again.
     crate::commands::pages::http::http_event_sink(&app)(crate::domain::pages::http_client::HttpChanged);
     Ok(())
+}
+
+/// The body of `chat_delete` with a state a test builds without an `AppHandle`.
+pub(crate) fn delete_chat_with_state(
+    state: &AgentState,
+    processes: &crate::infra::process::background::Processes,
+    id: &str,
+) -> Result<(), UiError> {
+    cleanup_worktree(id, state)?;
+    crate::services::chat::plain_chat::delete_chat(id, processes).map_err(UiError::from)?;
+    // Forget "Always allow" answers of this chat's own session directory
+    // (built from root_dir and id, never the deleted row's workspace).
+    if let Ok(root) = crate::infra::stores::agent_chat_dir::root_dir() {
+        state.forget_session_dir(&root.join(id));
+    }
+    Ok(())
+}
+
+/// The session folder of a folderless chat to show in the system's file
+/// manager: resolved through `chat_workspace` like the turn's own tools, and
+/// checked to be under `agent-chats` rather than an open project folder.
+fn folderless_folder_to_reveal(state: &AgentState, chat_id: &str) -> Result<std::path::PathBuf, UiError> {
+    let (root, _) = state.chat_workspace(chat_id)?;
+    if !crate::infra::stores::agent_chat_dir::is_session_dir(&root) {
+        return Err(crate::domain::workspace::workspace::WorkspaceError::CannotUse {
+            path: root.display().to_string(),
+            reason: "only a chat without a folder has a session folder to open".to_string(),
+        }
+        .into());
+    }
+    Ok(root)
+}
+
+/// Shows a folderless chat's own working folder in Finder or Explorer.
+/// Takes only the chat id — a path from the window is never revealed here.
+#[tauri::command]
+pub async fn chat_reveal_folder(chat_id: String, state: State<'_, Arc<AgentState>>) -> Result<(), UiError> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let folder = folderless_folder_to_reveal(&state, &chat_id)?;
+        tauri_plugin_opener::reveal_item_in_dir(folder).map_err(UiError::raw)
+    })
+    .await
 }
 
 /// A clean, unshared worktree no folder of the window is open in (F-8) can
@@ -411,6 +450,52 @@ mod tests {
     fn moved(id: &str, root: &Path, state: &AgentState) -> PathBuf {
         save_agent(id, root);
         PathBuf::from(move_to_worktree(id, None, state).unwrap())
+    }
+
+    /// `chat_delete` forgets the deleted chat's session "Always allow" answers
+    /// (keyed from `root_dir` + id) and removes the folder through `delete_chat`.
+    #[test]
+    fn chat_delete_forgets_session_allow_always_and_removes_session_folder() {
+        crate::testing::with_app_dir("chat-delete-cmd-session", || {
+            let state = crate::commands::agents::agent_state::AgentState::default();
+            let processes = crate::infra::process::background::Processes::default();
+            let session = crate::infra::stores::agent_chat_dir::ensure("fl-del-cmd").unwrap();
+            std::fs::write(session.join("a.txt"), "bye").unwrap();
+            chat_store::save("fl-del-cmd", &session.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            state.allow_always(&session, "writeFile").unwrap();
+            assert_eq!(state.approval(&session, Some("fl-del-cmd")).always_allowed.len(), 1);
+
+            delete_chat_with_state(&state, &processes, "fl-del-cmd").unwrap();
+
+            assert!(!session.exists(), "session folder removed on chat_delete");
+            assert!(chat_store::load("fl-del-cmd").is_err(), "chat row deleted");
+            assert!(state.approval(&session, Some("fl-del-cmd")).always_allowed.is_empty(), "chat_delete forgot allow_always of session dir");
+        });
+    }
+
+    /// `chat_reveal_folder` resolves only a session folder: saved folderless,
+    /// unsaved folderless after its home is pinned, and refuses project chats.
+    #[test]
+    fn reveal_folder_target_is_only_the_chats_session_folder() {
+        crate::testing::with_app_dir("chat-reveal-target", || {
+            let state = crate::commands::agents::agent_state::AgentState::default();
+            let proj = crate::infra::paths::canonicalize_plain(&crate::testing::temp_dir("reveal-proj")).unwrap();
+            state.set_workspace_for_test(proj.clone());
+            state.register_open(proj.clone());
+
+            let session = crate::infra::stores::agent_chat_dir::ensure("fl-rev-saved").unwrap();
+            chat_store::save("fl-rev-saved", &session.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            assert_eq!(folderless_folder_to_reveal(&state, "fl-rev-saved").unwrap(), session);
+
+            // Unsaved folderless chat with its home pinned by the first turn.
+            let (pinned, _) = state.chat_workspace_in("fl-rev-unsaved", None, true).unwrap();
+            state.session("fl-rev-unsaved").home.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| pinned.clone());
+            assert_eq!(folderless_folder_to_reveal(&state, "fl-rev-unsaved").unwrap(), pinned);
+
+            // A project chat is refused: never reveal an open project through this command.
+            chat_store::save("proj-rev-chat", &proj.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            assert!(folderless_folder_to_reveal(&state, "proj-rev-chat").is_err());
+        });
     }
 
     #[test]
