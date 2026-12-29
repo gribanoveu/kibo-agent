@@ -551,19 +551,25 @@ impl AgentState {
             return Ok((root, None));
         };
         let path = std::path::Path::new(&record.workspace);
+        if crate::infra::stores::agent_chat_dir::is_session_path(path) {
+            if path.file_name() != Some(std::ffi::OsStr::new(chat_id)) {
+                return Err(WorkspaceError::CannotUse {
+                    path: record.workspace.clone(),
+                    reason: "folder segment must equal the chat id".to_string(),
+                }
+                .into());
+            }
+            // A session slot resolves only to its own folder, never by following
+            // a symlink put at `<agent-chats>/<chat_id>` into another chat's
+            // directory or a project folder (`ensure` checks `canonical == dir`).
+            let root = crate::infra::stores::agent_chat_dir::ensure(chat_id).map_err(|re| WorkspaceError::CannotOpen {
+                path: record.workspace.clone(),
+                reason: re.to_string(),
+            })?;
+            return Ok((root, record.worktree_base));
+        }
         let root = match crate::infra::paths::canonicalize_plain(path) {
             Ok(root) => root,
-            // Only a session directory under the app's own `agent-chats` is
-            // recreated: a project folder wiped from outside still refuses.
-            Err(e)
-                if crate::infra::stores::agent_chat_dir::is_session_path(path)
-                    && path.file_name() == Some(std::ffi::OsStr::new(chat_id)) =>
-            {
-                crate::infra::stores::agent_chat_dir::ensure(chat_id).map_err(|re| WorkspaceError::CannotOpen {
-                    path: record.workspace.clone(),
-                    reason: format!("{e}; recreate failed: {re}"),
-                })?
-            },
             Err(e) => {
                 return Err(crate::domain::workspace::workspace::WorkspaceError::CannotOpen {
                     path: record.workspace.clone(),
@@ -576,18 +582,6 @@ impl AgentState {
             return Err(crate::domain::workspace::workspace::WorkspaceError::NotAFolder { path: record.workspace.clone() }.into());
         }
         Ok((root, record.worktree_base))
-    }
-
-    /// Where an unsaved chat's first turn started, while that folder is open
-    /// (or is the chat's own session directory, which lives outside `open`):
-    /// a project folder closed since leaves the chat nowhere to be opened
-    /// from, and it goes on in the active folder as an unstarted chat would.
-    fn unsaved_home(&self, chat_id: &str) -> Option<PathBuf> {
-        let home = self.pinned_home(chat_id)?;
-        if crate::infra::stores::agent_chat_dir::is_session_path(&home) {
-            return crate::infra::stores::agent_chat_dir::ensure(chat_id).ok();
-        }
-        self.is_open(&home).then_some(home)
     }
 
     /// Where an unsaved chat's first turn started, open or not.
@@ -615,7 +609,21 @@ impl AgentState {
                 }
                 Ok(Some(crate::infra::stores::agent_chat_dir::path_for(chat_id)?))
             }
-            Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) => Ok(self.unsaved_home(chat_id).or_else(|| self.workspace().ok())),
+            Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) => {
+                if let Some(home) = self.pinned_home(chat_id) {
+                    if crate::infra::stores::agent_chat_dir::is_session_path(&home) {
+                        // A session home that cannot be recreated (e.g. a symlink
+                        // in its slot) is an error, never the active project.
+                        return crate::infra::stores::agent_chat_dir::ensure(chat_id)
+                            .map(Some)
+                            .map_err(|e| UiError::from(e));
+                    }
+                    if self.is_open(&home) {
+                        return Ok(Some(home));
+                    }
+                }
+                Ok(self.workspace().ok())
+            },
             Err(e) => Err(e.into()),
         }
     }
@@ -711,6 +719,49 @@ mod tests {
             let (pinned, _) = state.chat_workspace_in("pinned-in-proj", None, false).unwrap();
             state.session("pinned-in-proj").home.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| pinned.clone());
             assert!(state.chat_prompt_workspace("pinned-in-proj", true).is_err());
+        });
+    }
+
+    #[test]
+    fn a_saved_session_path_adopts_only_its_own_folder_never_a_sibling_or_symlink_target() {
+        crate::testing::with_app_dir("agent-state-sym-record", || {
+            let state = state();
+            // Stored workspace names another session slot: the chat keeps its own.
+            let other = crate::infra::stores::agent_chat_dir::ensure("c-other-slot").unwrap();
+            crate::infra::stores::chat_store::save("c-own-slot", &other.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            // A workspace naming another chat's segment is refused by the invariant.
+            assert!(state.chat_workspace_in("c-own-slot", None, false).is_err(), "adopted a sibling's slot");
+
+            #[cfg(unix)]
+            {
+                let proj = crate::infra::paths::canonicalize_plain(&crate::testing::temp_dir("c-sym-proj")).unwrap();
+                state.register_open(proj.clone());
+                let slot = crate::infra::stores::agent_chat_dir::ensure("c-sym-slot").unwrap();
+                crate::infra::stores::chat_store::save("c-sym-slot", &slot.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+                std::fs::remove_dir(&slot).unwrap();
+                std::os::unix::fs::symlink(&proj, &slot).unwrap();
+                assert!(state.chat_workspace_in("c-sym-slot", None, false).is_err(), "symlink into a project was followed");
+            }
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_broken_session_home_of_an_unsaved_chat_is_an_error_not_the_active_project() {
+        crate::testing::with_app_dir("agent-state-broken-home", || {
+            let state = state();
+            let proj = crate::infra::paths::canonicalize_plain(&crate::testing::temp_dir("broken-home-proj")).unwrap();
+            state.set_workspace_for_test(proj.clone());
+            state.register_open(proj.clone());
+
+            let home = crate::infra::stores::agent_chat_dir::ensure("c-broken-home").unwrap();
+            state.session("c-broken-home").home.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| home.clone());
+            assert_eq!(state.chat_prompt_workspace("c-broken-home", false).unwrap(), Some(home.clone()));
+
+            let outside = crate::infra::paths::canonicalize_plain(&crate::testing::temp_dir("broken-home-outside")).unwrap();
+            std::fs::remove_dir(&home).unwrap();
+            std::os::unix::fs::symlink(&outside, &home).unwrap();
+            assert!(state.chat_prompt_workspace("c-broken-home", false).is_err(), "symlink failure fell back to the project folder");
         });
     }
 

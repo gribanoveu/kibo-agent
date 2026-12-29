@@ -72,6 +72,11 @@ pub fn offer(scope: &ToolScope, args: &OfferArgs, deps: &ToolDeps) -> Result<Too
             }
         }
         OfferKind::Worktree => {
+            // A folderless chat's session folder can never move to a worktree,
+            // even after `git init` inside it: refuse before a button is drawn.
+            if crate::infra::stores::agent_chat_dir::is_session_dir(scope.root()) {
+                return Err(ToolError::Command("a chat without a project folder cannot move to a worktree".into()));
+            }
             // By the record too: a chat whose record says it already moved is
             // one the move refuses, wherever its folder is now — a button
             // that can only refuse is not offered.
@@ -317,6 +322,26 @@ mod tests {
         let stale = ToolDeps { worktree_base: Some(base.as_str()), ..ToolDeps::default() };
         let refused = offer(&scope, &args(OfferKind::Worktree, "again"), &stale).unwrap_err();
         assert!(refused.to_string().contains("already in a worktree"), "{refused}");
+    }
+
+    /// Even a folderless chat's session folder with a git branch inside it gets
+    /// no worktree offer: `chat_move` refuses that move at press time.
+    #[test]
+    fn a_worktree_is_not_offered_in_a_folderless_session_folder() {
+        crate::testing::with_app_dir("offer-worktree-session", || {
+            let dir = crate::infra::stores::agent_chat_dir::ensure("fl-offer-chat").unwrap();
+            {
+                let repo = git2::Repository::init(&dir).unwrap();
+                let sig = git2::Signature::now("t", "t@example.invalid").unwrap();
+                let tree_id = repo.index().unwrap().write_tree().unwrap();
+                let tree = repo.find_tree(tree_id).unwrap();
+                repo.commit(Some("HEAD"), &sig, &sig, "first", &tree, &[]).unwrap();
+            }
+
+            let scope = ToolScope::new(&dir).unwrap();
+            let refused = offer(&scope, &args(OfferKind::Worktree, "move it"), &ToolDeps::default()).unwrap_err();
+            assert!(refused.to_string().contains("without a project folder"), "{refused}");
+        });
     }
 
     /// The base the offer names is the base the move starts from: a local

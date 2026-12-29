@@ -97,8 +97,10 @@ pub(crate) fn set_approval_mode(state: &AgentState, mode: ApprovalMode, chat_id:
 fn auto_folder(state: &AgentState, chat_id: Option<&str>, folderless: bool) -> Result<Option<std::path::PathBuf>, UiError> {
     match chat_id {
         // folderless=true contradicting a chat's pinned project home must fail,
-        // never look like a choice made for no folder.
-        Some(id) if folderless => state.chat_workspace_in(id, None, true).map(|(root, _)| Some(root)).map_err(UiError::from),
+        // never look like a choice made for no folder. `chat_prompt_workspace`
+        // answers without creating the folder on disk: merely opening and
+        // abandoning a draft leaves no empty orphan folder behind.
+        Some(id) if folderless => state.chat_prompt_workspace(id, true),
         Some(id) => Ok(state.chat_workspace_in(id, None, false).ok().map(|(root, _)| root)),
         None if folderless => Ok(None),
         None => Ok(state.workspace().ok()),
@@ -416,6 +418,35 @@ mod tests {
             set_approval_mode(&state, ApprovalMode::Ask, None, true).unwrap();
             assert_eq!(crate::infra::stores::settings_store::load().unwrap().approval.ask_folders, before);
             assert!(set_approval_mode(&state, ApprovalMode::Full, None, true).is_err());
+        });
+    }
+
+    /// Merely opening a folderless draft restores its mode without putting an
+    /// empty session folder on disk; choosing Auto before the first turn keys
+    /// memory on the session path the first turn will use.
+    #[test]
+    fn restoring_or_picking_mode_of_an_unstarted_folderless_draft_creates_no_folder() {
+        crate::testing::with_app_dir("folderless-approval-no-dir", || {
+            let state = state();
+            let proj = crate::infra::paths::canonicalize_plain(&temp_dir("folderless-approval-proj")).unwrap();
+            state.set_workspace_for_test(proj.clone());
+            state.register_open(proj.clone());
+
+            let expected = crate::infra::stores::agent_chat_dir::path_for("fl-lazy-draft").unwrap();
+            assert!(!expected.exists());
+            set_approval_mode(&state, ApprovalMode::Ask, Some("fl-lazy-draft"), true).unwrap();
+            assert!(!expected.exists(), "picking Ask for a draft created its session folder");
+            assert_eq!(restore_approval_mode(&state, Some("fl-lazy-draft"), true).unwrap(), ApprovalMode::Ask);
+            assert!(!expected.exists(), "restore of a draft created its session folder");
+
+            set_approval_mode(&state, ApprovalMode::Auto, Some("fl-lazy-draft"), true).unwrap();
+            assert!(!expected.exists(), "picking Auto for a draft created its session folder");
+            assert_eq!(restore_approval_mode(&state, Some("fl-lazy-draft"), true).unwrap(), ApprovalMode::Auto);
+
+            // When the first turn creates the folder, its path and key are the same.
+            let real = crate::infra::stores::agent_chat_dir::ensure("fl-lazy-draft").unwrap();
+            assert_eq!(real, expected);
+            assert_eq!(restore_approval_mode(&state, Some("fl-lazy-draft"), true).unwrap(), ApprovalMode::Auto);
         });
     }
 
