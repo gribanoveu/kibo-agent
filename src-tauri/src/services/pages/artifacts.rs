@@ -221,8 +221,9 @@ mod tests {
     const OLD: &str = "0b9d6a0e-4f4e-4c8e-9a51-3c2f1d7e8a10";
     const ORPHAN: &str = "7f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0";
 
+    /// Meeting notes is always on, so the off side of the list is `Features::default` itself.
     fn on(meetings: bool) -> Features {
-        Features::from_settings(&[("meeting-notes".to_string(), meetings)].into())
+        if meetings { Features::all() } else { Features::default() }
     }
 
     fn meeting(id: &str, created: &str) -> Meeting {

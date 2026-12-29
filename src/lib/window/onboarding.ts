@@ -37,15 +37,18 @@ const DEEPSEEK_ONLY = ["deepseek-api"];
 
 /**
  * What the last step offers: the features the build leaves off that are cards of
- * their own. A setting inside another feature (Meeting notes' Remember voices —
- * a voice print of the people on a call, biometric data consented to in the
- * Catalog deliberately) is turned on there, not by a press on a welcome screen.
+ * their own. Remember voices is left out for a reason of its own — a voice
+ * print of the people on a call is biometric data, turned on in the Catalog
+ * deliberately, not by a press on a welcome screen.
  */
+const NOT_OFFERED = ["voice-memory"];
+
 export function extrasFor(features: FeatureView[], deepseek: boolean): FeatureView[] {
   return features.filter(
     (one) =>
       !one.defaultOn &&
       !one.within &&
+      !NOT_OFFERED.includes(one.id) &&
       (deepseek || !DEEPSEEK_ONLY.includes(one.id)),
   );
 }

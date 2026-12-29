@@ -759,11 +759,10 @@ mod tests {
     }
 
     #[test]
-    fn a_call_is_recorded_only_while_meeting_notes_is_on() {
-        crate::testing::with_app_dir("meeting-record-off", || {
+    fn meeting_notes_is_on_by_default_so_a_call_may_be_recorded() {
+        crate::testing::with_app_dir("meeting-record-on", || {
+            assert!(features::enabled().is_on(Feature::MeetingNotes), "on for everyone");
             let notes = MeetingNotes::default();
-            assert_eq!(notes.record_start(&recorder().0), Err(MeetingError::Off));
-            assert!(!meeting_store::audio("0").unwrap().parent().unwrap().parent().unwrap().join("recordings").exists(), "no folder made for it");
             assert_eq!(notes.record_stop(), Err(MeetingError::NotRecording));
             notes.stop_all(); // nothing to stop is no failure
         });
@@ -806,7 +805,6 @@ mod tests {
     #[test]
     fn a_recognized_meeting_keeps_its_sound_and_a_failed_one_leaves_nothing() {
         crate::testing::with_app_dir("meeting-process", || {
-            features::set("meeting-notes", true).unwrap();
             // A meeting the app quit in the middle of: its sound and no meeting.
             let quit = meeting_store::audio("0dd").unwrap();
             std::fs::create_dir_all(quit.parent().unwrap()).unwrap();
@@ -831,14 +829,6 @@ mod tests {
             }
             let left: Vec<_> = std::fs::read_dir(meeting_store::audio(id).unwrap().parent().unwrap().parent().unwrap()).unwrap().collect();
             assert_eq!(left.len(), 1, "only the recognized one");
-
-            // Turned off mid-job: its "Delete data" may have run, so nothing is kept.
-            features::set("meeting-notes", false).unwrap();
-            let (exe, models) = sidecar("meeting-process-off", r#"{"type":"result","utterances":[{"speaker":0,"start":0.0,"end":1.0,"text":"да"}],"seconds":1.0}"#);
-            assert_eq!(MeetingNotes::default().process(&exe, &models, Path::new("a.wav"), &sink), Err(MeetingError::Off));
-            assert_eq!(meeting_store::list().unwrap().len(), 1);
-            let left: Vec<_> = std::fs::read_dir(meeting_store::audio(id).unwrap().parent().unwrap().parent().unwrap()).unwrap().collect();
-            assert_eq!(left.len(), 1, "not even its sound");
         });
     }
 
@@ -883,7 +873,6 @@ mod tests {
     #[test]
     fn a_recording_made_into_a_meeting_is_gone_and_one_that_failed_stays() {
         crate::testing::with_app_dir("meeting-process-recording", || {
-            features::set("meeting-notes", true).unwrap();
             let notes = MeetingNotes::default();
             let (sink, _) = recorder();
             let (failing, models) = sidecar("recording-fails", r#"{"type":"error","message":"no"}"#);
@@ -932,7 +921,6 @@ mod tests {
     #[test]
     fn a_recordings_microphone_is_denoised_unless_turned_off_and_an_import_never() {
         crate::testing::with_app_dir("meeting-denoise", || {
-            features::set("meeting-notes", true).unwrap();
             let (exe, models) = telling_sidecar("denoise-telling");
             let (sink, _) = recorder();
             let notes = MeetingNotes::default();
