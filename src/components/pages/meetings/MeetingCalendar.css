@@ -1,13 +1,13 @@
 .meeting-calendar-dialog {
   display: grid;
   gap: 0.8em;
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
 .meeting-calendar-dialog p { margin: 0; }
 .meeting-calendar-dialog strong { font-size: var(--fs-lg); }
 .meeting-calendar-dialog small,
-.meeting-calendar-row span:first-child { color: var(--text-dim); font-size: var(--fs-sm); }
+.meeting-calendar-row span:first-child { color: var(--text-dim); font-size: var(--fs-xs); }
 .meeting-calendar-dialog [role="alert"] { color: var(--red); }
 .meeting-calendar-dialog label { display: grid; gap: 0.35em; }
 .meeting-calendar-dialog input {

@@ -36,7 +36,7 @@ test("calendar connects only with explicit consent and clears the password on cl
   day = empty();
   render(<MeetingCalendar />);
   expect(calls).toHaveLength(0);
-  fireEvent.click(screen.getByRole("button", { name: "Exchange calendar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
   await screen.findByLabelText("Exchange server");
   for (const [label, value] of [["Exchange server", "owa.example.org"], ["Domain", "CORP"], ["Username", "me"], ["Password", "example"]]) {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -59,7 +59,7 @@ test("last saved events remain visible offline and only a change signal triggers
   day = { ...empty(), connected: true, updated: Date.now(), issue: "calendar.network",
     events: [{ id: "slot", subject: "Standup", start: 10000, end: 20000, allDay: false, recurring: true, version: "a", meeting: true }] };
   const page = render(<MeetingCalendar />);
-  fireEvent.click(screen.getByRole("button", { name: "Exchange calendar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
   await screen.findByText("Standup");
   expect(screen.getByRole("alert").textContent).toContain("Cannot reach Exchange");
   day = { ...day, issue: null, events: [] };

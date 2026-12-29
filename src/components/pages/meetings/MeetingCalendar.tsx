@@ -12,8 +12,9 @@ export function MeetingCalendar() {
   return (
     <>
       <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}
-        title={t("ui.calendar.title")} aria-label={t("ui.calendar.title")}>
-        <Calendar size={15} />
+        title={t("ui.calendar.title")}>
+        <Calendar size={14} />
+        {t("ui.meet.calendar")}
       </button>
       {open && <CalendarDialog close={() => setOpen(false)} />}
     </>
