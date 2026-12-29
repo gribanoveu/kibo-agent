@@ -1,4 +1,4 @@
-import { Bot, ChevronRight, Square } from "lucide-react";
+import { Bot, ChevronRight, Square } from "../icons";
 import { type AgentInfo, agentStatus, briefTitle, splitStep } from "../../lib/agents/agents";
 import { toolLabel, type AgentFocus } from "../../lib/chat/describeTool";
 import { PageEmpty } from "../ui/Page";

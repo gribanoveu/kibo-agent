@@ -8,7 +8,7 @@ import {
   MoreHorizontal,
   PanelTop,
   Rows2,
-} from "lucide-react";
+} from "../../icons";
 import { ChatMenu } from "../../chat/ChatMenu";
 import { tabsThatFit } from "../../../lib/pages/http/tabFit";
 import {

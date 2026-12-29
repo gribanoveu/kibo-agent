@@ -11,7 +11,7 @@ Context for AI coding agents (Claude Code and others) working in this repository
 - Package manager: **bun** — always use `bun`/`bunx`, never `npm`/`pnpm`/`yarn`
 
 Tech stack
-Frontend: React 19 + TypeScript, Vite build, plain CSS files per component (no CSS-in-JS/Tailwind), lucide-react for icons, streamdown + shiki for streamed Markdown and highlighting (`components/ui/Markdown.tsx`). No global state library (Redux/Zustand/Context store) — state lives in custom hooks (`src/hooks/*`, ~20 of them) composed directly into components (e.g. `useAgentTurn`, `useWorkspace`).
+Frontend: React 19 + TypeScript, Vite build, plain CSS files per component (no CSS-in-JS/Tailwind), LunIcons for icons through the `components/icons/` adapter (paid license, see NOTICE.md; lucide-react stays for the prototype libraries), streamdown + shiki for streamed Markdown and highlighting (`components/ui/Markdown.tsx`). No global state library (Redux/Zustand/Context store) — state lives in custom hooks (`src/hooks/*`, ~20 of them) composed directly into components (e.g. `useAgentTurn`, `useWorkspace`).
 
 `App.tsx` is the composition root: it calls most of those hooks and passes their results down as props. That is where cross-cutting state actually lives — adding a hook that more than one panel needs usually means editing it, and the file grows with every one. Before adding state there, check whether the hook can own it privately, or whether an existing hook already exposes it. React Context is not used at all; keep it that way unless a subtree genuinely needs it.
 

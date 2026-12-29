@@ -1,5 +1,5 @@
 import { t } from "../../lib/ui/i18n";
-import { CircleAlert, X } from "lucide-react";
+import { CircleAlert, X } from "../icons";
 import "./ErrorNote.css";
 
 /** What failed, said until it is closed — or until the next try clears it. As wide as where it is put; `className` places it. */

@@ -68,3 +68,24 @@ test("the project menu moves and closes the requested project without selecting 
   expect(calls).toEqual(["/app/kibo-agent 1", "/app/new -1", "close /app/server"]);
   expect(screen.queryByRole("menu")).toBeNull();
 });
+
+/// A worktree is a folder of its own in the rail: marked as one, and removable
+/// from its menu beside closing.
+test("a worktree carries the worktree icon and is removable from its menu", () => {
+  const calls: string[] = [];
+  const worktree = { path: "/app/kibo-agent/.worktrees/fix-login", worktreeOf: "/app/kibo-agent", chats: [] };
+  render(<ProjectRail projects={[...projects, worktree]} activeFolder="/app/kibo-agent" activeChat="a" activity={{}}
+    onSelect={() => calls.push("select")} onNew={() => calls.push("new")}
+    onHistory={() => calls.push("history")} onAdd={() => {}}
+    onClose={(path) => calls.push("close " + path)}
+    onRemoveWorktree={(path) => calls.push("remove " + path)} />);
+  const tile = screen.getByRole("button", { name: worktree.path });
+  expect(tile.querySelector(".project-initials svg")).toBeTruthy();
+  expect(tile.getAttribute("title")).toContain("A worktree of /app/kibo-agent");
+  fireEvent.click(screen.getByTitle("Actions for project kibo-agent"));
+  expect(screen.queryByRole("menuitem", { name: /Delete worktree/ })).toBeNull();
+  fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+  fireEvent.click(screen.getByTitle("Actions for project fix-login"));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Delete worktree/ }));
+  expect(calls).toEqual(["remove " + worktree.path]);
+});

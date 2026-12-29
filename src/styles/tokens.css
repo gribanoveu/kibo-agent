@@ -898,18 +898,28 @@ textarea,
 .toast,
 .settings-pane,
 /* A Kafka record's sheet: its key, its time and its value are what the user
-   came to read and copy. */
+   came to read and copy, and topic names are copied to subscribe or produce
+   elsewhere. */
 .kafka-record,
+.kafka-topic,
+.kafka-topic-name,
 /* A Mongo document's fields: its keys, values and types are what the user came
-   to read and copy. */
-.mongo-document {
+   to read and copy, and its open collection's title and tab name are what the
+   user copies to query that collection elsewhere. */
+.mongo-document,
+.mongo-namespace,
+.mongo-tab-name,
+/* A file's Preview tab (rendered Markdown, AsciiDoc or diagram) reads as the
+   document itself; its code gutters already opt out of selection. */
+.file-viewer-preview {
   -webkit-user-select: text;
   user-select: text;
 }
 /* A control's own label still does not highlight under a stray drag. */
 .settings-pane button,
 .kafka-record button,
-.mongo-document button {
+.mongo-document button,
+.file-viewer-preview button {
   -webkit-user-select: none;
   user-select: none;
 }

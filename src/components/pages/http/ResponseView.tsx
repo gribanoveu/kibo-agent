@@ -7,7 +7,7 @@ import {
   Loader2,
   Minus,
   X,
-} from "lucide-react";
+} from "../../icons";
 import { CodeEditor } from "../../workspace/files/CodeEditor";
 import { type Sent } from "../../../hooks/pages/http/useHttpClient";
 import { useCopied } from "../../../hooks/ui/useCopied";

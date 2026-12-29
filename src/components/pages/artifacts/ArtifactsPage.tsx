@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AudioLines, ChevronRight, File, FileCode, FileText, Folder, FolderOpen, Image, MoreHorizontal } from "lucide-react";
+import { AudioLines, ChevronRight, File, FileCode, FileText, Folder, FolderOpen, Image, MoreHorizontal } from "../../icons";
 import { Dropdown } from "../../ui/Dropdown";
 import { Markdown } from "../../ui/Markdown";
 import { Modal } from "../../ui/Modal";

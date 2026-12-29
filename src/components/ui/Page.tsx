@@ -1,6 +1,6 @@
 import { t } from "../../lib/ui/i18n";
 import { useEffect, useRef, type ComponentType, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import { matches } from "../../lib/shortcuts";
 import "./Page.css";
 

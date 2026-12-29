@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowLeft, Check, Globe, Search } from "lucide-react";
+import { ArrowLeft, Check, Globe, Search } from "../icons";
 import { KiboBrand } from "../ui/KiboBrand";
 import { ProviderLogo } from "../settings/providers/ProviderLogo";
 import { useHeldShortcuts } from "../../hooks/ui/useShortcuts";

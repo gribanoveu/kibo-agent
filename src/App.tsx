@@ -33,7 +33,7 @@ import { useChatRouting } from "./hooks/chat/useChatRouting";
 import { useComposerCommands } from "./hooks/chat/useComposerCommands";
 import { ChatSwitcher } from "./components/chat/ChatSwitcher";
 import { Toast } from "./components/ui/Toast";
-import { History, PanelLeft, Plus } from "lucide-react";
+import { History, PanelLeft, Plus } from "./components/icons";
 import { Titlebar } from "./components/window/Titlebar";
 import { shortcutText } from "./lib/shortcuts";
 import { useAgentTurn } from "./hooks/chat/useAgentTurn";
@@ -88,7 +88,7 @@ import { FolderTrustDialog } from "./components/workspace/folder/FolderTrustDial
 import { useFolderTrust } from "./hooks/workspace/useFolderTrust";
 import { useBranchPicker } from "./hooks/workspace/useBranchPicker";
 import { BranchConflictDialog } from "./components/workspace/git/BranchConflictDialog";
-import { useWorktreeRemoval } from "./hooks/workspace/useWorktreeRemoval";
+import { releaseWorktree, useWorktreeRemoval } from "./hooks/workspace/useWorktreeRemoval";
 import { usePullRequest } from "./hooks/workspace/usePullRequest";
 import { WorktreeRemoveDialog } from "./components/workspace/git/WorktreeRemoveDialog";
 import { RewindDialog } from "./components/chat/RewindDialog";
@@ -435,7 +435,42 @@ export default function App() {
   const turnBusy = agent.turn.status === "running" || agent.turn.status === "awaitingApproval";
   // The provider turns go to now — the open chat's own, not the global one.
   const imagesEnabled = !!llm.settings?.providers.find((p) => p.id === models.current?.providerId)?.supportsImages;
-  const worktreeRemoval = useWorktreeRemoval({ notify: toast.show, refreshRecent: workspace.refreshRecent });
+  // The chats of the worktree being removed: their sessions go on confirm,
+  // their drafts and pictures only once the worktree is gone — a refusal
+  // leaves the text where the user typed it.
+  const removingChats = useRef<string[]>([]);
+  const worktreeRemoval = useWorktreeRemoval({
+    notify: toast.show,
+    refreshRecent: workspace.refreshRecent,
+    // The dialog's Remove: the chats of the worktree leave their tabs and
+    // their sessions go — waiting out a write in flight so none lands after
+    // they are gone — and the folder closes, before the worktree is deleted.
+    // One chat that cannot be let go refuses the whole removal before
+    // anything is closed or a draft is erased.
+    beforeRemove: async (path) => {
+      const wasOpen = workspace.folders.includes(path);
+      const chats = wasOpen ? (history.byFolder[path] ?? []).map((chat) => chat.id) : [];
+      removingChats.current = chats;
+      const busy = (id: string) => agent.chatActivity[id] === "running" || agent.chatActivity[id] === "awaitingApproval";
+      const outcome = await releaseWorktree({
+        chats,
+        busy,
+        discard: (id) => agent.discard(id),
+        close: () => (wasOpen ? workspace.close(path) : Promise.resolve(true)),
+      });
+      if (outcome === "chat") toast.show(t("ui.sidebar.stay_deleting"));
+      return outcome === "ok";
+    },
+    afterRemove: () => {
+      for (const id of removingChats.current) dropDraft("agent", id);
+      removingChats.current = [];
+    },
+  });
+  // A worktree in the open list is an open folder: the dialog reads it as it
+  // is — its chats keep their tabs and the chat on screen — and the folder
+  // closes only once the user confirms. The guard says first what closing
+  // stops, the same as any other close; a closed one has nothing to stop.
+  const removeFolderWorktree = (path: string) => folderSwitch.guard(() => void worktreeRemoval.ask(path), undefined, [path]);
   // One dialog for either chat: the one on screen is the one being rewound.
   const rewinding = useRewind(
     agentMode
@@ -616,7 +651,7 @@ export default function App() {
                 recent={workspace.recent}
                 onOpenFolder={openFolder}
                 onPickFolder={chooseFolder}
-                onRemoveWorktree={worktreeRemoval.ask}
+                onRemoveWorktree={removeFolderWorktree}
                 onForgetFolder={(path) => void workspace.forget(path)}
                 branch={branch}
                 worktreeOf={worktreeOf}
@@ -891,6 +926,7 @@ export default function App() {
           activeFolder={agentMode ? workspace.path : null}
           onNewChatIn={agentMode ? newChatIn : undefined}
           onCloseFolder={agentMode ? closeFolder : undefined}
+          onRemoveWorktree={agentMode ? removeFolderWorktree : undefined}
           onMoveFolder={agentMode ? workspace.move : undefined}
           activeChat={agentMode ? agent.chatId : plain.chatId}
           chatActivity={agentMode ? agent.chatActivity : plain.chatActivity}
@@ -981,6 +1017,7 @@ export default function App() {
       />
       <WorktreeRemoveDialog
         asked={worktreeRemoval.asked}
+        removing={worktreeRemoval.removing}
         onConfirm={() => void worktreeRemoval.confirm()}
         onClose={worktreeRemoval.close}
       />

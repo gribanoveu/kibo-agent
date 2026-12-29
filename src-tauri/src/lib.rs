@@ -18,6 +18,8 @@ mod sync;
 #[cfg(target_os = "macos")]
 mod menu;
 #[cfg(target_os = "macos")]
+mod tray;
+#[cfg(target_os = "macos")]
 mod window_frame;
 
 /// What of the window comes back. Not the frame: that is the config's
@@ -36,7 +38,7 @@ fn window_state() -> tauri_plugin_window_state::StateFlags {
 
 /// Brings the main window up — making it, from the config's entry
 /// (`"create": false` there), when Markdown files opened without it.
-fn open_main(app: &tauri::AppHandle) {
+pub(crate) fn open_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     use tauri::Manager;
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -100,6 +102,10 @@ pub fn run() {
     // at whatever size the last clean exit saw. Leaving the window — for the
     // editor or the terminal that is about to restart it — and closing it
     // write it too.
+    // True while Quit is closing the app: the close button hides the window
+    // in the menu bar instead (docs/93).
+    #[cfg(target_os = "macos")]
+    let builder = builder.manage(tray::Quitting::default());
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
         use tauri::Manager;
@@ -129,7 +135,17 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu::build).on_menu_event(|app, event| {
         use tauri::Manager;
+        if event.id() == tray::OPEN {
+            open_main(app);
+            return;
+        }
+        if tray::menu_clicked(app, event.id().as_ref()) {
+            return;
+        }
         if event.id() == menu::QUIT {
+            // This close is the app's own: the close button would only hide
+            // the window in the menu bar.
+            app.state::<tray::Quitting>().begin();
             // Viewers first: left open, they would keep the app running
             // after the main window closed.
             for (label, window) in app.webview_windows() {
@@ -280,6 +296,11 @@ pub fn run() {
             let cwd = std::env::current_dir().unwrap_or_default();
             files.extend(commands::window::viewer::markdown_args(std::env::args_os(), &cwd));
             open_launch(app.handle(), files);
+            // The icon beside the battery and Wi-Fi (docs/93).
+            #[cfg(target_os = "macos")]
+            if let Err(e) = tray::install(app.handle()) {
+                eprintln!("the menu bar icon did not appear: {e}");
+            }
             #[cfg(debug_assertions)]
             prototype_probe::start(app);
             Ok(())
@@ -610,6 +631,7 @@ pub fn run() {
             commands::window::metrics::daily_metrics,
             commands::window::logs::frontend_log_append,
             commands::window::logs::logs_path,
+            commands::window::close::window_close,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -619,12 +641,15 @@ pub fn run() {
             if let tauri::RunEvent::Opened { urls } = &event {
                 commands::window::viewer::open(app, commands::window::viewer::markdown_urls(urls));
             }
-            // The Dock icon, clicked with only viewers open.
+            // The Dock icon: a main window hidden in the menu bar comes back,
+            // and a launch that left only viewers open gets its main window;
+            // a window already on screen is left alone, as macOS does.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = &event {
                 use tauri::Manager;
-                if app.get_webview_window("main").is_none() {
-                    open_main(app);
+                match app.get_webview_window("main") {
+                    Some(window) if window.is_visible().unwrap_or(false) => {}
+                    _ => open_main(app),
                 }
             }
             // Servers are in process groups of their own, so the app's exit

@@ -1,4 +1,4 @@
-import { BookText } from "lucide-react";
+import { BookText } from "../icons";
 import { Markdown } from "../ui/Markdown";
 import { PageSheet } from "../ui/Page";
 import type { RuleListItem } from "../../lib/config/skills";

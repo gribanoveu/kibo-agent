@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownToLine, ChevronDown, ChevronUp, Search, X } from "lucide-react";
+import { ArrowDownToLine, ChevronDown, ChevronUp, Search, X } from "../../icons";
 import { t, useT } from "../../../lib/ui/i18n";
 import type { useLiveLog } from "../../../hooks/pages/kube/useLiveLog";
 import { matches } from "../../../lib/shortcuts";

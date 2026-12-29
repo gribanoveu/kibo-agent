@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AppWindow, Download, FolderOpen, Images, Maximize2, Minimize2, MousePointerClick, Play, RotateCcw, RotateCw, Wrench, X } from "lucide-react";
+import { AppWindow, Download, FolderOpen, Images, Maximize2, Minimize2, MousePointerClick, Play, RotateCcw, RotateCw, Wrench, X } from "../../icons";
 import { Dropdown } from "../../ui/Dropdown";
 import { PrototypeAssets } from "./PrototypeAssets";
 import { PrototypeFrame } from "./PrototypeFrame";

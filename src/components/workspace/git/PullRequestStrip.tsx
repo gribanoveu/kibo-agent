@@ -21,7 +21,7 @@ import {
   RefreshCw,
   TriangleAlert,
   Undo2,
-} from "lucide-react";
+} from "../../icons";
 import { Modal } from "../../ui/Modal";
 import { CodeHostConnect } from "./CodeHostConnect";
 import { ChatMenu, type ChatMenuItem } from "../../chat/ChatMenu";

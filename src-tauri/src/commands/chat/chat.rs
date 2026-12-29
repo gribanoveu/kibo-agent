@@ -593,6 +593,9 @@ where
     let approval = state.approval(&workspace, Some(&chat_id));
     let mode = state.mode();
     let _running = running;
+    // The star in the menu bar icon is yellow while a pass runs.
+    #[cfg(target_os = "macos")]
+    let _busy = crate::tray::busy(&app);
     let (processes, agents) = chats_own(
         app.try_state::<Arc<Processes>>().map(|processes| Arc::clone(&processes)),
         app.try_state::<Arc<crate::domain::agents::agents::Agents>>().map(|agents| Arc::clone(&agents)),

@@ -331,10 +331,14 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(5);
 
-    fn until(what: &str, mut done: impl FnMut() -> bool) {
+    fn until(what: &str, done: impl FnMut() -> bool) {
+        until_within(what, WAIT, done);
+    }
+
+    fn until_within(what: &str, wait: Duration, mut done: impl FnMut() -> bool) {
         let started = Instant::now();
         while !done() {
-            assert!(started.elapsed() < WAIT, "never: {what}");
+            assert!(started.elapsed() < wait, "never: {what}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -937,9 +941,15 @@ mod tests {
     #[test]
     #[ignore]
     fn dictation_live_app() {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("kibo-agent");
-        assert!(exe.exists(), "`cargo build` first: {}", exe.display());
-        let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("models/meeting");
+        // The test binary may sit under `release/build/…/out/` (a build script),
+        // not `release/deps/`: walk up until the profile dir holds the app exe.
+        let mut dir = std::env::current_exe().unwrap();
+        let exe = loop {
+            assert!(dir.pop(), "`cargo build` first: kibo-agent exe not found above current_exe");
+            let candidate = dir.join("kibo-agent");
+            if candidate.is_file() { break candidate; }
+        };
+        let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("models/tinyasr");
         let voice: Vec<f32> = crate::dictation_sidecar::tests::voice("app");
         let d = dictation();
         for round in 0..2 {
@@ -952,7 +962,9 @@ mod tests {
                 std::thread::sleep(TICK);
             }
             d.stop();
-            until("the end", || told.all().iter().any(|e| matches!(e, DictationEvent::Ended { .. } | DictationEvent::Failed { .. })));
+            // A debug sidecar decodes slower than real time, so draining the
+            // queued sound and finishing takes longer than the usual wait.
+            until_within("the end", Duration::from_secs(30), || told.all().iter().any(|e| matches!(e, DictationEvent::Ended { .. } | DictationEvent::Failed { .. })));
             let words = told.words();
             eprintln!("round {round}, {:?}: {words:?}", started.elapsed());
             assert!(words.iter().any(|e| matches!(e, DictationEvent::Partial { .. })), "text while it plays");

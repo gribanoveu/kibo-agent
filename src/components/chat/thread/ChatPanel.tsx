@@ -44,7 +44,7 @@ import {
   Send,
   Undo2,
   MousePointerClick,
-} from "lucide-react";
+} from "../../icons";
 import { ChatEmptyState } from "./ChatEmptyState";
 import { KiboPuff } from "./KiboPuff";
 import { FindingCard, ReviewReport } from "../cards/ReviewCard";

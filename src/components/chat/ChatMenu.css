@@ -29,7 +29,7 @@
 
 .chat-menu-item {
   display: flex;
-  /* The icon belongs to the label, not to the middle of the two lines. */
+  /* The icon belongs to the first label line, not to the middle of a row with a hint. */
   align-items: flex-start;
   gap: 9px;
   width: 100%;
@@ -40,6 +40,8 @@
   background: none;
   font-family: inherit;
   font-size: var(--fs-sm);
+  /* A length, so icon, label and smaller kbd share one line box to centre in. */
+  line-height: calc(var(--fs-sm) * 1.5);
   color: var(--text-dim);
   text-align: left;
   cursor: pointer;
@@ -81,17 +83,13 @@
   flex: none;
   display: grid;
   place-items: center;
-  margin-top: 1px;
+  height: calc(var(--fs-sm) * 1.5);
   color: var(--text-faint);
 }
 /* A menu where a row carries a mark gives every row its slot, so that the names line up
-   under one mark's width — an empty slot where a row has none. The slot is the height of
-   the label's line and the mark is centred in it, so a count sits on that line rather
-   than under it, where a small size and its own line box put it. */
+   under one mark's width — an empty slot where a row has none. */
 .chat-menu-icon-slot {
   min-width: 14px;
-  height: 1.5em;
-  margin-top: 0;
 }
 .chat-menu-text {
   min-width: 0;
@@ -116,6 +114,7 @@
 .chat-menu-sub {
   margin-left: auto;
   flex: none;
+  height: calc(var(--fs-sm) * 1.5);
   color: var(--text-faint);
 }
 /* The drilled-in level's way back — above the rows, where the heading would be. */

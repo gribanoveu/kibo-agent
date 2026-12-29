@@ -4,7 +4,7 @@ import { KafkaIcon } from "../kafka/KafkaIcon";
 import { KubernetesIcon } from "../kube/KubernetesIcon";
 import { MongoIcon } from "../mongo/MongoIcon";
 import { Steps } from "../../ui/Steps";
-import { ArrowRight, AudioLines, BookOpen, Check, FileDown, GitPullRequest, Keyboard, Loader2, Mic, Plug, Plus, Puzzle, RefreshCw, Search, Sparkles, SquareKanban, SquareSlash, Store, Webhook, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, AudioLines, BookOpen, Check, GitPullRequest, Keyboard, Loader2, Mic, Minimize2, Plug, Plus, Puzzle, RefreshCw, Search, Sparkles, SquareKanban, SquareSlash, Store, Webhook, X, type Icon } from "../../icons";
 import { Markdown } from "../../ui/Markdown";
 import { DiffView } from "../../workspace/git/DiffView";
 import { Modal } from "../../ui/Modal";
@@ -19,7 +19,7 @@ import type { CatalogEntry, CatalogKind, CatalogSource } from "../../../lib/page
 import "./CatalogPage.css";
 
 // In the order the page lists them.
-const KINDS: { kind: CatalogKind; label: MessageKey; one: MessageKey; icon: LucideIcon }[] = [
+const KINDS: { kind: CatalogKind; label: MessageKey; one: MessageKey; icon: Icon }[] = [
   { kind: "skill", label: "ui.catalog.kind.skills", one: "ui.catalog.kind.skills.one", icon: Sparkles },
   { kind: "mcp", label: "ui.catalog.kind.mcp", one: "ui.catalog.kind.mcp.one", icon: Plug },
   { kind: "command", label: "ui.catalog.kind.commands", one: "ui.catalog.kind.commands.one", icon: SquareSlash },
@@ -54,7 +54,7 @@ const FEATURE_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   kubernetes: KubernetesIcon,
   "voice-input": Mic,
   "layout-correction": Keyboard,
-  "command-compression": FileDown,
+  "command-compression": Minimize2,
   "pull-requests": GitPullRequest,
 };
 const featureIcon = (id: string) => FEATURE_ICONS[id] ?? Puzzle;
@@ -112,7 +112,7 @@ const placeOf = (item: CatalogEntry) =>
 /** What runs something on its own once installed: shown whole in a dialog before it is. */
 const asks = (kind: CatalogKind) => kind === "mcp" || kind === "hooks";
 
-function Card({ entry, icon: Icon, selected, onOpen, busy, onInstall }: { entry: Entry; icon: LucideIcon; selected: boolean; onOpen: () => void } & Actions) {
+function Card({ entry, icon: Icon, selected, onOpen, busy, onInstall }: { entry: Entry; icon: Icon; selected: boolean; onOpen: () => void } & Actions) {
   const { item, source } = entry;
   const role = item.role && t("ui.catalog.role", { role: roleName(item.role) });
   const working = sameEntry(busy, keyOf(entry));

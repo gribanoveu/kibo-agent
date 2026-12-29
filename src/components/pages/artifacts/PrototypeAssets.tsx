@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, File, MessageSquarePlus, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, File, MessageSquarePlus, Plus, Trash2 } from "../../icons";
 import type { PrototypePreview as Preview } from "../../../hooks/pages/artifacts/usePrototypePreview";
 import { pickImages } from "../../../lib/ui/dialog";
 import { assetUrl, sizeLabel, type Asset } from "../../../lib/pages/artifacts/prototype";

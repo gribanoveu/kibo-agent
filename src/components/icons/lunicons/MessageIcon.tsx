@@ -1,0 +1,12 @@
+import type { SVGProps } from "react";
+
+export function MessageIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M7 4H17A4 4 0 0 1 21 8V13A4 4 0 0 1 17 17H9.7A2 2 0 0 0 8.45 17.44L4.16 20.87A.6.6 0 0 1 3.79 21H3.5A.5.5 0 0 1 3 20.5V8A4 4 0 0 1 7 4Z"/>
+      <path d="M8 11h0"/>
+      <path d="M12 11h0"/>
+      <path d="M16 11h0"/>
+    </svg>
+  );
+}

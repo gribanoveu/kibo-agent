@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { CircleCheck, Loader2, MessageCircleQuestion, MessageSquare, X } from "lucide-react";
+import { CircleCheck, Loader2, MessageCircleQuestion, MessageSquare, X } from "../icons";
 import type { usePages } from "../../hooks/pages/usePages";
 import { useStoredState } from "../../hooks/ui/useStoredState";
 import { t, useT } from "../../lib/ui/i18n";

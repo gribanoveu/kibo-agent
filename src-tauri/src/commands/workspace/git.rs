@@ -162,7 +162,8 @@ pub async fn git_worktree_add(base: String, workspace: Option<String>, state: St
 }
 
 /// A worktree as removing it would find it, and how many chats would go with
-/// it — what the confirmation says before anything is done.
+/// it — what the confirmation says before anything is done. Read while it may
+/// still be open: the dialog comes before the close that lets its tabs go.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeCheck {
@@ -171,10 +172,9 @@ pub struct WorktreeCheck {
     chats: usize,
 }
 
-/// `path` as a worktree the window may remove: a folder the app has opened,
-/// and not one still open (F-8) — its processes, terminals and watchers run
-/// in it until it is closed.
-fn removable(path: &str, open: &[PathBuf], recent: &[String]) -> Result<PathBuf, UiError> {
+/// `path` canonicalized as a folder the window knows: one it has open, one
+/// it closed this run, or one on the recent list.
+fn listed(path: &str, open: &[PathBuf], closed: &[PathBuf], recent: &[String]) -> Result<PathBuf, UiError> {
     // Plain (no `\\?\` on Windows): the target's chats are found and deleted
     // by the spelling they were saved under.
     let plain = crate::infra::paths::canonicalize_plain;
@@ -183,22 +183,31 @@ fn removable(path: &str, open: &[PathBuf], recent: &[String]) -> Result<PathBuf,
         reason: e.to_string(),
     })?;
     let same = |folder: &Path| plain(folder).is_ok_and(|folder| folder == target);
-    if open.iter().any(|folder| same(folder)) {
-        return Err(crate::domain::workspace::git_branches::WorktreeError::StillOpen.into());
+    if open.iter().any(|folder| same(folder)) || closed.iter().any(|folder| same(folder)) || recent.iter().any(|folder| same(Path::new(folder))) {
+        return Ok(target);
     }
-    if !recent.iter().any(|folder| same(Path::new(folder))) {
-        return Err(crate::domain::workspace::git_branches::WorktreeError::NotOpened { path: path.to_string() }.into());
+    Err(crate::domain::workspace::git_branches::WorktreeError::NotOpened { path: path.to_string() }.into())
+}
+
+/// `path` as a worktree the window may remove: one it knows, and not open
+/// (F-8) — its processes, terminals and watchers run in it until it is closed.
+fn removable(path: &str, open: &[PathBuf], closed: &[PathBuf], recent: &[String]) -> Result<PathBuf, UiError> {
+    let target = listed(path, open, closed, recent)?;
+    let plain = crate::infra::paths::canonicalize_plain;
+    if open.iter().any(|folder| plain(folder).is_ok_and(|folder| folder == target)) {
+        return Err(crate::domain::workspace::git_branches::WorktreeError::StillOpen.into());
     }
     Ok(target)
 }
 
 fn removable_now(path: &str, state: &AgentState) -> Result<PathBuf, UiError> {
-    removable(path, &state.open_folders(), &crate::infra::stores::recent_workspaces::load())
+    removable(path, &state.open_folders(), &state.closed_folders(), &crate::infra::stores::recent_workspaces::load())
 }
 
 #[tauri::command]
 pub async fn git_worktree_check(path: String, state: State<'_, Arc<AgentState>>) -> Result<WorktreeCheck, UiError> {
-    let target = removable_now(&path, &state)?;
+    let recent = crate::infra::stores::recent_workspaces::load();
+    let target = listed(&path, &state.open_folders(), &state.closed_folders(), &recent)?;
     tauri::async_runtime::spawn_blocking(move || {
         let worktree = git_branches::worktree_state(&target).map_err(UiError::from)?;
         let chats = chat_store::list(&target.display().to_string()).map_err(UiError::from)?.len();
@@ -318,6 +327,24 @@ mod tests {
         });
     }
 
+    /// Reading a worktree is allowed while it is open — the dialog comes
+    /// before the close — while removing it waits for that close.
+    #[test]
+    fn an_open_worktree_is_read_and_not_yet_removable() {
+        let folder = temp_dir("cmd-listed-open");
+        let open = vec![folder.clone()];
+        let spelled = folder.join(".").display().to_string();
+        let target = crate::infra::paths::canonicalize_plain(&folder).unwrap();
+
+        assert_eq!(listed(&spelled, &open, &[], &[]).unwrap(), target);
+        assert!(removable(&spelled, &open, &[], &[]).unwrap_err().message.contains("close it"));
+        // Closed by the window just now, off the recent list: still its own to remove.
+        assert_eq!(listed(&spelled, &[], &open, &[]).unwrap(), target);
+        assert_eq!(removable(&spelled, &[], &open, &[]).unwrap(), target);
+        let elsewhere = temp_dir("cmd-listed-open-elsewhere");
+        assert!(listed(&elsewhere.display().to_string(), &open, &[], &[]).unwrap_err().message.contains("not a folder Kibo has opened"));
+    }
+
     /// The path is the window's: only a folder from the list, and never one
     /// still open — active or not (F-8) — whatever spelling it arrives in.
     #[test]
@@ -326,14 +353,14 @@ mod tests {
         let recent = vec![listed.display().to_string()];
         let spelled = listed.join(".").display().to_string();
 
-        assert_eq!(removable(&spelled, &[], &recent).unwrap(), crate::infra::paths::canonicalize_plain(&listed).unwrap());
-        assert!(removable(&spelled, &[listed.clone()], &recent).unwrap_err().message.contains("close it"));
+        assert_eq!(removable(&spelled, &[], &[], &recent).unwrap(), crate::infra::paths::canonicalize_plain(&listed).unwrap());
+        assert!(removable(&spelled, &[listed.clone()], &[], &recent).unwrap_err().message.contains("close it"));
         // Open beside another folder, not the active one: still not removable.
         let other = temp_dir("cmd-removable-other");
-        assert!(removable(&spelled, &[other, listed.clone()], &recent).unwrap_err().message.contains("close it"));
+        assert!(removable(&spelled, &[other, listed.clone()], &[], &recent).unwrap_err().message.contains("close it"));
         let elsewhere = temp_dir("cmd-removable-elsewhere");
-        assert!(removable(&elsewhere.display().to_string(), &[], &recent).unwrap_err().message.contains("not a folder Kibo has opened"));
-        assert!(removable("/no/such/folder", &[], &recent).is_err());
+        assert!(removable(&elsewhere.display().to_string(), &[], &[], &recent).unwrap_err().message.contains("not a folder Kibo has opened"));
+        assert!(removable("/no/such/folder", &[], &[], &recent).is_err());
     }
 
     /// `src/lib/chat/chat.ts` listens on this name.
