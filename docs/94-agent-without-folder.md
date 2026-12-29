@@ -417,20 +417,30 @@
     `ToolScope` его session-папки (проверка ветки `session.home`);
   - при идущем folderless-ходе закрытие открытой папки проекта не отменяет его.
 
-### AF-2. Промпт, ресурсы, approval и удаление папки на бэкенде
+### AF-2. Промпт, ресурсы, approval и удаление папки на бэкенде — сделано (2026-12-29).
+Мутационная проверка: 39 мутантов (34 бэкенд, 5 TS-обёрток) по всем целям плана. Первый прогон поймал 31 из 34 бэкенд и 5 из 5 TS; 3 выживших закрыты: недостающий тест порога `chat_compact` с `folderless: true` (`compact_of_a_folderless_draft_uses_its_session_folder_threshold`, упавший на мутации `folderless → false` в `chat_compact`); избыточная ранняя ветка возврата `pinned_home` в `chat_prompt_workspace` упрощена до одной проверки отказа (два мутанта перепроверки пойманы `chat_prompt_workspace_of_a_folderless_draft_is_its_session_dir`); полевой `#[serde(default)]` у `scratch` удалён как избыточный под контейнерным `#[serde(rename_all = "camelCase", default)]` у `FrozenFolder` (потеря контейнерного `default` поймана тестом `a_place_from_before_a_field_reads_without_it`). Повторный прогон — 4 из 4 пойманы; выживших и эквивалентных не осталось. Полные проверки после ревью и мутаций зелёные: `cargo check`, `cargo test --lib` (3837 passed, 0 failed), `bun run tsc --noEmit`, `bun test` (2655 passed, 0 failed). Живой запуск во фронтенде — в AF-4.
+
+Ревью сабагентом с чистым контекстом — 4 предметных находки исправлены с тестами и мутантами (проглатывание ошибки в `auto_folder`, создание папки на диске при замере промпта, `folderless` при `chatId = null`, формулировка про approval в scratch-тексте). Компромисс `cwd` общего MCP-пула и чтение его состояния из `/` меню/вкладки MCP отложены в задачи AF-4 ниже. Ниже детали и правки по ревью:
+
 - **Файлы:** `domain/chat/chat_frozen.rs`, `domain/agents/prompt.rs`,
-  `services/chat/turn_setup.rs` (`mcp_root_for`, `scratch` в `run_in_folder`/`frozen_for`/`next_folder_frame`),
+  `services/chat/turn_setup.rs` (`mcp_root_for`, `scratch` в `Frozen`/`TurnContext` хода
+  `run_in_folder` и в `next_folder_frame` — поле `FolderTurn` при этом не менялось, признак
+  живёт в `FrozenFolder.scratch` и `TurnContext.scratch`),
   `services/chat/llm_chat/round.rs`, `services/chat/llm_chat/notes.rs`,
-  `commands/chat/chat.rs` (`search: None` для session-путей, признак `folderless` в `FolderTurn`),
+  `commands/chat/chat.rs` (`search: None` для session-путей через `searcher_of`, параметр
+  `folderless: bool` в `chat_context_usage`/`chat_compact`),
   `commands/chat/approval.rs` (`folderless` в `approval_set_mode`, `approval_restore`,
   `auto_folder`, `set_approval_mode`, `restore_approval_mode`) и в `agent_state.rs`
   (`allow_always` для session-путей, `forget_session_dir`), запрет `move_to_worktree`
-  (`chat_history.rs` или `services/chat/chat_move.rs`), `services/chat/plain_chat.rs`
-  (`agent_chat_dir::remove` в `delete_chat`), `chat_delete` (`forget_session_dir`),
+  в `services/chat/chat_move.rs` (до `chat_idle` и любых git-вызовов), `services/chat/plain_chat.rs`
+  (`agent_chat_dir::remove` в `delete_chat`), `chat_delete` (`forget_session_dir` через
+  тестируемое тело `delete_chat_with_state`),
   команда `chat_reveal_folder` в `chat_history.rs`, регистрация в `src-tauri/src/lib.rs`
   и обёртка `revealFolderlessChat` в `src/lib/chat/savedChats.ts`. В TS
-  `setApprovalMode`/`restoreApprovalMode` получают `folderless = false` и вызываются из
-  `useApprovalMemory` с `false` до AF-4 (все проверки этапа зелёные).
+  `setApprovalMode`/`restoreApprovalMode` получают `folderless = false`, а `useApprovalMemory`
+  получает 4-й параметр `folderless = false` и передаёт его в обе функции и в зависимости
+  эффекта восстановления; прежние вызовы хука не передают 4-й аргумент (значит `false`)
+  до подключения в AF-4 (все проверки этапа зелёные).
 - **Тесты Rust:**
   - обычный `folder_block` совпадает с прежним текстом дословно; scratch-блок не
     содержит «Open folder» и называет рабочую папку и правило сохранения итоговых файлов;
@@ -449,7 +459,44 @@
     папки; архивация чата папку не удаляет; `forget_session_dir` очищает `allowed` этого пути;
   - Rewind `preview`/`apply` по id безпапочного чата откатывает изменённые в session-папке
     файлы и не трогает файлы открытого проекта.
-- **Уточнение из ревью AF-1 (сделать в AF-2):** `chat_prompt_workspace` не знает про `folderless` и до первого хода (`pinned_home` ещё пуст) возвращает открытый проект окна — значит `chat_context_usage`/`chat_compact` для несохранённого безпапочного черновика до первого хода берут папку проекта. Для безпапочного черновика замер промпта до первого хода должен брать session-каталог (или `None`/`scratch` без папки проекта) — проверить цепочку вызовов и закрыть тестом.
+- **Уточнение из ревью AF-1 — сделано в AF-2:** `chat_prompt_workspace(chat_id, folderless: bool)`
+  для несохранённого черновика с `folderless: true` возвращает session-путь `agent_chat_dir::path_for(chat_id)`
+  (session-каталог, а не `self.workspace()` проекта окна и не зависящий от `pinned_home`).
+  Параметр `folderless: bool` добавлен в команды `chat_context_usage` и `chat_compact` и в TS
+  `contextUsage`/`compactHistory` (`folderless = false` дефолтом, `invoke` всегда передаёт ключ);
+  бэкенд-цепочка закрыта тестами (`chat_prompt_workspace_of_a_folderless_draft_is_its_session_dir`,
+  `context_usage_of_a_folderless_draft_uses_its_session_folder`). Замер не создаёт пустой каталог
+  на диске: используется `agent_chat_dir::path_for` (валидация id и `root_dir().join(id)` без
+  `create_dir_all`), папка по-прежнему появляется только при первом ходе через `ensure`
+  (решение 2); `mcp_root_for` и `scratch` в `next_folder_frame` используют `is_session_path`,
+  чтобы путь до создания каталога попадал в общий пул и получал scratch-блок. Передача живого флага чата из
+  `useAgentTurn.ts` в `contextUsage`/`compactHistory` — в AF-4 вместе с `Session.folderless`.
+
+**Правки по ревью AF-2:**
+- `auto_folder` в `approval.rs` стал `Result<Option<PathBuf>, UiError>`: при `folderless: true`
+  ошибка `chat_workspace_in` (например, чат уже запинен в проектной папке P) больше не
+  проглатывается через `.ok()` — `set_approval_mode` возвращает ошибку **до**
+  `revoke_full_access` и записи настроек, `restore_approval_mode` тоже возвращает ошибку.
+  При `folderless: false` прежнее поведение сохранено (нет папки → `None` → `Ok(())`/`Ask`).
+  При `folderless: true` и `chat_id: None` `auto_folder` возвращает `None`: `Ask` — безопасный
+  no-op, `Full` — `NoFolderOpen`, запись по открытому проекту окна исключена.
+- `chat_prompt_workspace` для несохранённого черновика с `folderless: true` сверяется с
+  `pinned_home` (`is_session_path` → отдаёт его; запинен в проекте → ошибка) и зовёт `path_for`
+  без создания каталога; тесты проверяют, что после замера на диске папки нет.
+- Текст scratch-блока больше не обещает карточку approval при записи наружу: сказано «through
+  `runCommand`, under the chat's approval settings» (в Auto карточка может не понадобиться).
+- Известные компромиссы решения 5 и задачи на AF-4 (найдены ревью):
+  - у общего пула MCP (`root_dir()`) `cwd` stdio-процесса сервера — `<app_dir>/agent-chats`,
+    а не папка конкретного чата (общий процесс на все folderless-чаты не может иметь разные
+    `cwd`); модель работает в своей папке через `ToolScope` и `runCommand`. Это осознанный
+    потолок одного общего пула — относительные пути MCP-сервера лежат в `agent-chats`.
+  - В **AF-4** учесть читатели MCP-пула из UI: `commands/agents/mcp.rs` (`mcp_prompts`,
+    `mcp_config_get`, `mcp_prompt_get` и статусы серверов) резолвит `cwd` через `ui_workspace`
+    и ищет пул по сырому пути. Для открытого folderless-чата `/` меню с `workspace.path` открытого
+    проекта покажет чужой пул, а с `null` — пустые промпты при работающем общем пуле. В AF-4
+    явно выбрать поведение (ключ пула через `mcp_root_for` там, где уместно, или скрыть
+    MCP-промпты без своей папки — без дублирования серверов и показа чужого пула); в
+    `useAgentTurn` передать живой `folderless` также в оба вызова `contextUsage`/`compactHistory`.
 
 ### AF-3. Выборка списка чатов без папки и IPC списка
 - **Файлы:** `infra/stores/chat_store.rs` (`list_folderless`), `commands/chat/chat_history.rs`
