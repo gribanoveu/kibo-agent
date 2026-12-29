@@ -289,6 +289,7 @@ mod tests {
             &prompt::TurnContext {
                 mode,
                 workspace: Path::new("/tmp/p"),
+                scratch: false,
                 shell: "/bin/sh",
                 today: "26 September 2026",
                 skills,
@@ -357,6 +358,7 @@ mod tests {
             let ctx = crate::domain::agents::prompt::TurnContext {
                 mode: ConversationMode::Agent,
                 workspace: Path::new("/tmp/p"),
+                scratch: false,
                 shell: "/bin/sh",
                 today: "26 September 2026",
                 skills: &[],
@@ -396,6 +398,7 @@ mod tests {
             let ctx = crate::domain::agents::prompt::TurnContext {
                 mode: ConversationMode::Agent,
                 workspace: Path::new("/tmp/p"),
+                scratch: false,
                 shell: "/bin/sh",
                 today: "26 September 2026",
                 skills: &[],
@@ -906,6 +909,7 @@ mod tests {
             let sent = prompt::system_messages(&prompt::TurnContext {
                 mode: ConversationMode::Agent,
                 workspace: &root,
+                scratch: false,
                 shell: &described,
                 today: &today,
                 skills: &skills,

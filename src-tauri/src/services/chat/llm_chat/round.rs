@@ -715,6 +715,10 @@ pub(super) fn turn_context<'a>(turn: &'a Turn, scope: &'a ToolScope, mode: Conve
     prompt::TurnContext {
         mode,
         workspace: folder.map_or_else(|| scope.root(), |folder| std::path::Path::new(&folder.workspace)),
+        scratch: match folder {
+            Some(folder) => folder.scratch,
+            None => crate::infra::stores::agent_chat_dir::is_session_dir(scope.root()),
+        },
         shell: turn.shell_described,
         today,
         skills: frozen.map_or(turn.skills, |frozen| &frozen.skills),

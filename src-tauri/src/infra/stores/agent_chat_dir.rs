@@ -51,6 +51,19 @@ pub fn root_dir() -> Result<PathBuf, WorkspaceError> {
     canonicalize_plain(&dir).map_err(|e| cannot_open(&dir, e))
 }
 
+/// `<agent-chats>/<chat_id>` after validating `chat_id`, without creating it
+/// on disk — for prompt measurement before a draft's first turn (decision 2:
+/// folders appear on the first turn, not on opening a draft).
+pub fn path_for(chat_id: &str) -> Result<PathBuf, WorkspaceError> {
+    if !valid_chat_id(chat_id) {
+        return Err(WorkspaceError::CannotUse {
+            path: chat_id.to_string(),
+            reason: "not a plain chat id".to_string(),
+        });
+    }
+    Ok(root_dir()?.join(chat_id))
+}
+
 /// `<app_dir>/agent-chats/<chat_id>` created (and `0o700` on Unix), returning
 /// its canonical path. Reuses an existing one; recreates one wiped from outside.
 pub fn ensure(chat_id: &str) -> Result<PathBuf, WorkspaceError> {

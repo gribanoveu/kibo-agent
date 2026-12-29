@@ -26,6 +26,16 @@ pub fn move_to_worktree(id: &str, base: Option<&str>, chat_idle: &dyn Fn(&str) -
     if record.worktree_base.is_some() {
         return Err(WorktreeError::AlreadyInOne.into());
     }
+    // A folderless chat lives in its own session directory under agent-chats:
+    // moving it to a worktree would take it out of that directory (and
+    // relocate its record), even if the user ran `git init` inside it.
+    if crate::infra::stores::agent_chat_dir::is_session_dir(std::path::Path::new(&record.workspace)) {
+        return Err(crate::domain::workspace::workspace::WorkspaceError::CannotUse {
+            path: record.workspace.clone(),
+            reason: "a chat without a project folder cannot move to a worktree".to_string(),
+        }
+        .into());
+    }
     chat_idle(id)?;
     let root = std::path::Path::new(&record.workspace).canonicalize().map_err(UiError::from)?;
     // By the folder too: a worktree opened as a folder (from the branch
@@ -69,4 +79,37 @@ pub fn continue_in_worktree(id: &str, wake: &Wake, chat_idle: &dyn Fn(&str) -> R
     chat_idle(id)?;
     wake.moved(Moved { chat: id.to_string(), worktree: record.workspace, base });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_folderless_chat_cannot_move_to_a_worktree_even_after_git_init() {
+        crate::testing::with_app_dir("chat-move-folderless-refused", || {
+            let session = crate::infra::stores::agent_chat_dir::ensure("fl-worktree-ban").unwrap();
+            git2::Repository::init(&session).unwrap();
+            crate::infra::stores::chat_store::save(
+                "fl-worktree-ban",
+                &session.display().to_string(),
+                &[crate::domain::llm::llm::LlmMessage::user("hi")],
+                &serde_json::json!([]),
+                &[],
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+
+            // Refused before checking whether the chat is idle, before git calls.
+            let idle = |_: &str| -> Result<(), crate::domain::ui::ui_error::UiError> {
+                panic!("session folder refusal happened after chat_idle")
+            };
+            assert!(super::move_to_worktree("fl-worktree-ban", None, &idle).is_err());
+
+            let record = crate::infra::stores::chat_store::load("fl-worktree-ban").unwrap();
+            assert_eq!(record.workspace, session.display().to_string(), "workspace stayed in agent-chats");
+            assert!(record.worktree_base.is_none());
+            assert!(session.join(".git").exists());
+        });
+    }
 }
