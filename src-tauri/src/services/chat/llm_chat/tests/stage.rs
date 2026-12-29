@@ -265,8 +265,8 @@ fn a_scratch_folder_names_a_working_folder_and_sends_no_folder_move_note() {
         let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
 
         for request in &h.provider.requests() {
-            assert!(system_says(request, "Working folder (this chat's scratch folder"), "{}", request.messages[0].content.as_deref().unwrap_or(""));
-            assert!(system_says(request, "Final files") && system_says(request, "runCommand"));
+            assert!(system_says(request, "Working folder (this chat's own artifacts folder"), "{}", request.messages[0].content.as_deref().unwrap_or(""));
+            assert!(system_says(request, "save the files you generate here") && system_says(request, "runCommand"));
             assert!(!system_says(request, "- Open folder:"), "session folder is never named Open folder");
         }
         assert!(notes_of(&second, "Folder").is_empty(), "no Folder move note in a session folder: {second:?}");
@@ -279,7 +279,7 @@ fn a_scratch_folder_names_a_working_folder_and_sends_no_folder_move_note() {
         history.push(LlmMessage::user("b"));
         let second = done_history(live.run(|turn| stream(turn, history, vec![])).expect("finishes"));
         for request in &live.provider.requests() {
-            assert!(system_says(request, "Working folder (this chat's scratch folder"), "{}", request.messages[0].content.as_deref().unwrap_or(""));
+            assert!(system_says(request, "Working folder (this chat's own artifacts folder"), "{}", request.messages[0].content.as_deref().unwrap_or(""));
             assert!(!system_says(request, "- Open folder:"));
         }
         assert!(notes_of(&second, "Folder").is_empty(), "live session folder also sends no Folder move note");

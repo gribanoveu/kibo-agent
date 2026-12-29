@@ -256,11 +256,13 @@ pub struct TurnContext<'a> {
 pub fn folder_block(workspace: &Path, worktree_of: Option<&Path>, worktree_base: Option<&str>, scratch: bool) -> String {
     if scratch {
         return format!(
-            "- Working folder (this chat's scratch folder, not an open project): {}\n\
+            "- Working folder (this chat's own artifacts folder, not an open project): {}\n\
              - Every path you pass to a file tool is relative to this working folder. It is this chat's own \
-             working folder inside the app's data directory: keep scripts, downloads and temporary files here.\n\
-             - Final files the user asks for (reports, exports, saved results) belong where the user asks for \
-             them: write outside this working folder through `runCommand`, under the chat's approval settings.\n\
+             folder inside the app's data directory, shown to the user as \"Artifacts\": save the files you \
+             generate here — scripts, downloads, reports, exports and other results — unless the user asks for \
+             a different location.\n\
+             - A file the user asks to save somewhere specific goes where they ask: write outside this working \
+             folder through `runCommand`, under the chat's approval settings.\n\
              - There is no git repository here (unless the user initializes one) and no `semanticSearch` index: \
              use `grep` and `listFiles` and run shell commands through `runCommand`.",
             workspace.display(),
@@ -938,8 +940,8 @@ mod tests {
     }
 
     /// An ordinary folder's block is byte-for-byte what it always was; a
-    /// scratch folder's names its working folder, where final files go, and
-    /// what is not in it — and never says "Open folder".
+    /// scratch folder's names its artifacts folder, where generated files go
+    /// by default, and what is not in it — and never says "Open folder".
     #[test]
     fn a_scratch_folder_has_its_own_place_block() {
         let ws = PathBuf::from("/data/agent-chats/c1");
@@ -955,7 +957,9 @@ mod tests {
         assert!(!scratch.contains("Open folder"), "{scratch}");
         assert!(scratch.contains("Working folder") && scratch.contains("/data/agent-chats/c1"), "{scratch}");
         assert!(scratch.contains("relative to this working folder"), "{scratch}");
-        assert!(scratch.contains("Final files") && scratch.contains("runCommand") && scratch.contains("approval"), "{scratch}");
+        assert!(scratch.contains("artifacts folder") && scratch.contains("Artifacts"), "{scratch}");
+        assert!(scratch.contains("save the files you generate here") && scratch.contains("unless the user asks for a different location"), "{scratch}");
+        assert!(scratch.contains("runCommand") && scratch.contains("approval"), "{scratch}");
         assert!(scratch.contains("git repository") && scratch.contains("semanticSearch"), "{scratch}");
 
         let text = context_block(&TurnContext { scratch: true, ..ctx(&ws) });
