@@ -716,7 +716,7 @@ export default function App() {
             }
             // Today's spend, the week's, and the run of days, under the card —
             // once anything has been counted, and only before the chat starts.
-            below={startScreen && shownWorkspacePath ? <UsageGlance /> : null}
+            below={startScreen ? <UsageGlance /> : null}
             index={shownWorkspacePath ? index : null}
             placeholder={unstarted ? t("ui.composer.placeholder.agent") : undefined}
             onSend={(text, images) => send(text, undefined, images)}
