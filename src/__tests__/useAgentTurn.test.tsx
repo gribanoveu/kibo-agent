@@ -2765,6 +2765,29 @@ describe("rewinding", () => {
     expect(preview).toMatchObject({ unrecorded: 1, files: [{ path: "b.rs" }] });
   });
 
+  test("a partial branch of a folderless chat passes agentFolderless to rewind preview and apply before its first turn", async () => {
+    results.chat_load = { record: { ...record, workspace: "/session/kept" } };
+    results.rewind_preview = [];
+    results.rewind_apply = [];
+    const { result } = renderHook(() => useAgentTurn({ folder: null, folderlessIds: ["kept"] }));
+    await act(async () => {
+      await result.current.open("kept");
+    });
+
+    act(() => result.current.branch("user:1"));
+    const branchKey = result.current.sessionKey;
+    expect(branchKey).not.toBe("kept");
+    expect(result.current.chatId).toBeNull();
+    expect(result.current.folderless).toBe(true);
+
+    await act(async () => {
+      await result.current.previewRewind("user:0");
+      await result.current.rewind("user:0");
+    });
+    expect(calls.find((call) => call.command === "rewind_preview")?.args).toMatchObject({ agentChatId: branchKey, agentFolderless: true });
+    expect(calls.find((call) => call.command === "rewind_apply")?.args).toMatchObject({ agentChatId: branchKey, agentFolderless: true });
+  });
+
   /// In place: the same chat, cut before the message, which comes back to
   /// the box; the files first.
   test("puts the files back, cuts this chat before the message and hands it back", async () => {

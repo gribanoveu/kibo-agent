@@ -1155,7 +1155,7 @@ export function useAgentTurn({
         : null;
       if (!points?.has(bubbleId)) return null;
       const { changes, unrecorded } = changesFrom(session.turn.blocks, bubbleId);
-      return { files: changes.length ? await rewindPreview(changes, undefined, session.key) : [], unrecorded };
+      return { files: changes.length ? await rewindPreview(changes, undefined, session.key, session.folderless) : [], unrecorded };
     },
     [],
   );
@@ -1182,7 +1182,7 @@ export function useAgentTurn({
       const { changes } = changesFrom(session.turn.blocks, bubbleId);
       let files: FileRewind[] = [];
       try {
-        if (changes.length) files = await rewindApply(changes, undefined, session.key);
+        if (changes.length) files = await rewindApply(changes, undefined, session.key, session.folderless);
       } catch (e) {
         session.error = errorText(e);
         changed(session);

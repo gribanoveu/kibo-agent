@@ -776,10 +776,10 @@ export default function App() {
           )}
           {bottomPane}
           {agentShown && agentShown.chatId === agent.chatId && (
-            <AgentSheet chatId={agent.chatId} run={agentShown.run} onClose={closeAgent} onOpenFile={workspace.path ? openFileLink : undefined} />
+            <AgentSheet chatId={agent.chatId} run={agentShown.run} onClose={closeAgent} onOpenFile={shownWorkspacePath ? openFileLink : undefined} />
           )}
           {planSheet && <PlanSheet plan={panes.plan} onClose={closePlan} />}
-          {ruleShown && <RuleSheet rule={ruleShown} onClose={() => setRuleShown(null)} onOpenFile={workspace.path ? openFileLink : undefined} />}
+          {ruleShown && <RuleSheet rule={ruleShown} onClose={() => setRuleShown(null)} onOpenFile={shownWorkspacePath ? openFileLink : undefined} />}
           {skillShown && <SkillSheet skill={skillShown} workspace={shownWorkspacePath} onClose={() => setSkillShown(null)} />}
         </>
       ) : (

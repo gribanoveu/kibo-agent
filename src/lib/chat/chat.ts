@@ -538,9 +538,9 @@ export type FileRewind = {
 };
 
 /** What putting `changes` back would do, file by file. Touches nothing. */
-export async function rewindPreview(changes: FileChange[], chatId?: string, agentChatId?: string): Promise<FileRewind[]> {
+export async function rewindPreview(changes: FileChange[], chatId?: string, agentChatId?: string, agentFolderless = false): Promise<FileRewind[]> {
   requireBackend();
-  return invoke<FileRewind[]>("rewind_preview", { changes, chatId, agentChatId });
+  return invoke<FileRewind[]>("rewind_preview", { changes, chatId, agentChatId, agentFolderless: agentFolderless || undefined });
 }
 
 /**
@@ -557,7 +557,7 @@ export async function branchSummary(messages: LlmMessage[], chatId: string): Pro
  * Puts them back, each file checked again right before it is written: in the
  * agent's open folder, or — `chatId` given — in that Chat-mode chat's own.
  */
-export async function rewindApply(changes: FileChange[], chatId?: string, agentChatId?: string): Promise<FileRewind[]> {
+export async function rewindApply(changes: FileChange[], chatId?: string, agentChatId?: string, agentFolderless = false): Promise<FileRewind[]> {
   requireBackend();
-  return invoke<FileRewind[]>("rewind_apply", { changes, chatId, agentChatId });
+  return invoke<FileRewind[]>("rewind_apply", { changes, chatId, agentChatId, agentFolderless: agentFolderless || undefined });
 }

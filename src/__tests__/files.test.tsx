@@ -113,6 +113,26 @@ describe("FilesPanel", () => {
   // The pane opens on the folder's tree; these tests are the chat's own view.
   const chatView = () => fireEvent.click(screen.getByRole("tab", { name: /In this chat/ }));
 
+  test("with no open project folder touched files are listed but do not open in a project viewer", () => {
+    const opened: unknown[] = [];
+    const { container } = render(
+      <FilesPanel
+        active={false}
+        workspace={null}
+        blocks={[call("editFile", { path: "report.md" }, { path: "report.md", ...diff(2, 0) })]}
+        onOpenFile={(target) => opened.push(target)}
+      />,
+    );
+    // No folder open: the chat view is already selected.
+    const row = screen.getByTitle("report.md");
+    expect(row.textContent).toContain("report.md");
+    expect(row.tagName).toBe("DIV");
+    fireEvent.click(row);
+    fireEvent.doubleClick(row);
+    expect(opened).toEqual([]);
+    expect(container.querySelector("button.files-row")).toBeNull();
+  });
+
   test("a row per file: name, folder, what was done, lines", () => {
     render(
       <FilesPanel

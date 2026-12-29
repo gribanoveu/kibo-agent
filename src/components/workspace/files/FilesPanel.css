@@ -24,6 +24,13 @@
 .files-row:hover {
   background: var(--bg-hover);
 }
+/* Listed without an open project folder: not opened in the project viewer. */
+.files-row.static {
+  cursor: default;
+}
+.files-row.static:hover {
+  background: none;
+}
 /* The file the viewer beside the chat shows. */
 .files-row.open,
 .tree-row.open {
