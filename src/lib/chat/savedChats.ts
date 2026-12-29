@@ -239,3 +239,9 @@ export async function deleteChat(id: string): Promise<void> {
   requireBackend();
   return invoke("chat_delete", { id });
 }
+
+/** Shows the chat's own session working folder in Finder or Explorer (by id only, never a window path). */
+export async function revealFolderlessChat(chatId: string): Promise<void> {
+  requireBackend();
+  return invoke<void>("chat_reveal_folder", { chatId });
+}

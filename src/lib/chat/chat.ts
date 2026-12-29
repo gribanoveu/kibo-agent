@@ -283,12 +283,14 @@ export async function compactHistory(
   force: boolean,
   turnId: string,
   chatId: string,
+  folderless = false,
 ): Promise<{ history: LlmMessage[]; folded: number } | null> {
   if (!inTauri()) return null;
   return invoke<{ history: LlmMessage[]; folded: number } | null>("chat_compact", {
     messages,
     force,
     turnId,
+    folderless,
     chatId,
   });
 }
@@ -352,15 +354,15 @@ export type ApprovalMode = "ask" | "auto" | "full";
  * it does not. Ask and Auto are remembered for `chatId` or for the open folder
  * — whichever Settings says.
  */
-export async function setApprovalMode(mode: ApprovalMode, chatId: string | null = null): Promise<void> {
+export async function setApprovalMode(mode: ApprovalMode, chatId: string | null = null, folderless = false): Promise<void> {
   requireBackend();
-  return invoke<void>("approval_set_mode", { mode, chatId });
+  return invoke<void>("approval_set_mode", { mode, chatId, folderless });
 }
 
 /** Puts back what was chosen for this chat or folder, and says which mode it is. Asking about a chat leaves another chat's Full access where it was turned on. */
-export async function restoreApprovalMode(chatId: string | null): Promise<ApprovalMode> {
+export async function restoreApprovalMode(chatId: string | null, folderless = false): Promise<ApprovalMode> {
   requireBackend();
-  return invoke<ApprovalMode>("approval_restore", { chatId });
+  return invoke<ApprovalMode>("approval_restore", { chatId, folderless });
 }
 
 /** Where Ask/Auto is remembered: each chat its own, or one for the folder. */
@@ -404,9 +406,9 @@ export type ContextUsage = {
   anchored?: boolean;
 };
 
-export async function contextUsage(chatId: string, messages: LlmMessage[]): Promise<ContextUsage> {
+export async function contextUsage(chatId: string, messages: LlmMessage[], folderless = false): Promise<ContextUsage> {
   requireBackend();
-  return invoke<ContextUsage>("chat_context_usage", { chatId, messages });
+  return invoke<ContextUsage>("chat_context_usage", { chatId, messages, folderless });
 }
 
 /** What the agent is allowed to be. Mirrors `domain::chat::conversation_mode::PickedMode`. */

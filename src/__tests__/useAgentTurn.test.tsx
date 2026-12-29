@@ -316,7 +316,7 @@ describe("making room before a turn", () => {
 
     expect(folded).toBeNull();
     expect(calls.filter((call) => call.command === "chat_compact")).toEqual([
-      { command: "chat_compact", args: { messages: [], force: true, turnId: expect.stringMatching(/\/compact-1$/), chatId: expect.any(String) } },
+      { command: "chat_compact", args: { messages: [], force: true, turnId: expect.stringMatching(/\/compact-1$/), chatId: expect.any(String), folderless: false } },
     ]);
   });
 });
@@ -535,7 +535,7 @@ describe("the context estimate", () => {
     await waitFor(() => expect(result.current.context?.total).toBe(4_000));
     expect(calls).toContainEqual({
       command: "chat_context_usage",
-      args: { chatId: expect.any(String), messages: [] },
+      args: { chatId: expect.any(String), messages: [], folderless: false },
     });
   });
 
@@ -593,7 +593,7 @@ describe("the context estimate", () => {
     expect(chatId).toEqual(expect.any(String));
     expect(calls).toContainEqual({
       command: "chat_context_usage",
-      args: { chatId, messages: [{ role: "user", content: "summary" }] },
+      args: { chatId, messages: [{ role: "user", content: "summary" }], folderless: false },
     });
   });
 });

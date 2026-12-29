@@ -55,13 +55,13 @@ describe("remembered approval mode", () => {
     expect(told).toBe(1);
 
     rerender({ chat: "c2", folder: "/repo" });
-    await waitFor(() => expect(restores()).toContainEqual({ chatId: "c2" }));
+    await waitFor(() => expect(restores()).toContainEqual({ chatId: "c2", folderless: false }));
     expect(told).toBe(1, "already on: nothing new to say");
 
     restored = "ask";
     rerender({ chat: null, folder: "/repo" });
     await waitFor(() => expect(result.current.mode).toBe("ask"));
-    expect(restores().at(-1)).toEqual({ chatId: null });
+    expect(restores().at(-1)).toEqual({ chatId: null, folderless: false });
   });
 
   /// The chat it was turned on in keeps Full access across the restore that
@@ -81,7 +81,7 @@ describe("remembered approval mode", () => {
     await act(async () => {
       expect(await result.current.pick("full")).toBeNull();
     });
-    expect(calls).toContainEqual({ command: "approval_set_mode", args: { mode: "full", chatId: "c1" } });
+    expect(calls).toContainEqual({ command: "approval_set_mode", args: { mode: "full", chatId: "c1", folderless: false } });
     expect(result.current.mode).toBe("full");
 
     refuse = true;
@@ -104,6 +104,22 @@ describe("remembered approval mode", () => {
       await gate;
     });
     expect(result.current.mode).toBe("full");
+  });
+
+  test("a folderless chat passes its flag to restore and pick, and changing it re-restores", async () => {
+    const { result, rerender } = renderHook(
+      ({ folderless }) => useApprovalMemory("fl1", null, () => {}, folderless),
+      { initialProps: { folderless: true } },
+    );
+    await waitFor(() => expect(restores()).toContainEqual({ chatId: "fl1", folderless: true }));
+
+    await act(async () => {
+      expect(await result.current.pick("auto")).toBeNull();
+    });
+    expect(calls).toContainEqual({ command: "approval_set_mode", args: { mode: "auto", chatId: "fl1", folderless: true } });
+
+    rerender({ folderless: false });
+    await waitFor(() => expect(restores().at(-1)).toEqual({ chatId: "fl1", folderless: false }));
   });
 
   test("where it is remembered is saved, and asked again under the new rule", async () => {

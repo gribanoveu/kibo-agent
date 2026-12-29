@@ -14,7 +14,7 @@ import { errorText } from "../../lib/ui/i18n";
  * when Auto comes back on by itself — the next write happens without anyone
  * being asked, which is worth saying even when it was chosen long ago.
  */
-export function useApprovalMemory(chatId: string | null, folder: string | null, onRestoredAuto: () => void) {
+export function useApprovalMemory(chatId: string | null, folder: string | null, onRestoredAuto: () => void, folderless = false) {
   const [mode, setMode] = useState<ApprovalMode>("ask");
   const [remember, setRemember] = useState<RememberScope>("chat");
   // Read by the restore, which must not re-run each time the value moves.
@@ -33,7 +33,7 @@ export function useApprovalMemory(chatId: string | null, folder: string | null, 
 
   useEffect(() => {
     const mine = ++seq.current;
-    restoreApprovalMode(chatId).then(
+    restoreApprovalMode(chatId, folderless).then(
       (restored) => {
         if (mine !== seq.current) return;
         if (restored === "auto" && current.current !== "auto") onRestoredAuto();
@@ -41,13 +41,13 @@ export function useApprovalMemory(chatId: string | null, folder: string | null, 
       },
       () => {},
     );
-  }, [chatId, folder, remember]);
+  }, [chatId, folder, remember, folderless]);
 
   /** Moves after the backend agreed; the reason on failure. */
   const pick = async (next: ApprovalMode): Promise<string | null> => {
     seq.current++;
     try {
-      await setApprovalMode(next, chatId);
+      await setApprovalMode(next, chatId, folderless);
       adopt(next);
       return null;
     } catch (e) {
