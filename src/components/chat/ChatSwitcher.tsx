@@ -51,10 +51,17 @@ function useChatBounds(column: Props["column"], page?: string) {
   // a step far from it is a jump to slide there.
   const shown = useRef<{ left: number; width: number } | null>(null);
   useLayoutEffect(() => {
-    if (!column) return;
-    const chat = (page && column.parentElement?.querySelector(".page-kept:not([hidden]) > .page")) || column;
     const host = bar.current;
-    if (!chat || !host) return;
+    if (!host) return;
+    // Keep the previous bounds through the next layout read. Clearing them in
+    // cleanup would start the transition at the title bar's left edge.
+    if (!column) {
+      shown.current = null;
+      host.style.removeProperty("--tabs-left");
+      host.style.removeProperty("--tabs-width");
+      return;
+    }
+    const chat = (page && column.parentElement?.querySelector(".page-kept:not([hidden]) > .page")) || column;
     let settle = 0;
     const fit = () => {
       const area = host.getBoundingClientRect();
@@ -87,8 +94,6 @@ function useChatBounds(column: Props["column"], page?: string) {
       window.clearTimeout(settle);
       host.classList.remove("moving");
       observer.disconnect();
-      host.style.removeProperty("--tabs-left");
-      host.style.removeProperty("--tabs-width");
     };
   }, [column, page]);
   return bar;
@@ -142,6 +147,17 @@ export function ChatSwitcher({ pageTabs, mode, chats, column, activeChat, activi
 
   const count = tabs.length + (pageTabs?.openPages.length ?? 0);
 
+  // A wider page can clamp scrollLeft before ResizeObserver runs. Remember
+  // the offset before switching and recover it as the strip narrows again.
+  const pendingLeft = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const strip = selected.current?.parentElement;
+    if (!strip) return;
+    return () => {
+      pendingLeft.current = Math.max(pendingLeft.current ?? 0, strip.scrollLeft);
+    };
+  }, [page?.id]);
+
   useLayoutEffect(() => {
     const tab = selected.current;
     const strip = tab?.parentElement;
@@ -149,7 +165,14 @@ export function ChatSwitcher({ pageTabs, mode, chats, column, activeChat, activi
     const reveal = (animate: boolean) => {
       const box = tab.getBoundingClientRect();
       const area = strip.getBoundingClientRect();
-      const delta = Math.min(0, box.left - area.left) + Math.max(0, box.right - area.right);
+      let delta = Math.min(0, box.left - area.left) + Math.max(0, box.right - area.right);
+      if (pendingLeft.current !== null) {
+        // Stop at the selected tab's left edge even if the old offset was farther right.
+        const target = Math.min(pendingLeft.current, strip.scrollLeft + box.left - area.left);
+        const limit = strip.scrollWidth - strip.clientWidth;
+        delta = Math.max(delta, Math.min(target, limit) - strip.scrollLeft);
+        if (target < pendingLeft.current) pendingLeft.current = null;
+      }
       if (Math.abs(delta) < 1) return;
       if (animate && Math.abs(delta) < box.width && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         strip.scrollBy({ left: delta, behavior: "smooth" });
@@ -187,6 +210,7 @@ export function ChatSwitcher({ pageTabs, mode, chats, column, activeChat, activi
     <nav ref={bar} className="chat-switcher" aria-label={t("ui.chat.switcher.title")}>
       <div className="chat-tab-row">
         <div className="chat-tab-strip" style={{ "--tab-count": count } as CSSProperties} onWheel={(event) => {
+          if (!event.ctrlKey) pendingLeft.current = null;
           if (!event.ctrlKey && !event.deltaX && !event.shiftKey) {
             event.currentTarget.scrollLeft += event.deltaY;
           }
