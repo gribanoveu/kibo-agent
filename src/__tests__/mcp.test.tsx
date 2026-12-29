@@ -9,13 +9,17 @@ import type { McpView } from "../lib/config/mcp";
 let disk: McpView;
 let calls: string[] = [];
 let folders: unknown[] = [];
+let flags: unknown[] = [];
 /** What a start waits on before it answers — a first `npx` run takes seconds. */
 let connectGate: Promise<unknown> = Promise.resolve();
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: Record<string, unknown>) => {
     calls.push(command);
-    if (command.startsWith("mcp_")) folders.push(args?.workspace);
+    if (command.startsWith("mcp_")) {
+      folders.push(args?.workspace);
+      flags.push(args?.folderless);
+    }
     if (command === "mcp_config_get") return Promise.resolve(structuredClone(disk));
     if (command === "mcp_config_save") {
       const text = args!.text as string;
@@ -91,6 +95,7 @@ beforeEach(() => {
   };
   calls = [];
   folders = [];
+  flags = [];
   connectGate = Promise.resolve();
 });
 
@@ -158,6 +163,15 @@ describe("useMcp", () => {
     await settle();
     expect(calls.at(-1)).toBe("mcp_config_get");
     expect(folders.at(-1)).toBe("/b");
+  });
+
+  test("a folderless chat names the shared pool on every call", async () => {
+    const { result } = renderHook(() => useMcp(true, null, undefined, true));
+    await settle();
+    await act(() => result.current.setEnabled("github", false));
+    await act(() => result.current.connect("idle"));
+    expect(folders).toEqual([null, null, null]);
+    expect(flags).toEqual([true, true, true]);
   });
 
   test("a start answered after the folder changed does not show under the new one", async () => {

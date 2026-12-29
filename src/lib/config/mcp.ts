@@ -99,47 +99,50 @@ export type McpPromptItem = {
 
 /** The prompts of the servers running for the open folder; none are started to be asked. */
 /** The same, once the servers not running yet are started — slow the first time: a server may be downloaded. */
-export async function startMcpPrompts(workspace: string | null): Promise<McpPromptItem[]> {
+// `folderless` reads and starts the one shared `agent-chats` pool a folderless
+// chat's turns use, instead of an open project folder's own.
+
+export async function startMcpPrompts(workspace: string | null, folderless = false): Promise<McpPromptItem[]> {
   requireBackend();
-  return invoke<McpPromptItem[]>("mcp_prompts_start", { workspace });
+  return invoke<McpPromptItem[]>("mcp_prompts_start", { workspace, folderless });
 }
 
-export async function mcpPrompts(workspace: string | null): Promise<McpPromptItem[]> {
+export async function mcpPrompts(workspace: string | null, folderless = false): Promise<McpPromptItem[]> {
   if (!inTauri()) return [];
-  return invoke<McpPromptItem[]>("mcp_prompts", { workspace });
+  return invoke<McpPromptItem[]>("mcp_prompts", { workspace, folderless });
 }
 
 /** A server's prompt written with what was typed after its name. */
-export async function mcpPromptGet(server: string, name: string, typed: string, workspace: string | null): Promise<string> {
+export async function mcpPromptGet(server: string, name: string, typed: string, workspace: string | null, folderless = false): Promise<string> {
   requireBackend();
-  return invoke<string>("mcp_prompt_get", { server, name, typed, workspace });
+  return invoke<string>("mcp_prompt_get", { server, name, typed, workspace, folderless });
 }
 
 /** The rows as they stand in `workspace` — each open folder runs servers of its own. */
-export async function mcpConfig(workspace: string | null): Promise<McpView> {
+export async function mcpConfig(workspace: string | null, folderless = false): Promise<McpView> {
   if (!inTauri()) return { path: "", text: "", servers: [] };
-  return invoke<McpView>("mcp_config_get", { workspace });
+  return invoke<McpView>("mcp_config_get", { workspace, folderless });
 }
 
 /** Refused, and the file left alone, when the text is not a valid `mcpServers` config. */
-export async function saveMcpConfig(text: string, workspace: string | null): Promise<McpView> {
+export async function saveMcpConfig(text: string, workspace: string | null, folderless = false): Promise<McpView> {
   requireBackend();
-  return invoke<McpView>("mcp_config_save", { text, workspace });
+  return invoke<McpView>("mcp_config_save", { text, workspace, folderless });
 }
 
 /** Starts the server if it is not running, so the tab can show its tools without a turn. */
-export async function connectMcpServer(name: string, workspace: string | null): Promise<McpView> {
+export async function connectMcpServer(name: string, workspace: string | null, folderless = false): Promise<McpView> {
   requireBackend();
-  return invoke<McpView>("mcp_server_connect", { name, workspace });
+  return invoke<McpView>("mcp_server_connect", { name, workspace, folderless });
 }
 
-export async function setMcpServerEnabled(name: string, enabled: boolean, workspace: string | null): Promise<McpView> {
+export async function setMcpServerEnabled(name: string, enabled: boolean, workspace: string | null, folderless = false): Promise<McpView> {
   requireBackend();
-  return invoke<McpView>("mcp_server_set_enabled", { name, enabled, workspace });
+  return invoke<McpView>("mcp_server_set_enabled", { name, enabled, workspace, folderless });
 }
 
 /** Offers one tool of a server to the model, or hides it; the server keeps running. */
-export async function setMcpToolShown(server: string, tool: string, shown: boolean, workspace: string | null): Promise<McpView> {
+export async function setMcpToolShown(server: string, tool: string, shown: boolean, workspace: string | null, folderless = false): Promise<McpView> {
   requireBackend();
-  return invoke<McpView>("mcp_tool_set_shown", { server, tool, shown, workspace });
+  return invoke<McpView>("mcp_tool_set_shown", { server, tool, shown, workspace, folderless });
 }

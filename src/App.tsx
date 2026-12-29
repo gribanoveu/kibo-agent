@@ -338,7 +338,7 @@ export default function App() {
   }, [agent.turn.status, plain.turn.status, llm.reload]);
   // Servers start with an Agent or Analyst turn and may stop during one.
   // Settings shows both in "Where your data goes".
-  const mcp = useMcp(shown("mcp") || shown("overview") || mcpEditing || settingsOpen, shownWorkspacePath, agent.turn.status);
+  const mcp = useMcp(shown("mcp") || shown("overview") || mcpEditing || settingsOpen, shownWorkspacePath, agent.turn.status, currentFolderless);
   const hooks = useHooks(shown("hooks") || hooksEditing || settingsOpen);
   // Settings has its own copy: which skills folders are read. The Skills
   // pane reads the same list for itself while it is open.
@@ -346,7 +346,7 @@ export default function App() {
   const commandFiles = useCommandFiles(shownWorkspacePath);
   // The folder's own commands are listed only once it is trusted.
   const trust = useFolderTrust(shownWorkspacePath, commandFiles.reload);
-  const serverPrompts = useMcpPrompts(shownWorkspacePath, agent.turn.status);
+  const serverPrompts = useMcpPrompts(shownWorkspacePath, agent.turn.status, currentFolderless);
   const theme = useTheme();
   const fontSize = useChatFontSize();
   const canvasKey = !agentMode && prototypePreview.open ? prototypePreview.canvasKey : null;
@@ -396,6 +396,7 @@ export default function App() {
   const commands = useComposerCommands({
     agent,
     folder: shownWorkspacePath,
+    folderless: currentFolderless,
     agentMode: conversation.value === "agent",
     compact: () => void compactNow(),
     send,
