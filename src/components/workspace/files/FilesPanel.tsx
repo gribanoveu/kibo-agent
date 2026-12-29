@@ -171,7 +171,9 @@ export function FilesPanel({ active, blocks, workspace, openFile, onOpenFile, id
                 key={file.path}
                 file={file}
                 open={shown === file.path}
-                onOpen={(pin) => onOpenFile({ path: file.path, side: "worktree" }, pin)}
+                // Without an open project folder the viewer still points at
+                // `workspace.path` — never open or edit a project's file here.
+                onOpen={workspace ? (pin) => onOpenFile({ path: file.path, side: "worktree" }, pin) : null}
               />
             ))
           )
@@ -185,19 +187,12 @@ export function FilesPanel({ active, blocks, workspace, openFile, onOpenFile, id
   );
 }
 
-function TouchedRow({ file, open, onOpen }: { file: TouchedFile; open: boolean; onOpen: (pin: boolean) => void }) {
+function TouchedRow({ file, open, onOpen }: { file: TouchedFile; open: boolean; onOpen: ((pin: boolean) => void) | null }) {
   const cut = file.path.lastIndexOf("/");
   const dir = cut > 0 ? file.path.slice(0, cut) : null;
   const gone = file.touches[file.touches.length - 1] === "deleted";
-  return (
-    <button
-      type="button"
-      className={`files-row${gone ? " gone" : ""}${open ? " open" : ""}`}
-      title={file.path}
-      aria-current={open || undefined}
-      onClick={() => onOpen(false)}
-      onDoubleClick={() => onOpen(true)}
-    >
+  const content = (
+    <>
       <span className="files-label">
         <span className="files-name">{file.path.slice(cut + 1)}</span>
         {dir && (
@@ -219,6 +214,26 @@ function TouchedRow({ file, open, onOpen }: { file: TouchedFile; open: boolean; 
           {file.del > 0 && <span className="del">−{file.del}</span>}
         </span>
       )}
+    </>
+  );
+  const className = `files-row${gone ? " gone" : ""}${open ? " open" : ""}`;
+  if (!onOpen) {
+    return (
+      <div className={`${className} static`} title={file.path}>
+        {content}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={className}
+      title={file.path}
+      aria-current={open || undefined}
+      onClick={() => onOpen(false)}
+      onDoubleClick={() => onOpen(true)}
+    >
+      {content}
     </button>
   );
 }

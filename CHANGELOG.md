@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-29 Agent mode can run without a project folder: each such chat works in its own session folder under `agent-chats/` and is listed in a «No folder» section below open projects, with Ask/Auto approvals, file changes, background commands and Rewind of its own folder, «Open working folder» in Finder, and its folder removed when the chat is deleted — while open projects stay open and unmixed with it.
 - 2026-12-29 Kibo preserves exit codes and full logs for supported builds and tests piped to tail on Linux and macOS, and flags incomplete results from head.
 - 2026-12-28 The agent shortens Bun, npm, pnpm and Yarn Classic reports while keeping package versions, dependency nesting and warnings.
 - 2026-12-28 The agent shortens Git branch, worktree, stash and tree listings and removes repeated paths from git show HEAD while keeping all patch context.

@@ -1,4 +1,4 @@
-import { Folder, FolderPlus, GitBranch, GitFork, Trash2, X } from "../../icons";
+import { Folder, FolderOpen, FolderPlus, GitBranch, GitFork, Trash2, X } from "../../icons";
 import { Dropdown } from "../../ui/Dropdown";
 import type { RecentFolder } from "../../../lib/chat/chat";
 import type { BranchRef } from "../../../lib/workspace/git";
@@ -7,6 +7,8 @@ import { t, useT } from "../../../lib/ui/i18n";
 
 /** Not a path: no folder is called this. */
 const PICK = "\u0000pick";
+/** The folderless choice's value — likewise no folder's path. */
+const FOLDERLESS = "\u0000folderless";
 
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
@@ -61,6 +63,12 @@ type Props = {
       chosen here, and its branch is left to Overview — a new chat is where a
       folder and a branch are picked. */
   folderFixed?: boolean;
+  /** This chat works in its own session directory, not a project folder. */
+  folderless?: boolean;
+  /** Before the first message: choose the folderless session directory. */
+  onPickFolderless?: () => void;
+  /** Started folderless chat: show its session directory in the OS file manager. */
+  onRevealFolder?: () => void;
 };
 
 /** Where the next message will be worked on: the folder, and for a new chat its branch. Sits
@@ -77,6 +85,9 @@ export function FolderTab({
   worktreeOf = null,
   branchPicker,
   folderFixed = false,
+  folderless = false,
+  onPickFolderless,
+  onRevealFolder,
 }: Props) {
   useT();
   const shownBranch = branch || "";
@@ -84,16 +95,23 @@ export function FolderTab({
   return (
     <div className={`folder-tab${path ? "" : " no-folder"}`} data-tour="folder">
       <Dropdown
-        locked={folderFixed && !!path}
+        locked={folderFixed && (folderless || path !== null)}
         title={
-          (folderFixed && path ? t("ui.composer.folder.fixed", { path }) : null) ??
-          (path && worktreeOf
-            ? t("ui.composer.folder.worktree_title", { parent: worktreeOf, path })
-            : (path ?? t("ui.composer.folder.empty")))
+          folderless
+            ? t("ui.shell.folderless_chats")
+            : ((folderFixed && path ? t("ui.composer.folder.fixed", { path }) : null) ??
+              (path && worktreeOf
+                ? t("ui.composer.folder.worktree_title", { parent: worktreeOf, path })
+                : (path ?? t("ui.composer.folder.empty"))))
         }
         heading={t("ui.composer.folder.heading")}
         label={
-          path && worktreeOf ? (
+          folderless ? (
+            <span className="folder-tab-name">
+              <Folder size={13} />
+              <span className="folder-tab-text">{t("ui.shell.folderless_chats")}</span>
+            </span>
+          ) : path && worktreeOf ? (
             // Named after the repository it belongs to: the worktree's own
             // folder name says no more than the branch beside it.
             <span className="folder-tab-name in-worktree">
@@ -108,7 +126,7 @@ export function FolderTab({
             </span>
           )
         }
-        value={path ?? ""}
+        value={folderless ? FOLDERLESS : (path ?? "")}
         options={[
           ...folderOptions(recent).map(({ worktree, ...row }) => {
             if (worktree && onRemoveWorktree) {
@@ -135,10 +153,17 @@ export function FolderTab({
               },
             };
           }),
+          ...(!folderFixed && (onPickFolderless || folderless) ? [{ value: FOLDERLESS, label: t("ui.shell.folderless_chats") }] : []),
           { value: PICK, label: t("ui.composer.folder.open") },
         ]}
-        onPick={(value) => (value === PICK ? onPickFolder() : value !== path && onOpenFolder(value))}
+        onPick={(value) => (value === FOLDERLESS ? onPickFolderless?.() : value === PICK ? onPickFolder() : value !== path && onOpenFolder(value))}
       />
+      {folderless && folderFixed && onRevealFolder && (
+        <button type="button" className="folder-tab-reveal" title={t("ui.composer.folder.open_artifacts")} aria-label={t("ui.composer.folder.open_artifacts")} onClick={onRevealFolder}>
+          <FolderOpen size={13} />
+          <span>{t("ui.composer.folder.open_artifacts_short")}</span>
+        </button>
+      )}
       {branchShown && branchPicker && (
         <Dropdown
           // Openable even while a turn locks switching: the worktree rows are

@@ -48,15 +48,25 @@ fn view(config: McpConfig, servers: &McpServers, cwd: Option<&Path>) -> Result<M
     })
 }
 
-/// A change stops what it switched off or changed at once; what it added
-/// starts with the next Agent or Analyst turn.
+/// The pool key the tab and the `/` menu act on. A folderless chat's turns
+/// share one pool keyed `agent-chats` (`mcp_root_for`), so the UI reads and
+/// starts that same key — the app's own, never a window path (invariant 1).
+/// Otherwise the open folder `workspace` names; `None` for a Chat-mode window
+/// or a folder since closed.
+fn mcp_cwd(state: &AgentState, workspace: &Option<String>, folderless: bool) -> Result<Option<std::path::PathBuf>, UiError> {
+    if folderless {
+        return Ok(Some(crate::infra::stores::agent_chat_dir::root_dir()?));
+    }
+    state.ui_workspace(workspace)
+}
+
 /// The folder whose rows the tab shows: `None` for a Chat-mode window, and
 /// for a folder no longer open — a close the window has not heard of yet.
 /// The file is the user's and is written either way; only the rows' state
 /// is per folder, and a closed one has none (invariant 1 holds: nothing is
 /// read for a folder outside the registry).
-fn shown_folder(state: &AgentState, workspace: &Option<String>) -> Option<std::path::PathBuf> {
-    state.ui_workspace(workspace).ok().flatten()
+fn shown_folder(state: &AgentState, workspace: &Option<String>, folderless: bool) -> Option<std::path::PathBuf> {
+    mcp_cwd(state, workspace, folderless).ok().flatten()
 }
 
 /// Called once a start for `root` is over: a close that ran meanwhile took
@@ -69,7 +79,9 @@ fn unless_closed(state: &AgentState, servers: &McpServers, root: &Path) {
     }
 }
 
-/// In every open folder: the file is one for all of them.
+/// A change stops what it switched off or changed at once; what it added
+/// starts with the next Agent or Analyst turn. In every open folder: the
+/// file is one for all of them.
 fn changed(config: McpConfig, servers: &McpServers, cwd: Option<&Path>) -> Result<McpView, UiError> {
     servers.prune(&config);
     view(config, servers, cwd)
@@ -80,10 +92,11 @@ fn changed(config: McpConfig, servers: &McpServers, cwd: Option<&Path>) -> Resul
 #[tauri::command]
 pub fn mcp_config_get(
     workspace: Option<String>,
+    folderless: bool,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
 ) -> Result<McpView, UiError> {
-    let cwd = shown_folder(&state, &workspace);
+    let cwd = shown_folder(&state, &workspace, folderless);
     view(mcp_config::load().map_err(UiError::from)?, &servers, cwd.as_deref())
 }
 
@@ -91,10 +104,11 @@ pub fn mcp_config_get(
 pub fn mcp_config_save(
     text: String,
     workspace: Option<String>,
+    folderless: bool,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
 ) -> Result<McpView, UiError> {
-    let cwd = shown_folder(&state, &workspace);
+    let cwd = shown_folder(&state, &workspace, folderless);
     changed(mcp_config::save_text(&text).map_err(UiError::from)?, &servers, cwd.as_deref())
 }
 
@@ -103,10 +117,11 @@ pub fn mcp_server_set_enabled(
     name: String,
     enabled: bool,
     workspace: Option<String>,
+    folderless: bool,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
 ) -> Result<McpView, UiError> {
-    let cwd = shown_folder(&state, &workspace);
+    let cwd = shown_folder(&state, &workspace, folderless);
     changed(mcp_config::set_enabled(&name, enabled).map_err(UiError::from)?, &servers, cwd.as_deref())
 }
 
@@ -118,10 +133,11 @@ pub fn mcp_tool_set_shown(
     tool: String,
     shown: bool,
     workspace: Option<String>,
+    folderless: bool,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
 ) -> Result<McpView, UiError> {
-    let cwd = shown_folder(&state, &workspace);
+    let cwd = shown_folder(&state, &workspace, folderless);
     changed(mcp_config::set_tool_shown(&server, &tool, shown).map_err(UiError::from)?, &servers, cwd.as_deref())
 }
 
@@ -135,17 +151,20 @@ pub fn mcp_tool_set_shown(
 pub async fn mcp_server_connect(
     name: String,
     workspace: Option<String>,
+    folderless: bool,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
 ) -> Result<McpView, UiError> {
-    let workspace = state
-        .ui_workspace(&workspace)?
+    let workspace = mcp_cwd(&state, &workspace, folderless)?
         .ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     let (servers, state) = (Arc::clone(&servers), Arc::clone(&state));
     tauri::async_runtime::spawn_blocking(move || {
         let config = mcp_config::load().map_err(UiError::from)?;
         servers.connect(&name, &config, &workspace);
-        unless_closed(&state, &servers, &workspace);
+        // The shared folderless pool has no folder to close: it lives until quit.
+        if !folderless {
+            unless_closed(&state, &servers, &workspace);
+        }
         view(config, &servers, Some(&workspace))
     })
     .await
@@ -168,10 +187,11 @@ pub struct McpPromptItem {
 #[tauri::command]
 pub fn mcp_prompts(
     workspace: Option<String>,
+    folderless: bool,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
 ) -> Result<Vec<McpPromptItem>, UiError> {
-    let workspace = state.ui_workspace(&workspace)?;
+    let workspace = mcp_cwd(&state, &workspace, folderless)?;
     Ok(workspace.map_or_else(Vec::new, |root| prompt_items(&servers, &root)))
 }
 
@@ -185,17 +205,20 @@ pub fn mcp_prompts(
 #[tauri::command]
 pub async fn mcp_prompts_start(
     workspace: Option<String>,
+    folderless: bool,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
 ) -> Result<Vec<McpPromptItem>, UiError> {
-    let workspace = state
-        .ui_workspace(&workspace)?
+    let workspace = mcp_cwd(&state, &workspace, folderless)?
         .ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     let (servers, state) = (Arc::clone(&servers), Arc::clone(&state));
     tauri::async_runtime::spawn_blocking(move || {
         if let Ok(config) = mcp_config::load() {
             servers.for_turn(&config, &workspace, &|| false);
-            unless_closed(&state, &servers, &workspace);
+            // The shared folderless pool has no folder to close: it lives until quit.
+            if !folderless {
+                unless_closed(&state, &servers, &workspace);
+            }
         }
         prompt_items(&servers, &workspace)
     })
@@ -215,11 +238,11 @@ pub async fn mcp_prompt_get(
     name: String,
     typed: String,
     workspace: Option<String>,
+    folderless: bool,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
 ) -> Result<String, UiError> {
-    let workspace = state
-        .ui_workspace(&workspace)?
+    let workspace = mcp_cwd(&state, &workspace, folderless)?
         .ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     let servers = Arc::clone(&servers);
     tauri::async_runtime::spawn_blocking(move || servers.get_prompt(&server, &name, &typed, &workspace).map_err(UiError::raw))
@@ -294,11 +317,11 @@ mod tests {
             let shown = Some(root.display().to_string());
 
             state.register_open(root.clone());
-            tauri::async_runtime::block_on(mcp_server_connect("a".into(), shown.clone(), app.state(), app.state())).unwrap();
+            tauri::async_runtime::block_on(mcp_server_connect("a".into(), shown.clone(), false, app.state(), app.state())).unwrap();
             assert_eq!(servers.state("a", &config.mcp_servers["a"], &root), McpServerState::NotStarted, "the tab's start");
 
             state.register_open(root.clone());
-            tauri::async_runtime::block_on(mcp_prompts_start(shown, app.state(), app.state())).unwrap();
+            tauri::async_runtime::block_on(mcp_prompts_start(shown, false, app.state(), app.state())).unwrap();
             assert_eq!(servers.state("a", &config.mcp_servers["a"], &root), McpServerState::NotStarted, "the menu's start");
         });
     }
@@ -315,9 +338,36 @@ mod tests {
             app.manage(Arc::new(McpServers::new(Arc::new(|_, _, _| Ok(Arc::new(Idle) as Arc<dyn McpClient>)), Arc::new(|_| {}))));
             let gone = Some(crate::testing::temp_dir("cmd-mcp-stale-root").display().to_string());
 
-            let saved = mcp_server_set_enabled("a".into(), false, gone, app.state(), app.state()).unwrap();
+            let saved = mcp_server_set_enabled("a".into(), false, gone, false, app.state(), app.state()).unwrap();
             assert!(!saved.servers[0].enabled);
             assert!(mcp_config::load().unwrap().mcp_servers["a"].disabled, "written");
+        });
+    }
+
+    /// A folderless chat's tab and `/` menu act on the shared `agent-chats`
+    /// pool: with no folder open, connect starts it (and does not stop it as
+    /// a closed folder's), the rows show it running, and prompts start too.
+    #[test]
+    fn a_folderless_chat_reads_and_starts_the_shared_pool() {
+        use tauri::Manager;
+        crate::testing::with_app_dir("cmd-mcp-folderless", || {
+            let config = mcp_config::save_text(r#"{"mcpServers":{"a":{"command":"x"}}}"#).unwrap();
+            let app = tauri::test::mock_app();
+            let state = Arc::new(AgentState::default());
+            let servers = Arc::new(McpServers::new(Arc::new(|_, _, _| Ok(Arc::new(Idle) as Arc<dyn McpClient>)), Arc::new(|_| {})));
+            app.manage(Arc::clone(&state));
+            app.manage(Arc::clone(&servers));
+            let root = crate::infra::stores::agent_chat_dir::root_dir().unwrap();
+            let running = McpServerState::Running { tools: vec![], instructions: None };
+
+            // No folder is open: connect used to refuse with NoFolderOpen.
+            tauri::async_runtime::block_on(mcp_server_connect("a".into(), None, true, app.state(), app.state())).unwrap();
+            assert_eq!(servers.state("a", &config.mcp_servers["a"], &root), running, "started, and not stopped as a closed folder's");
+            assert_eq!(mcp_config_get(None, true, app.state(), app.state()).unwrap().servers[0].state, running, "the tab sees the shared pool");
+            assert_eq!(mcp_config_get(None, false, app.state(), app.state()).unwrap().servers[0].state, McpServerState::NotStarted, "no folder, no folderless: nothing runs");
+
+            tauri::async_runtime::block_on(mcp_prompts_start(None, true, app.state(), app.state())).unwrap();
+            assert_eq!(servers.state("a", &config.mcp_servers["a"], &root), running, "the menu's start keeps the shared pool");
         });
     }
 

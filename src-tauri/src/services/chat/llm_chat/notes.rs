@@ -96,7 +96,12 @@ pub(super) fn restore_standing(history: &mut Vec<LlmMessage>, turn: &Turn) {
     // of, and the checkout to keep out of — is said here.
     let folder = match turn.place {
         Place::Folder { scope, .. } => {
-            let now = prompt::folder_block(scope.root(), turn.worktree_of, turn.place.worktree_base());
+            let now = prompt::folder_block(
+                scope.root(),
+                turn.worktree_of,
+                turn.place.worktree_base(),
+                crate::infra::stores::agent_chat_dir::is_session_dir(scope.root()),
+            );
             // A snapshot with no place in it names the live folder in the
             // prompt too ([`super::round::turn_context`]), so there is nothing
             // to say about it.
@@ -107,6 +112,7 @@ pub(super) fn restore_standing(history: &mut Vec<LlmMessage>, turn: &Turn) {
                     std::path::Path::new(&frozen.folder.workspace),
                     frozen.folder.worktree_of.as_deref().map(std::path::Path::new),
                     frozen.folder.worktree_base.as_deref(),
+                    frozen.folder.scratch,
                 )
             };
             Some((was, now))

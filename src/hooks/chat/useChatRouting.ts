@@ -36,16 +36,15 @@ export function useChatRouting({
   notify,
   focusComposer,
   leavePage,
-  giveBack,
   worktreeMain,
   pullRequestsOn,
   openPlan,
   askWorktreeRemoval,
 }: {
   agentMode: boolean;
-  agent: Pick<ReturnType<typeof useAgentTurn>, "chatId" | "turn" | "open" | "reset" | "send" | "compact" | "compacting">;
+  agent: Pick<ReturnType<typeof useAgentTurn>, "chatId" | "turn" | "open" | "reset" | "send" | "compact" | "compacting" | "setDraftFolderless">;
   plain: Pick<ReturnType<typeof usePlainChat>, "open" | "newChat">;
-  history: Pick<ReturnType<typeof useChatHistory>, "chats" | "folderOf">;
+  history: Pick<ReturnType<typeof useChatHistory>, "chats" | "folderOf" | "folderlessIds" | "folderlessChats">;
   workspace: Pick<ReturnType<typeof useWorkspace>, "path" | "open" | "pick" | "close">;
   folderSwitch: Pick<ReturnType<typeof useFolderSwitch>, "guard">;
   conversation: { value: ConversationMode; pick: (mode: ConversationMode) => Promise<string | null> };
@@ -69,6 +68,15 @@ export function useChatRouting({
   // `continue` is the user's press on the worktree offer: the chat goes on
   // with its work in the new worktree once it is on screen.
   const [pendingChat, setPendingChat] = useState<PendingChat | null>(null);
+  // An unsaved draft chosen to work without a folder while a project may stay
+  // open in the window. `newChat` and `selectChat` clear it, and so does a
+  // folder opening from outside this draft.
+  const [folderlessDraft, setFolderlessDraft] = useState(false);
+  const setDraftFolderless = agent.setDraftFolderless;
+  useEffect(() => {
+    setDraftFolderless(false);
+    setFolderlessDraft(false);
+  }, [workspace.path, setDraftFolderless]);
   // What is waiting now, read when the open lands: by then it may already be
   // another chat's.
   const pendingNow = useRef(pendingChat);
@@ -98,7 +106,12 @@ export function useChatRouting({
   // the right panel and the next new chat follow the chat on screen.
   const selectChat = (id: string, folder: string | null = agentMode ? history.folderOf(id) : null) => {
     leavePage();
-    if (agentMode && folder && folder !== workspace.path) {
+    setDraftFolderless(false);
+    setFolderlessDraft(false);
+    // A folderless chat lives in its session directory: its folder never
+    // opens in the window, and an open project folder stays open behind it.
+    const folderless = agentMode && history.folderlessIds.includes(id);
+    if (agentMode && !folderless && folder && folder !== workspace.path) {
       return void folderSwitch.guard(() => {
         const placed: PendingChat = { id, path: folder };
         setPendingChat(placed);
@@ -119,6 +132,8 @@ export function useChatRouting({
   const newChat = () => {
     leavePage();
     setPendingChat(null);
+    setDraftFolderless(false);
+    setFolderlessDraft(false);
     if (!agentMode) {
       if (!plain.newChat()) return notify(STAY());
       return focusComposer();
@@ -131,9 +146,35 @@ export function useChatRouting({
   // one the folder becomes active, and its change starts the thread afresh.
   const newChatIn = (folder: string) => {
     setPendingChat(null);
+    setDraftFolderless(false);
+    setFolderlessDraft(false);
     if (folder === workspace.path) return newChat();
     leavePage();
     void folderSwitch.guard(() => void workspace.open(folder));
+  };
+
+  // The sidebar section's «+»: a fresh thread marked folderless before its
+  // first message, leaving every open project folder open behind it.
+  const newFolderlessChat = () => {
+    leavePage();
+    setPendingChat(null);
+    if (!agent.reset()) return notify(STAY());
+    agent.setDraftFolderless(true);
+    setFolderlessDraft(true);
+    focusComposer();
+  };
+
+  // FolderTab's «Без папки» before the first message: only marks this draft,
+  // without resetting the thread or opening/closing any folder.
+  const pickFolderlessDraft = () => {
+    if (agent.setDraftFolderless(true)) setFolderlessDraft(true);
+  };
+
+  // Picking a project folder for a draft that was marked folderless — or one
+  // whose session is still marked even though the routing flag is not.
+  const clearFolderlessDraft = () => {
+    setDraftFolderless(false);
+    setFolderlessDraft(false);
   };
 
   // The window the meter is drawn against.
@@ -148,16 +189,13 @@ export function useChatRouting({
     if (folded !== true) notify(typeof folded === "string" ? folded : t("ui.chat.nothing_to_fold"));
   };
 
-  // Asking before the first message rather than refusing it — and then sending
-  // it: the composer has already cleared the box, so anything not sent here is
-  // typed twice.
+  // No folder picker here: with no project folder (or a folderless draft/chat)
+  // the message goes to the chat's own session directory — nothing typed is
+  // returned for a picker closed, and `FolderTab` is where a folder is chosen.
   // `command`, when given, is what the model gets in place of `text` — a `/`
   // command's prompt — with the reply language said at its end.
   const send = async (text: string, command?: string, images: ImagePart[] = []) => {
     const sent = command === undefined ? undefined : withLanguageReminder(command, replyLanguage);
-    // The composer has already cleared the box: a picker closed without a
-    // folder gives the message back rather than losing it.
-    if (!workspace.path && !(await workspace.pick())) return giveBack(text, images);
     agent.send(text, sent, images);
   };
 
@@ -234,7 +272,7 @@ export function useChatRouting({
   // on disk can be written out — a turn saves when it comes to rest, so this
   // exports everything up to the one still running.
   const exportOpenChat = async () => {
-    const chat = history.chats.find((one) => one.id === agent.chatId);
+    const chat = [...history.chats, ...history.folderlessChats].find((one) => one.id === agent.chatId);
     if (!chat) return notify(t("ui.chat.nothing_to_export"));
     const path = await pickSavePath(chat.title, "md");
     if (!path) return;
@@ -246,5 +284,20 @@ export function useChatRouting({
     }
   };
 
-  return { pendingChat, pendingChatOpened, selectChat, newChat, newChatIn, send, pickOffer, implement, exportOpenChat, compactNow };
+  return {
+    pendingChat,
+    pendingChatOpened,
+    selectChat,
+    newChat,
+    newChatIn,
+    newFolderlessChat,
+    folderlessDraft,
+    pickFolderlessDraft,
+    clearFolderlessDraft,
+    send,
+    pickOffer,
+    implement,
+    exportOpenChat,
+    compactNow,
+  };
 }

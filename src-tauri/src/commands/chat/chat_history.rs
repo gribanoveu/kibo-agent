@@ -37,6 +37,18 @@ pub async fn chat_list(
     blocking(move || chat_store::list(&workspace.display().to_string())).await
 }
 
+/// Folderless chats (direct children of `<app_dir>/agent-chats`) in the
+/// sidebar's order. Takes no folder from the window: the store's own root
+/// decides what belongs here.
+#[tauri::command]
+pub async fn chat_list_folderless() -> Result<Vec<ChatSummary>, UiError> {
+    blocking(|| {
+        let root = crate::infra::stores::agent_chat_dir::root_dir().map_err(UiError::from)?;
+        chat_store::list_folderless(&root).map_err(UiError::from)
+    })
+    .await
+}
+
 /// One conversation, restored. A turn that died with the app left its
 /// journal: with no turn of this chat running, the journal is replayed over
 /// the record and saved back at once (`services::chat::chat_recovery`). A turn that
@@ -151,11 +163,13 @@ pub async fn chat_save(
     branched_from: Option<String>,
     workspace: Option<String>,
     turn_id: Option<String>,
+    folderless: bool,
 ) -> Result<ChatSummary, UiError> {
     // A background chat still saves under its own checkout, even if another
     // chat has since opened a different folder in the window; a new one under
-    // the folder it was typed in (`workspace`).
-    let (workspace, _) = state.chat_workspace_in(&id, workspace.as_deref())?;
+    // the folder it was typed in (`workspace`), or — for `folderless` — in its
+    // own session directory.
+    let (workspace, _) = state.chat_workspace_in(&id, workspace.as_deref(), folderless)?;
     let session = state.session(&id);
     blocking(move || {
         // Read here, beside the write, not before the queue: the next turn
@@ -315,14 +329,54 @@ pub async fn chat_delete(
 ) -> Result<(), UiError> {
     let state = Arc::clone(&state);
     let processes = Arc::clone(&processes);
-    blocking(move || {
-        cleanup_worktree(&id, &state)?;
-        crate::services::chat::plain_chat::delete_chat(&id, &processes).map_err(UiError::from)
-    })
-    .await?;
+    blocking(move || delete_chat_with_state(&state, &processes, &id)).await?;
     // Its HTTP drafts went with it: the page reads them again.
     crate::commands::pages::http::http_event_sink(&app)(crate::domain::pages::http_client::HttpChanged);
     Ok(())
+}
+
+/// The body of `chat_delete` with a state a test builds without an `AppHandle`.
+pub(crate) fn delete_chat_with_state(
+    state: &AgentState,
+    processes: &crate::infra::process::background::Processes,
+    id: &str,
+) -> Result<(), UiError> {
+    cleanup_worktree(id, state)?;
+    crate::services::chat::plain_chat::delete_chat(id, processes).map_err(UiError::from)?;
+    // Forget "Always allow" answers of this chat's own session directory
+    // (built from root_dir and id, never the deleted row's workspace).
+    if let Ok(root) = crate::infra::stores::agent_chat_dir::root_dir() {
+        state.forget_session_dir(&root.join(id));
+    }
+    Ok(())
+}
+
+/// The session folder of a folderless chat to show in the system's file
+/// manager: resolved through `chat_workspace` like the turn's own tools, and
+/// checked to be under `agent-chats` rather than an open project folder.
+fn folderless_folder_to_reveal(state: &AgentState, chat_id: &str) -> Result<std::path::PathBuf, UiError> {
+    let (root, _) = state.chat_workspace(chat_id)?;
+    if !crate::infra::stores::agent_chat_dir::is_session_dir(&root) {
+        return Err(crate::domain::workspace::workspace::WorkspaceError::CannotUse {
+            path: root.display().to_string(),
+            reason: "only a chat without a folder has a session folder to open".to_string(),
+        }
+        .into());
+    }
+    Ok(root)
+}
+
+/// Opens a folderless chat's own working folder in Finder or Explorer — the
+/// folder itself, its contents shown, not selected in its parent.
+/// Takes only the chat id — a path from the window is never opened here.
+#[tauri::command]
+pub async fn chat_reveal_folder(chat_id: String, state: State<'_, Arc<AgentState>>) -> Result<(), UiError> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let folder = folderless_folder_to_reveal(&state, &chat_id)?;
+        tauri_plugin_opener::open_path(folder, None::<&str>).map_err(UiError::raw)
+    })
+    .await
 }
 
 /// A clean, unshared worktree no folder of the window is open in (F-8) can
@@ -363,6 +417,25 @@ mod tests {
     use crate::domain::chat::turn::PausedTurn;
     use crate::testing::temp_dir;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn chat_list_folderless_reads_the_session_root_without_a_window_folder() {
+        crate::testing::with_app_dir("cmd-chat-list-folderless", || {
+            let root = crate::infra::stores::agent_chat_dir::root_dir().unwrap();
+            let direct = root.join("s-one");
+            let nested = root.join("nest").join("s-deep");
+            for (id, ws) in [
+                ("s-one", direct.display().to_string()),
+                ("s-deep", nested.display().to_string()),
+                ("p-proj", "/repo".to_string()),
+            ] {
+                chat_store::save(id, &ws, &[LlmMessage::user("hi")], &serde_json::json!([{ "kind": "user", "id": "u0", "text": "hi" }]), &[], None, None, None).unwrap();
+            }
+
+            let listed = tauri::async_runtime::block_on(chat_list_folderless()).unwrap();
+            assert_eq!(listed.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["s-one"]);
+        });
+    }
 
     /// A card waiting for its answer: the checkpoint a pause leaves in the
     /// chat's handle, with the turn its resume goes on writing.
@@ -409,6 +482,52 @@ mod tests {
     fn moved(id: &str, root: &Path, state: &AgentState) -> PathBuf {
         save_agent(id, root);
         PathBuf::from(move_to_worktree(id, None, state).unwrap())
+    }
+
+    /// `chat_delete` forgets the deleted chat's session "Always allow" answers
+    /// (keyed from `root_dir` + id) and removes the folder through `delete_chat`.
+    #[test]
+    fn chat_delete_forgets_session_allow_always_and_removes_session_folder() {
+        crate::testing::with_app_dir("chat-delete-cmd-session", || {
+            let state = crate::commands::agents::agent_state::AgentState::default();
+            let processes = crate::infra::process::background::Processes::default();
+            let session = crate::infra::stores::agent_chat_dir::ensure("fl-del-cmd").unwrap();
+            std::fs::write(session.join("a.txt"), "bye").unwrap();
+            chat_store::save("fl-del-cmd", &session.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            state.allow_always(&session, "writeFile").unwrap();
+            assert_eq!(state.approval(&session, Some("fl-del-cmd")).always_allowed.len(), 1);
+
+            delete_chat_with_state(&state, &processes, "fl-del-cmd").unwrap();
+
+            assert!(!session.exists(), "session folder removed on chat_delete");
+            assert!(chat_store::load("fl-del-cmd").is_err(), "chat row deleted");
+            assert!(state.approval(&session, Some("fl-del-cmd")).always_allowed.is_empty(), "chat_delete forgot allow_always of session dir");
+        });
+    }
+
+    /// `chat_reveal_folder` resolves only a session folder: saved folderless,
+    /// unsaved folderless after its home is pinned, and refuses project chats.
+    #[test]
+    fn reveal_folder_target_is_only_the_chats_session_folder() {
+        crate::testing::with_app_dir("chat-reveal-target", || {
+            let state = crate::commands::agents::agent_state::AgentState::default();
+            let proj = crate::infra::paths::canonicalize_plain(&crate::testing::temp_dir("reveal-proj")).unwrap();
+            state.set_workspace_for_test(proj.clone());
+            state.register_open(proj.clone());
+
+            let session = crate::infra::stores::agent_chat_dir::ensure("fl-rev-saved").unwrap();
+            chat_store::save("fl-rev-saved", &session.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            assert_eq!(folderless_folder_to_reveal(&state, "fl-rev-saved").unwrap(), session);
+
+            // Unsaved folderless chat with its home pinned by the first turn.
+            let (pinned, _) = state.chat_workspace_in("fl-rev-unsaved", None, true).unwrap();
+            state.session("fl-rev-unsaved").home.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| pinned.clone());
+            assert_eq!(folderless_folder_to_reveal(&state, "fl-rev-unsaved").unwrap(), pinned);
+
+            // A project chat is refused: never reveal an open project through this command.
+            chat_store::save("proj-rev-chat", &proj.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            assert!(folderless_folder_to_reveal(&state, "proj-rev-chat").is_err());
+        });
     }
 
     #[test]
@@ -857,6 +976,7 @@ mod tests {
                 None,
                 None,
                 None,
+                false,
             ))
             .unwrap();
             assert_eq!(chat_store::journal_entries("c1").unwrap().len(), 1, "the pause's journal stays");
@@ -874,6 +994,7 @@ mod tests {
                 None,
                 None,
                 Some("c1/turn-1".into()),
+                false,
             ))
             .unwrap();
             assert!(chat_store::journal_entries("c1").unwrap().is_empty());
@@ -911,6 +1032,7 @@ mod tests {
                 None,
                 None,
                 Some("c1/turn-1".into()),
+                false,
             ))
             .unwrap();
             assert_eq!(chat_store::journal_message_count("c1", "c1/turn-1").unwrap(), 0, "the ended turn folded");
@@ -947,7 +1069,7 @@ mod tests {
             };
             crate::infra::stores::settings_store::save(&settings("a")).unwrap();
             let save = || tauri::async_runtime::block_on(chat_save(
-                app.state(), "c1".into(), vec![LlmMessage::user("go")], serde_json::json!([]), vec![], None, None, None, None,
+                app.state(), "c1".into(), vec![LlmMessage::user("go")], serde_json::json!([]), vec![], None, None, None, None, false,
             )).unwrap();
 
             save();
@@ -994,6 +1116,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ));
             let Ok(crate::domain::chat::turn::ChatStreamOutcome::PendingApproval(_)) = paused else {
                 panic!("expected a pause: {paused:?}")
@@ -1135,6 +1258,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ));
             assert!(matches!(paused, Ok(crate::domain::chat::turn::ChatStreamOutcome::PendingApproval(_))), "{paused:?}");
 

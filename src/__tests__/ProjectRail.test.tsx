@@ -27,6 +27,26 @@ test("switches to a project's last viewed chat, skipping archived chats; the cur
   expect(calls).toEqual(["history /app/kibo-agent", "/app/server/d", "/app/kibo-agent/b", "new /app/new", "add"]);
 });
 
+test("no tile is drawn for a null path, and projects stay unpressed with activeFolder null while keeping signals", () => {
+  render(
+    <ProjectRail
+      projects={[...projects, { path: null, chats: [chat("fl")] }]}
+      activeFolder={null}
+      activeChat="fl"
+      activity={{ a: "running" }}
+      onSelect={() => {}}
+      onNew={() => {}}
+      onHistory={() => {}}
+      onAdd={() => {}}
+    />,
+  );
+  // `.project-tile` is also the «Open folder» button's class (`project-tile add`).
+  expect(document.querySelectorAll(".project-tile:not(.add)")).toHaveLength(3);
+  const tile = screen.getByRole("button", { name: "/app/kibo-agent" });
+  expect(tile.getAttribute("aria-pressed")).toBe("false");
+  expect(tile.querySelector(".project-signal.running")).toBeTruthy();
+});
+
 test("approval takes priority over a running chat in the same project", () => {
   render(<ProjectRail projects={projects} activeFolder={null} activeChat={null}
     activity={{ a: "running", b: "awaitingApproval" }}
@@ -67,6 +87,47 @@ test("the project menu moves and closes the requested project without selecting 
   fireEvent.click(item(/Close project/));
   expect(calls).toEqual(["/app/kibo-agent 1", "/app/new -1", "close /app/server"]);
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("the folderless tile lights when active and opens history; inactive it selects a chat; its + starts one", () => {
+  const calls: string[] = [];
+  const view = (active: boolean) => (
+    <ProjectRail projects={projects} activeFolder={null} activeChat={active ? "fl" : null} activity={{ fl: "running" }}
+      onSelect={() => {}} onNew={() => {}} onHistory={() => {}} onAdd={() => {}}
+      folderless={{ chats: [chat("fl")], active }}
+      onNewFolderless={() => calls.push("new folderless")}
+      onSelectFolderless={(id) => calls.push("select " + id)}
+      onHistoryFolderless={() => calls.push("history folderless")} />
+  );
+  const { rerender } = render(view(true));
+  const tile = screen.getByRole("button", { name: "No folder" });
+  expect(tile.getAttribute("aria-pressed")).toBe("true");
+  expect(tile.querySelector(".project-signal.running")).toBeTruthy();
+  fireEvent.click(tile);
+  fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+  expect(calls).toEqual(["history folderless", "new folderless"]);
+  rerender(view(false));
+  expect(screen.getByRole("button", { name: "No folder" }).getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "No folder" }));
+  expect(calls).toEqual(["history folderless", "new folderless", "select fl"]);
+});
+
+test("an active folderless draft shows the tile with no saved chats; clicking opens history", () => {
+  const calls: string[] = [];
+  render(<ProjectRail projects={projects} activeFolder={null} activeChat={null} activity={{}}
+    onSelect={() => {}} onNew={() => {}} onHistory={() => {}} onAdd={() => {}}
+    folderless={{ chats: [], active: true }}
+    onNewFolderless={() => calls.push("new")} onSelectFolderless={() => calls.push("select")}
+    onHistoryFolderless={() => calls.push("history")} />);
+  fireEvent.click(screen.getByRole("button", { name: "No folder" }));
+  expect(calls).toEqual(["history"]);
+});
+
+test("no folderless tile when there are no folderless chats and none is active", () => {
+  render(<ProjectRail projects={projects} activeFolder={null} activeChat={null} activity={{}}
+    onSelect={() => {}} onNew={() => {}} onHistory={() => {}} onAdd={() => {}}
+    folderless={{ chats: [], active: false }} onNewFolderless={() => {}} />);
+  expect(screen.queryByRole("button", { name: "No folder" })).toBeNull();
 });
 
 /// A worktree is a folder of its own in the rail: marked as one, and removable

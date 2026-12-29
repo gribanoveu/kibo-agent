@@ -19,6 +19,8 @@ mock.module("@tauri-apps/api/core", () => ({
     switch (command) {
       case "chat_list":
         return Promise.resolve(chats.map((c) => ({ ...c })));
+      case "chat_list_folderless":
+        return Promise.resolve([]);
       case "chat_group_list":
         return Promise.resolve(groups.map((g) => ({ ...g })));
       case "chat_group_create": {

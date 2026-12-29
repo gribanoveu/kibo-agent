@@ -27,6 +27,9 @@ pub struct FrozenFolder {
     pub workspace: String,
     pub worktree_of: Option<String>,
     pub worktree_base: Option<String>,
+    /// A chat's own working folder in the app's data directory (Agent without
+    /// an open folder), not a project folder: the prompt describes it as such.
+    pub scratch: bool,
 }
 
 /// One chat's snapshot, taken by its first turn and never retaken: the files
@@ -71,6 +74,7 @@ mod tests {
                 workspace: "/repo".into(),
                 worktree_of: Some("/main".into()),
                 worktree_base: Some("main".into()),
+                scratch: false,
             },
             skills: vec![Skill {
                 meta: SkillMeta { name: "release".into(), description: "Ship a version".into() },
@@ -107,5 +111,18 @@ mod tests {
 
         let empty: Frozen = serde_json::from_str(r#"{"folder":{}}"#).unwrap();
         assert_eq!(empty.folder, FrozenFolder::default(), "a place with nothing in it reads as no place");
+    }
+
+    /// `scratch` added later: an older snapshot's folder reads as not scratch,
+    /// and a scratch one survives a round trip.
+    #[test]
+    fn a_folder_without_scratch_reads_as_not_scratch() {
+        let older: Frozen = serde_json::from_str(r#"{"folder":{"workspace":"/repo"}}"#).unwrap();
+        assert!(!older.folder.scratch);
+
+        let scratch = FrozenFolder { workspace: "/data/agent-chats/c1".into(), scratch: true, ..Default::default() };
+        let text = serde_json::to_string(&scratch).unwrap();
+        assert_eq!(serde_json::from_str::<FrozenFolder>(&text).unwrap(), scratch);
+        assert!(scratch.scratch);
     }
 }

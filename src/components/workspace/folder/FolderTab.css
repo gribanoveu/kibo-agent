@@ -65,6 +65,25 @@
 .folder-tab-branch svg {
   flex: none;
 }
+/* Started without a project folder: opens the session directory in the file manager. */
+.folder-tab-reveal {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  font: inherit;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.folder-tab-reveal:hover {
+  color: var(--text);
+}
 .folder-tab-branch span {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -574,7 +574,7 @@ describe("holding the chosen mode", () => {
     const { setApprovalMode } = await import("../lib/chat/chat");
     await setApprovalMode("full", "c1");
     expect(calls).toEqual([
-      { command: "approval_set_mode", args: { mode: "full", chatId: "c1" } },
+      { command: "approval_set_mode", args: { mode: "full", chatId: "c1", folderless: false } },
     ]);
   });
 });

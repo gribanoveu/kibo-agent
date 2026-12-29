@@ -265,9 +265,11 @@ export async function startChat(
   plan: string | null = null,
   /** The folder a new chat was typed in; ignored once the chat is saved or its turn has started. */
   workspace: string | null = null,
+  /** Start in the chat's own session directory instead of an open project folder. */
+  folderless: boolean = false,
 ): Promise<Outcome> {
   requireBackend();
-  return invoke<Outcome>("chat_start", { turnId, chatId, messages, todos, plan, workspace });
+  return invoke<Outcome>("chat_start", { turnId, chatId, messages, todos, plan, workspace, folderless });
 }
 
 /**
@@ -281,12 +283,14 @@ export async function compactHistory(
   force: boolean,
   turnId: string,
   chatId: string,
+  folderless = false,
 ): Promise<{ history: LlmMessage[]; folded: number } | null> {
   if (!inTauri()) return null;
   return invoke<{ history: LlmMessage[]; folded: number } | null>("chat_compact", {
     messages,
     force,
     turnId,
+    folderless,
     chatId,
   });
 }
@@ -350,15 +354,15 @@ export type ApprovalMode = "ask" | "auto" | "full";
  * it does not. Ask and Auto are remembered for `chatId` or for the open folder
  * — whichever Settings says.
  */
-export async function setApprovalMode(mode: ApprovalMode, chatId: string | null = null): Promise<void> {
+export async function setApprovalMode(mode: ApprovalMode, chatId: string | null = null, folderless = false): Promise<void> {
   requireBackend();
-  return invoke<void>("approval_set_mode", { mode, chatId });
+  return invoke<void>("approval_set_mode", { mode, chatId, folderless });
 }
 
 /** Puts back what was chosen for this chat or folder, and says which mode it is. Asking about a chat leaves another chat's Full access where it was turned on. */
-export async function restoreApprovalMode(chatId: string | null): Promise<ApprovalMode> {
+export async function restoreApprovalMode(chatId: string | null, folderless = false): Promise<ApprovalMode> {
   requireBackend();
-  return invoke<ApprovalMode>("approval_restore", { chatId });
+  return invoke<ApprovalMode>("approval_restore", { chatId, folderless });
 }
 
 /** Where Ask/Auto is remembered: each chat its own, or one for the folder. */
@@ -402,9 +406,9 @@ export type ContextUsage = {
   anchored?: boolean;
 };
 
-export async function contextUsage(chatId: string, messages: LlmMessage[]): Promise<ContextUsage> {
+export async function contextUsage(chatId: string, messages: LlmMessage[], folderless = false): Promise<ContextUsage> {
   requireBackend();
-  return invoke<ContextUsage>("chat_context_usage", { chatId, messages });
+  return invoke<ContextUsage>("chat_context_usage", { chatId, messages, folderless });
 }
 
 /** What the agent is allowed to be. Mirrors `domain::chat::conversation_mode::PickedMode`. */
@@ -534,9 +538,9 @@ export type FileRewind = {
 };
 
 /** What putting `changes` back would do, file by file. Touches nothing. */
-export async function rewindPreview(changes: FileChange[], chatId?: string, agentChatId?: string): Promise<FileRewind[]> {
+export async function rewindPreview(changes: FileChange[], chatId?: string, agentChatId?: string, agentFolderless = false): Promise<FileRewind[]> {
   requireBackend();
-  return invoke<FileRewind[]>("rewind_preview", { changes, chatId, agentChatId });
+  return invoke<FileRewind[]>("rewind_preview", { changes, chatId, agentChatId, agentFolderless: agentFolderless || undefined });
 }
 
 /**
@@ -553,7 +557,7 @@ export async function branchSummary(messages: LlmMessage[], chatId: string): Pro
  * Puts them back, each file checked again right before it is written: in the
  * agent's open folder, or — `chatId` given — in that Chat-mode chat's own.
  */
-export async function rewindApply(changes: FileChange[], chatId?: string, agentChatId?: string): Promise<FileRewind[]> {
+export async function rewindApply(changes: FileChange[], chatId?: string, agentChatId?: string, agentFolderless = false): Promise<FileRewind[]> {
   requireBackend();
-  return invoke<FileRewind[]>("rewind_apply", { changes, chatId, agentChatId });
+  return invoke<FileRewind[]>("rewind_apply", { changes, chatId, agentChatId, agentFolderless: agentFolderless || undefined });
 }

@@ -14,7 +14,8 @@ edition = "2021"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "kibo_agent_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Desktop only (macOS/Windows): binaries and tests link the rlib; staticlib is for iOS and cdylib for Android.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

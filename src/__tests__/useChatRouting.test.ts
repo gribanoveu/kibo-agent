@@ -62,6 +62,8 @@ type Over = Partial<{
   holdOpens: boolean;
   guardBlocks: boolean;
   c1Folder: string;
+  folderlessIds: string[];
+  draftFolderlessApplies: boolean;
 }>;
 
 /** The stores as recording doubles; the guard lets everything through unless `guardBlocks`. */
@@ -72,6 +74,7 @@ function setup(over: Over = {}) {
   const guarded: string[][] = [];
   const sent: [string, string | undefined, unknown[], boolean | undefined][] = [];
   const back: [string, unknown[]][] = [];
+  let sessionFolderless = false;
   let focused = 0;
   let left = 0;
   const opens: ((opened: boolean) => void)[] = [];
@@ -97,6 +100,14 @@ function setup(over: Over = {}) {
       return over.compactResult === undefined ? true : over.compactResult;
     },
     compacting: over.compacting ?? false,
+    setDraftFolderless: (next: boolean) => {
+      if (over.draftFolderlessApplies === false) return false;
+      if (sessionFolderless !== next) {
+        sessionFolderless = next;
+        calls.push(`draftFolderless:${next}`);
+      }
+      return true;
+    },
   };
   const plain = {
     open: async (id: string) => {
@@ -108,9 +119,13 @@ function setup(over: Over = {}) {
       return over.newChatAnswer ?? true;
     },
   };
+  const folderlessIds = over.folderlessIds ?? [];
   const history = {
     chats: [{ id: "c1", title: "My chat", archived: false }],
-    folderOf: (id: string) => (id === "c2" ? "/other" : (over.c1Folder ?? "/repo")),
+    folderlessIds,
+    folderlessChats: folderlessIds.map((id) => ({ id, title: id, updatedAt: 1, archived: false })),
+    folderOf: (id: string) =>
+      folderlessIds.includes(id) ? null : id === "c2" ? "/other" : (over.c1Folder ?? "/repo"),
   };
   const workspace = {
     path: over.path === undefined ? "/repo" : over.path,
@@ -234,17 +249,82 @@ describe("picking a chat", () => {
     act(() => own.result.current.newChatIn("/repo"));
     expect(own.calls).toEqual(["agent.reset"]);
   });
+
+  test("a folderless chat opens without opening or closing its project folder; a regular chat clears folderlessDraft", async () => {
+    const withDraft = setup({ path: "/repo", folderlessIds: ["fl1"] });
+    act(() => withDraft.result.current.newFolderlessChat());
+    expect(withDraft.result.current.folderlessDraft).toBe(true);
+
+    await act(async () => withDraft.result.current.selectChat("fl1"));
+    expect(withDraft.calls).toEqual(["agent.reset", "draftFolderless:true", "draftFolderless:false", "agent.open:fl1"]);
+    expect(withDraft.result.current.folderlessDraft).toBe(false);
+
+    // Even an explicit folder passed by a caller does not move a folderless chat.
+    const explicit = setup({ path: "/repo", folderlessIds: ["fl1"] });
+    await act(async () => explicit.result.current.selectChat("fl1", "/other"));
+    expect(explicit.calls).toEqual(["agent.open:fl1"]);
+
+    // Selecting an ordinary chat after a folderless draft resets the draft flag.
+    const regular = setup({ path: "/repo", folderlessIds: ["fl1"] });
+    act(() => regular.result.current.pickFolderlessDraft());
+    expect(regular.result.current.folderlessDraft).toBe(true);
+    await act(async () => regular.result.current.selectChat("c1"));
+    expect(regular.result.current.folderlessDraft).toBe(false);
+    // The session's own flag is cleared on the way too, not just routing's state.
+    expect(regular.calls).toEqual(["draftFolderless:true", "draftFolderless:false", "agent.open:c1"]);
+  });
+
+  test("newFolderlessChat marks a fresh draft folderless, respects a refused reset, and newChat clears it", () => {
+    const made = setup({ path: "/repo" });
+    act(() => made.result.current.newFolderlessChat());
+    expect(made.calls).toEqual(["agent.reset", "draftFolderless:true"]);
+    expect(made.result.current.folderlessDraft).toBe(true);
+    expect(made.focused()).toBe(1);
+
+    act(() => made.result.current.newChat());
+    expect(made.result.current.folderlessDraft).toBe(false);
+
+    const refused = setup({ path: "/repo", resetAnswer: false });
+    act(() => refused.result.current.newFolderlessChat());
+    expect(refused.result.current.folderlessDraft).toBe(false);
+    expect(refused.said).toEqual([STAY()]);
+  });
 });
 
 describe("sending", () => {
-  test("a message with no folder asks for one; a closed picker gives it back", async () => {
-    const { result, back, sent } = setup({ path: null });
+  test("a new draft with no open folder sends without workspace.pick and does not give text back", async () => {
+    const { result, calls, back, sent } = setup({ path: null });
     await act(async () => result.current.send("fix it", undefined, [{ kind: "image" }]));
-    expect(back).toEqual([["fix it", [{ kind: "image" }]]]);
-    expect(sent).toEqual([]);
-    const picked = setup({ path: null, pickAnswer: "/repo" });
-    await act(async () => picked.result.current.send("fix it"));
-    expect(picked.sent).toEqual([["fix it", undefined, [], undefined]]);
+    expect(calls).toEqual([]);
+    expect(back).toEqual([]);
+    expect(sent).toEqual([["fix it", undefined, [{ kind: "image" }], undefined]]);
+  });
+
+  test("a refused draft mark is not stored in routing's folderlessDraft", () => {
+    const refused = setup({ path: "/repo", draftFolderlessApplies: false });
+    act(() => refused.result.current.pickFolderlessDraft());
+    expect(refused.result.current.folderlessDraft).toBe(false);
+  });
+
+  test("an ordinary draft with a project folder open sends normally; folderlessDraft sends even with one open, without pick or giveBack", async () => {
+    const ordinary = setup({ path: "/repo" });
+    await act(async () => ordinary.result.current.send("project work"));
+    expect(ordinary.calls).toEqual([]);
+    expect(ordinary.back).toEqual([]);
+    expect(ordinary.sent).toEqual([["project work", undefined, [], undefined]]);
+    expect(ordinary.result.current.folderlessDraft).toBe(false);
+
+    const draft = setup({ path: "/repo" });
+    act(() => draft.result.current.pickFolderlessDraft());
+    expect(draft.result.current.folderlessDraft).toBe(true);
+    await act(async () => draft.result.current.send("scratch work"));
+    expect(draft.calls).toEqual(["draftFolderless:true"]);
+    expect(draft.back).toEqual([]);
+    expect(draft.sent).toEqual([["scratch work", undefined, [], undefined]]);
+
+    act(() => draft.result.current.clearFolderlessDraft());
+    expect(draft.result.current.folderlessDraft).toBe(false);
+    expect(draft.calls).toEqual(["draftFolderless:true", "draftFolderless:false"]);
   });
 
   test("a command's prompt ends with the reply language; auto names the window's own", async () => {
@@ -581,5 +661,14 @@ describe("exporting the conversation", () => {
     await act(async () => failing.result.current.exportOpenChat());
     expect(failing.said).toEqual(["disk full"]);
     exportFail.value = null;
+  });
+
+  test("an open folderless chat is found by exportOpenChat from history.folderlessChats", async () => {
+    const before = exported.length;
+    savePath.value = "/tmp/folderless.md";
+    const view = setup({ chatId: "fl1", folderlessIds: ["fl1"] });
+    await act(async () => view.result.current.exportOpenChat());
+    expect(exported.slice(before)).toEqual([["fl1", "/tmp/folderless.md"]]);
+    expect(view.said).toEqual(["Exported to folderless.md"]);
   });
 });

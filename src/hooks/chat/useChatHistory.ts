@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type ChatSummary, deleteChat, listChats, setChatArchived, setChatGroup, setChatPinned } from "../../lib/chat/savedChats";
+import { type ChatSummary, deleteChat, listChats, listFolderlessChats, setChatArchived, setChatGroup, setChatPinned } from "../../lib/chat/savedChats";
 
 const NONE: ChatSummary[] = [];
 
@@ -14,6 +14,9 @@ const NONE: ChatSummary[] = [];
  */
 export function useChatHistory(folders: string[], active: string | null) {
   const [byFolder, setByFolder] = useState<Record<string, ChatSummary[]>>({});
+  const [folderlessChats, setFolderlessChats] = useState<ChatSummary[]>(NONE);
+  // Only the latest read of the folderless list may land over what is shown.
+  const folderlessSeq = useRef(0);
   // The active folder is listed even in the moment before the open set
   // catches up with it.
   const listed = active && !folders.includes(active) ? [active, ...folders] : folders;
@@ -26,19 +29,26 @@ export function useChatHistory(folders: string[], active: string | null) {
 
   const refresh = useCallback(() => {
     const paths = key ? key.split("\n") : [];
-    void Promise.all(
-      paths.map((path) =>
-        listChats(path).then(
-          (chats) => [path, chats] as const,
-          // A list that fails to load keeps its previous rows rather than
-          // blanking its section; nothing here is worth a message.
-          () => [path, null] as const,
+    const mine = ++folderlessSeq.current;
+    void Promise.all([
+      Promise.all(
+        paths.map((path) =>
+          listChats(path).then(
+            (chats) => [path, chats] as const,
+            // A list that fails to load keeps its previous rows rather than
+            // blanking its section; nothing here is worth a message.
+            () => [path, null] as const,
+          ),
         ),
       ),
-    ).then((lists) => {
+      // The folderless section is never read through a folder path: its rows
+      // live in the session root, apart from every open project and Chat mode.
+      listFolderlessChats().catch(() => null),
+    ]).then(([lists, withoutFolder]) => {
       const read = new Map(lists);
       const now = current.current ? current.current.split("\n") : [];
       setByFolder((shown) => Object.fromEntries(now.map((path) => [path, read.get(path) ?? shown[path] ?? NONE])));
+      if (withoutFolder && mine === folderlessSeq.current) setFolderlessChats(withoutFolder);
     });
   }, [key]);
 
@@ -78,12 +88,16 @@ export function useChatHistory(folders: string[], active: string | null) {
     [refresh],
   );
 
-  /** The folder a chat is listed under — where opening it makes active. */
+  const folderlessIds = useMemo(() => folderlessChats.map((chat) => chat.id), [folderlessChats]);
+
+  /** The folder a chat is listed under — where opening it makes active.
+   * A folderless chat has none of its own, even with a project open. */
   const folderOf = useMemo(() => {
     const owner = new Map<string, string>();
     for (const [path, list] of Object.entries(byFolder)) for (const chat of list) owner.set(chat.id, path);
-    return (id: string) => owner.get(id) ?? null;
-  }, [byFolder]);
+    const withoutFolder = new Set(folderlessIds);
+    return (id: string) => (withoutFolder.has(id) ? null : owner.get(id) ?? null);
+  }, [byFolder, folderlessIds]);
 
-  return { chats, byFolder, folderOf, refresh, remove, archive, pin, move };
+  return { chats, byFolder, folderlessChats, folderlessIds, folderOf, refresh, remove, archive, pin, move };
 }

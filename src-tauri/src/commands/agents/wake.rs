@@ -102,7 +102,7 @@ impl<R: Runtime> AppWake<R> {
             Err(e) if session.is_running() || session.is_paused() || e.code == TurnBusy::LIMIT => return Err(WakeError::Busy),
             Err(e) => return Err(WakeError::Refused(e.to_string())),
         };
-        if let Err(e) = state.still_open(&workspace) {
+        if let Err(e) = state.ensure_turn_root(&workspace) {
             return Err(WakeError::Refused(e.to_string()));
         }
         Ok(Prepared { record, workspace, worktree_base, session, running })
@@ -677,6 +677,23 @@ mod tests {
         });
     }
 
+    /// A chat whose workspace is its own session folder under `agent-chats`
+    /// wakes without that folder being open in the registry.
+    #[test]
+    fn a_folderless_session_chat_is_admitted_by_wake() {
+        with_app_dir("wake-folderless-session", || {
+            let session = crate::infra::stores::agent_chat_dir::ensure("c1").unwrap();
+            let state = Arc::new(AgentState::default());
+            chat_store::save("c1", &session.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            let prepared = AppWake::<tauri::test::MockRuntime>::prepare(&state, "c1")
+                .expect("a session directory is admitted for a woken turn without being open");
+            assert_eq!(prepared.workspace, session);
+            drop(prepared);
+            assert!(!state.session("c1").is_running(), "dropping the admission leaves nothing running");
+        });
+    }
+
     /// The turn's own outcome is not the wake's: a turn that ends any way
     /// has been delivered.
     #[test]
@@ -749,6 +766,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ))
             .expect_err("a start from the older copy");
             match refused {
@@ -783,6 +801,7 @@ mod tests {
                 None,
                 None,
                 None,
+                false,
             ))
             .err()
             .expect("a save from the older copy");
@@ -1151,6 +1170,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ))
             .expect("the agent's turn runs");
             let ChatStreamOutcome::Done(done) = outcome else { panic!("the agent's turn ends: {outcome:?}") };
@@ -1174,6 +1194,7 @@ mod tests {
                 None,
                 None,
                 Some("c1/turn-1".into()),
+                false,
             ))
             .expect("the window's save");
 
@@ -1301,6 +1322,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ))
             .expect("the agent's turn runs");
             let ChatStreamOutcome::Done(done) = outcome else { panic!("the agent's turn ends: {outcome:?}") };
@@ -1323,6 +1345,7 @@ mod tests {
                 None,
                 None,
                 Some("c1/turn-1".into()),
+                false,
             ))
             .expect("the window's save");
 
@@ -1447,6 +1470,7 @@ mod tests {
                 Vec::new(),
                 None,
                 None,
+                false,
             ))
             .expect("the agent's turn runs");
             let ChatStreamOutcome::Done(done) = outcome else { panic!("the agent's turn ends: {outcome:?}") };

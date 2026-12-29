@@ -249,6 +249,7 @@ pub fn run_in_folder(
                 workspace: scope.root().display().to_string(),
                 worktree_of: worktree_of.as_ref().map(|main| main.display().to_string()),
                 worktree_base: folder.worktree_base.map(str::to_string),
+                scratch: crate::infra::stores::agent_chat_dir::is_session_dir(scope.root()),
             },
             skills: skills.clone(),
             mcp: Some(mcp.notes().to_vec()),
@@ -351,7 +352,7 @@ pub fn next_folder_frame(
         None => workspace.map(project_rules::load).unwrap_or_default(),
     };
     let mcp = match (workspace, servers_for(servers, mode)) {
-        (Some(root), Some(servers)) => servers.running(root),
+        (Some(root), Some(servers)) => servers.running(&mcp_root_for(root)),
         _ => McpTools::default(),
     };
     let worktree_of = workspace.and_then(crate::infra::git::git_head::worktree_of);
@@ -377,6 +378,7 @@ pub fn next_folder_frame(
         &crate::domain::agents::prompt::TurnContext {
             mode,
             workspace: folder.map_or_else(|| workspace.unwrap_or(Path::new("")), |folder| Path::new(&folder.workspace)),
+            scratch: folder.map_or_else(|| workspace.is_some_and(crate::infra::stores::agent_chat_dir::is_session_path), |folder| folder.scratch),
             shell: &shell_described,
             today: &today,
             skills: &skills,
@@ -573,6 +575,19 @@ pub(crate) fn servers_for<'a>(servers: Option<&'a McpServers>, mode: Conversatio
     servers.filter(|_| conversation_mode::offers(mode, crate::domain::chat::tools::ToolName::Mcp))
 }
 
+/// The key a turn's MCP pool is filed under: all session directories share
+/// one pool (`<app_dir>/agent-chats`), since no folder close ever stops a
+/// session directory's pool and one pool per chat would otherwise stay
+/// running to the end of the app. An ordinary folder keys its own pool.
+pub(crate) fn mcp_root_for(workspace: &Path) -> std::path::PathBuf {
+    if crate::infra::stores::agent_chat_dir::is_session_path(workspace) {
+        if let Ok(root) = crate::infra::stores::agent_chat_dir::root_dir() {
+            return root;
+        }
+    }
+    workspace.to_path_buf()
+}
+
 /// Only a turn whose mode offers their tools starts servers: a server's start
 /// is already something done on the user's machine.
 /// A configuration that does not parse costs the turn its servers, not the
@@ -584,7 +599,7 @@ fn mcp_for_turn(
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> McpTools {
     match servers_for(servers, mode) {
-        Some(servers) => servers.for_turn(&crate::infra::mcp::mcp_config::load().unwrap_or_default(), workspace, cancelled),
+        Some(servers) => servers.for_turn(&crate::infra::mcp::mcp_config::load().unwrap_or_default(), &mcp_root_for(workspace), cancelled),
         None => McpTools::default(),
     }
 }
@@ -800,6 +815,109 @@ mod tests {
             let kubernetes = notes(ChatRole::Kubernetes);
             assert!(kubernetes.contains(&"quota".to_string()) && kubernetes.contains(&"crashloop".to_string()) && !kubernetes.contains(&"landing".to_string()), "{kubernetes:?}");
             assert!(notes(ChatRole::Assistant).is_empty());
+        });
+    }
+
+    /// Two folderless chats share one MCP pool keyed by `<app_dir>/agent-chats`,
+    /// `next_folder_frame` reads that same pool, a project folder keys its own
+    /// pool, and a session folder's turn freezes `scratch: true`.
+    #[test]
+    fn folderless_turns_share_one_mcp_pool_and_next_folder_frame_reads_it() {
+        use crate::domain::agents::mcp::{McpCallResult, McpClient, McpError, McpTool};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Echo;
+        impl McpClient for Echo {
+            fn list_tools(&self) -> Result<Vec<McpTool>, McpError> {
+                Ok(vec![McpTool { name: "echo".into(), input_schema: serde_json::json!({"type": "object"}), ..Default::default() }])
+            }
+            fn call_tool(&self, _: &str, _: serde_json::Value, _: &dyn Fn() -> bool) -> Result<McpCallResult, McpError> {
+                Ok(McpCallResult { text: "ok".into(), is_error: false })
+            }
+        }
+
+        crate::testing::with_app_dir("folderless-mcp-pool", || {
+            crate::testing::spending_provider("ok", 10, 2);
+            crate::infra::mcp::mcp_config::save_text(r#"{"mcpServers":{"m":{"command":"fake"}}}"#).unwrap();
+
+            let starts = Arc::new(AtomicUsize::new(0));
+            let counted = Arc::clone(&starts);
+            let start: crate::services::agents::mcp_servers::Start = Arc::new(move |_, _, cancelled| {
+                if cancelled() {
+                    return Err(McpError::Cancelled);
+                }
+                counted.fetch_add(1, Ordering::SeqCst);
+                Ok(Arc::new(Echo) as Arc<dyn McpClient>)
+            });
+            let servers = Arc::new(McpServers::new(start, Arc::new(|_| {})));
+
+            let sa = crate::infra::stores::agent_chat_dir::ensure("mcp-fl-chat-a").unwrap();
+            let sb = crate::infra::stores::agent_chat_dir::ensure("mcp-fl-chat-b").unwrap();
+            assert_eq!(mcp_root_for(&sa), crate::infra::stores::agent_chat_dir::root_dir().unwrap());
+            assert_eq!(mcp_root_for(&sb), mcp_root_for(&sa));
+
+            // Before the first turn creates the folder on disk, measurement still
+            // sees the shared pool key and the scratch frame.
+            let uncreated = crate::infra::stores::agent_chat_dir::path_for("mcp-fl-chat-z").unwrap();
+            assert!(!uncreated.exists());
+            assert_eq!(mcp_root_for(&uncreated), crate::infra::stores::agent_chat_dir::root_dir().unwrap());
+            let measured_uncreated = next_folder_frame(None, Some(&uncreated), ConversationMode::Agent, Some(servers.as_ref()), &[], None).0;
+            let measured_created = next_folder_frame(None, Some(&sa), ConversationMode::Agent, Some(servers.as_ref()), &[], None).0;
+            assert_eq!(measured_uncreated, measured_created, "uncreated session path measured with the same scratch frame");
+
+            let events: ChatEventSink = Arc::new(|_| {});
+            let (no, none, zero, keep) = (|| false, Vec::new, || 0, || {});
+            let parallel = Vec::<String>::new;
+            let run_folder = |chat_id: &'static str, dir: &std::path::Path, expect_scratch: bool| {
+                let folder = FolderTurn {
+                    chat_id,
+                    turn_id: "t1",
+                    workspace: dir,
+                    mode: ConversationMode::Agent,
+                    approval: ApprovalPolicy::default(),
+                    approval_now: None,
+                    plan: None,
+                    events: &events,
+                    cancelled: &no,
+                    take_steering: &none,
+                    notes_typed: &zero,
+                    keep_steering: &keep,
+                    parallel: &parallel,
+                    worktree_base: None,
+                };
+                let handles = FolderHandles { mcp_servers: Some(Arc::clone(&servers)), ..FolderHandles::default() };
+                run_in_folder(folder, handles, |turn| {
+                    assert!(turn.frozen.unwrap().folder.scratch == expect_scratch, "frozen scratch for {chat_id}");
+                    assert!(turn.mcp.get("mcp__m__echo").is_some(), "turn {chat_id} has the MCP tool from the shared pool");
+                    Ok(ChatStreamOutcome::Done(crate::domain::chat::turn::ChatDone {
+                        result: Default::default(),
+                        todos: Vec::new(),
+                        history: Vec::new(),
+                        limit_reached: None,
+                    }))
+                })
+                .unwrap();
+            };
+
+            run_folder("mcp-fl-chat-a", &sa, true);
+            run_folder("mcp-fl-chat-b", &sb, true);
+            assert_eq!(starts.load(Ordering::SeqCst), 1, "both session folders started the one shared pool");
+
+            // The context meter's frame reads the same pool for session B without starting anything.
+            let (_, _, tools) = next_folder_frame(None, Some(&sb), ConversationMode::Agent, Some(servers.as_ref()), &[], None);
+            assert!(tools.iter().any(|t| t.name == "mcp__m__echo"), "next_folder_frame sees the shared pool's tools: {:?}", tools.iter().map(|t| &t.name).collect::<Vec<_>>());
+            assert_eq!(starts.load(Ordering::SeqCst), 1, "next_folder_frame starts nothing");
+
+            // A project folder keys its own pool and is not scratch.
+            let proj = crate::infra::paths::canonicalize_plain(&temp_dir("mcp-proj-own-pool")).unwrap();
+            assert_eq!(mcp_root_for(&proj), proj);
+            let project_tools = mcp_for_turn(Some(&servers), ConversationMode::Agent, &proj, &|| false);
+            assert!(project_tools.get("mcp__m__echo").is_some());
+            assert_eq!(starts.load(Ordering::SeqCst), 2, "an ordinary folder has its own pool");
+            run_folder("proj-chat-own-pool", &proj, false);
+            assert_eq!(starts.load(Ordering::SeqCst), 2, "the project turn reused its own pool, not a session one");
+
+            servers.stop_all();
         });
     }
 
@@ -1297,6 +1415,7 @@ mod tests {
                         workspace: began.display().to_string(),
                         worktree_of: Some("/main".to_string()),
                         worktree_base: Some("release".to_string()),
+                        scratch: false,
                     },
                     parallel,
                     skills: vec![catalog("frozen-skill")],

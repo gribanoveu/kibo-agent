@@ -223,6 +223,9 @@ pub struct TurnContext<'a> {
     pub agent_prompt: AgentPrompt,
     pub mode: ConversationMode,
     pub workspace: &'a Path,
+    /// The workspace is the chat's own scratch folder in the app's data, not
+    /// an open project (`FrozenFolder.scratch`): the place block says so.
+    pub scratch: bool,
     /// The shell `runCommand` runs a line through — a setting, and one the
     /// model has to know before it writes a line that only works in one.
     pub shell: &'a str,
@@ -250,7 +253,21 @@ pub struct TurnContext<'a> {
 /// Kept whole in the chat's snapshot (`domain::chat::chat_frozen`) and said again as
 /// a note in the history when the chat moves, so the prompt itself never
 /// follows a move: the prefix a provider has cached stays the same.
-pub fn folder_block(workspace: &Path, worktree_of: Option<&Path>, worktree_base: Option<&str>) -> String {
+pub fn folder_block(workspace: &Path, worktree_of: Option<&Path>, worktree_base: Option<&str>, scratch: bool) -> String {
+    if scratch {
+        return format!(
+            "- Working folder (this chat's own artifacts folder, not an open project): {}\n\
+             - Every path you pass to a file tool is relative to this working folder. It is this chat's own \
+             folder inside the app's data directory, shown to the user as \"Artifacts\": save the files you \
+             generate here — scripts, downloads, reports, exports and other results — unless the user asks for \
+             a different location.\n\
+             - A file the user asks to save somewhere specific goes where they ask: write outside this working \
+             folder through `runCommand`, under the chat's approval settings.\n\
+             - There is no git repository here (unless the user initializes one) and no `semanticSearch` index: \
+             use `grep` and `listFiles` and run shell commands through `runCommand`.",
+            workspace.display(),
+        );
+    }
     let mut text = format!(
         "- Open folder: {}\n\
          - Every path you pass to a tool is relative to that folder.",
@@ -277,7 +294,7 @@ pub fn context_block(ctx: &TurnContext) -> String {
          - Shell for commands: {}\n\
          - Platform: {}",
         ctx.today,
-        folder_block(ctx.workspace, ctx.worktree_of, ctx.worktree_base),
+        folder_block(ctx.workspace, ctx.worktree_of, ctx.worktree_base, ctx.scratch),
         ctx.shell,
         std::env::consts::OS,
     );
@@ -631,6 +648,7 @@ mod tests {
             agent_prompt: AgentPrompt::default(),
             mode: ConversationMode::Agent,
             workspace,
+            scratch: false,
             shell: "/bin/sh",
             today: "17 September 2026",
             skills: &[],
@@ -916,13 +934,40 @@ mod tests {
     fn the_place_in_the_prompt_is_the_folder_block() {
         let workspace = PathBuf::from("/tmp/wt");
         let main = PathBuf::from("/work/project");
-        let block = folder_block(&workspace, Some(&main), Some("main"));
+        let block = folder_block(&workspace, Some(&main), Some("main"), false);
 
         let text = context_block(&TurnContext { worktree_of: Some(&main), worktree_base: Some("main"), ..ctx(&workspace) });
         assert!(text.contains(&block), "{text}");
         assert!(block.contains("- Open folder: /tmp/wt"), "{block}");
         assert!(block.contains("Every path you pass to a tool is relative to that folder."), "{block}");
-        assert_eq!(folder_block(&workspace, None, None), context_block(&ctx(&workspace)).lines().filter(|l| l.starts_with("- Open folder:") || l.starts_with("- Every path")).collect::<Vec<_>>().join("\n"));
+        assert_eq!(folder_block(&workspace, None, None, false), context_block(&ctx(&workspace)).lines().filter(|l| l.starts_with("- Open folder:") || l.starts_with("- Every path")).collect::<Vec<_>>().join("\n"));
+    }
+
+    /// An ordinary folder's block is byte-for-byte what it always was; a
+    /// scratch folder's names its artifacts folder, where generated files go
+    /// by default, and what is not in it — and never says "Open folder".
+    #[test]
+    fn a_scratch_folder_has_its_own_place_block() {
+        let ws = PathBuf::from("/data/agent-chats/c1");
+        let plain = folder_block(&ws, None, None, false);
+        assert_eq!(
+            plain,
+            "- Open folder: /data/agent-chats/c1\n\
+             - Every path you pass to a tool is relative to that folder.",
+            "non-scratch text is unchanged to the byte",
+        );
+
+        let scratch = folder_block(&ws, None, None, true);
+        assert!(!scratch.contains("Open folder"), "{scratch}");
+        assert!(scratch.contains("Working folder") && scratch.contains("/data/agent-chats/c1"), "{scratch}");
+        assert!(scratch.contains("relative to this working folder"), "{scratch}");
+        assert!(scratch.contains("artifacts folder") && scratch.contains("Artifacts"), "{scratch}");
+        assert!(scratch.contains("save the files you generate here") && scratch.contains("unless the user asks for a different location"), "{scratch}");
+        assert!(scratch.contains("runCommand") && scratch.contains("approval"), "{scratch}");
+        assert!(scratch.contains("git repository") && scratch.contains("semanticSearch"), "{scratch}");
+
+        let text = context_block(&TurnContext { scratch: true, ..ctx(&ws) });
+        assert!(text.contains(&scratch), "context_block composes the scratch folder block: {text}");
     }
 
     /// A mode's paragraph may only name tools that mode offers: telling a mode

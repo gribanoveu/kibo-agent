@@ -394,11 +394,18 @@ impl AgentState {
     /// close removes the folder and its answers under it.
     pub(crate) fn allow_always(&self, root: &std::path::Path, tool: &str) -> Result<(), UiError> {
         let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-        if !open.iter().any(|known| known == root) {
+        if !open.iter().any(|known| known == root) && !crate::infra::stores::agent_chat_dir::is_session_dir(root) {
             return Err(WorkspaceError::NotOpen { path: root.display().to_string() }.into());
         }
         let mut allowed = self.allowed.lock().unwrap_or_else(PoisonError::into_inner);
         allowed.entry(root.to_path_buf()).or_default().allow_always(tool).map_err(UiError::from)
+    }
+
+    /// Drops what `allow_always` and full access remembered for a deleted
+    /// chat's session directory, without touching the open-folder registry.
+    pub(crate) fn forget_session_dir(&self, root: &std::path::Path) {
+        self.allowed.lock().unwrap_or_else(PoisonError::into_inner).remove(root);
+        self.full_access.lock().unwrap_or_else(PoisonError::into_inner).retain(|(folder, _)| folder != root);
     }
 
     /// Full access for turns in `root`, as chosen in `chat`. Refused for a
@@ -443,6 +450,18 @@ impl AgentState {
         }
     }
 
+    /// Admits a turn's working root: an open folder, or the app's own session
+    /// directory for a folderless chat. Unlike `still_open` this never asks for
+    /// the session directory to be in `open` — and `still_open`/`require_open`
+    /// stay strict for everything that comes from the window.
+    pub(crate) fn ensure_turn_root(&self, root: &std::path::Path) -> Result<(), UiError> {
+        if self.is_open(root) || crate::infra::stores::agent_chat_dir::is_session_dir(root) {
+            Ok(())
+        } else {
+            Err(WorkspaceError::NotOpenForChat { path: root.display().to_string() }.into())
+        }
+    }
+
     /// The one door a folder path from the window goes through before the
     /// backend acts on it (F-8, invariant 1): canonicalized — `..` and
     /// symlinks resolve to what they really point at — and accepted only as
@@ -475,7 +494,7 @@ impl AgentState {
     /// An unsaved chat has no record yet: it is in the folder its first turn
     /// started in, and before that in the active one.
     pub(crate) fn chat_workspace(&self, chat_id: &str) -> Result<(PathBuf, Option<String>), UiError> {
-        self.chat_workspace_in(chat_id, None)
+        self.chat_workspace_in(chat_id, None, false)
     }
 
     /// As `chat_workspace`, with the folder the window shows the chat in
@@ -483,38 +502,86 @@ impl AgentState {
     /// the window's active folder may already be another one, which the
     /// backend made active while the message was on its way. A folder closed
     /// meanwhile is refused, like any folder from the window (invariant 1).
-    pub(crate) fn chat_workspace_in(&self, chat_id: &str, typed_in: Option<&str>) -> Result<(PathBuf, Option<String>), UiError> {
+    /// With `folderless` a chat without a record works in its own session
+    /// directory under `agent-chats` — `typed_in` must then be `None`, and the
+    /// active project folder is never read. A saved chat always keeps the
+    /// `workspace` of its record regardless of `folderless`.
+    pub(crate) fn chat_workspace_in(&self, chat_id: &str, typed_in: Option<&str>, folderless: bool) -> Result<(PathBuf, Option<String>), UiError> {
         let record = match crate::infra::stores::chat_store::load(chat_id) {
             Ok(record) => Some(record),
             Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) => None,
             Err(e) => return Err(e.into()),
         };
         let Some(record) = record else {
-            // A started chat's home wins; closed since, the chat goes on in
-            // the active folder — the folder it was typed in is that closed one.
+            if folderless {
+                if let Some(typed) = typed_in {
+                    return Err(WorkspaceError::CannotUse {
+                        path: typed.to_string(),
+                        reason: "a chat without a folder takes no folder path from the window".to_string(),
+                    }
+                    .into());
+                }
+                // A chat that already started in a project folder has pinned
+                // `home` to it: switching it to a session directory would
+                // disagree with `session.home` and `chat_workspace`.
+                if let Some(home) = self.pinned_home(chat_id) {
+                    if !crate::infra::stores::agent_chat_dir::is_session_path(&home) {
+                        return Err(WorkspaceError::CannotUse {
+                            path: home.display().to_string(),
+                            reason: "a chat started in a folder cannot move into a session directory".to_string(),
+                        }
+                        .into());
+                    }
+                }
+                let root = crate::infra::stores::agent_chat_dir::ensure(chat_id)?;
+                return Ok((root, None));
+            }
+            // A started chat's home wins (its own session directory does not
+            // live in `open` and is recreated if wiped); a project folder
+            // closed since leaves the chat going on in the active folder —
+            // the folder it was typed in is that closed one.
             let root = match (self.pinned_home(chat_id), typed_in) {
+                (Some(home), _) if crate::infra::stores::agent_chat_dir::is_session_path(&home) => {
+                    crate::infra::stores::agent_chat_dir::ensure(chat_id)?
+                }
                 (Some(home), _) if self.is_open(&home) => home,
                 (Some(_), _) | (None, None) => self.workspace()?,
                 (None, Some(folder)) => self.require_open(folder)?,
             };
             return Ok((root, None));
         };
-        let root = crate::infra::paths::canonicalize_plain(std::path::Path::new(&record.workspace))
-            .map_err(|e| crate::domain::workspace::workspace::WorkspaceError::CannotOpen {
+        let path = std::path::Path::new(&record.workspace);
+        if crate::infra::stores::agent_chat_dir::is_session_path(path) {
+            if path.file_name() != Some(std::ffi::OsStr::new(chat_id)) {
+                return Err(WorkspaceError::CannotUse {
+                    path: record.workspace.clone(),
+                    reason: "folder segment must equal the chat id".to_string(),
+                }
+                .into());
+            }
+            // A session slot resolves only to its own folder, never by following
+            // a symlink put at `<agent-chats>/<chat_id>` into another chat's
+            // directory or a project folder (`ensure` checks `canonical == dir`).
+            let root = crate::infra::stores::agent_chat_dir::ensure(chat_id).map_err(|re| WorkspaceError::CannotOpen {
                 path: record.workspace.clone(),
-                reason: e.to_string(),
+                reason: re.to_string(),
             })?;
+            return Ok((root, record.worktree_base));
+        }
+        let root = match crate::infra::paths::canonicalize_plain(path) {
+            Ok(root) => root,
+            Err(e) => {
+                return Err(crate::domain::workspace::workspace::WorkspaceError::CannotOpen {
+                    path: record.workspace.clone(),
+                    reason: e.to_string(),
+                }
+                .into());
+            }
+        };
         if !root.is_dir() {
             return Err(crate::domain::workspace::workspace::WorkspaceError::NotAFolder { path: record.workspace.clone() }.into());
         }
         Ok((root, record.worktree_base))
-    }
-
-    /// Where an unsaved chat's first turn started, while that folder is open:
-    /// one closed since leaves the chat nowhere to be opened from, and it goes
-    /// on in the active folder as an unstarted chat would.
-    fn unsaved_home(&self, chat_id: &str) -> Option<PathBuf> {
-        self.pinned_home(chat_id).filter(|root| self.is_open(root))
     }
 
     /// Where an unsaved chat's first turn started, open or not.
@@ -527,10 +594,36 @@ impl AgentState {
 
     /// Prompt measuring also works before any folder is open, as it did for
     /// an unsaved chat; a saved chat still reads only its own checkout.
-    pub(crate) fn chat_prompt_workspace(&self, chat_id: &str) -> Result<Option<PathBuf>, UiError> {
+    pub(crate) fn chat_prompt_workspace(&self, chat_id: &str, folderless: bool) -> Result<Option<PathBuf>, UiError> {
         match crate::infra::stores::chat_store::load(chat_id) {
             Ok(_) => self.chat_workspace(chat_id).map(|(root, _)| Some(root)),
-            Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) => Ok(self.unsaved_home(chat_id).or_else(|| self.workspace().ok())),
+            Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) if folderless => {
+                if let Some(home) = self.pinned_home(chat_id) {
+                    if !crate::infra::stores::agent_chat_dir::is_session_path(&home) {
+                        return Err(WorkspaceError::CannotUse {
+                            path: home.display().to_string(),
+                            reason: "a chat started in a folder cannot measure a session directory".to_string(),
+                        }
+                        .into());
+                    }
+                }
+                Ok(Some(crate::infra::stores::agent_chat_dir::path_for(chat_id)?))
+            }
+            Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) => {
+                if let Some(home) = self.pinned_home(chat_id) {
+                    if crate::infra::stores::agent_chat_dir::is_session_path(&home) {
+                        // A session home that cannot be recreated (e.g. a symlink
+                        // in its slot) is an error, never the active project.
+                        return crate::infra::stores::agent_chat_dir::ensure(chat_id)
+                            .map(Some)
+                            .map_err(|e| UiError::from(e));
+                    }
+                    if self.is_open(&home) {
+                        return Ok(Some(home));
+                    }
+                }
+                Ok(self.workspace().ok())
+            },
             Err(e) => Err(e.into()),
         }
     }
@@ -573,6 +666,104 @@ mod tests {
     
     use crate::testing::temp_dir;
     use std::path::Path;
+
+    /// "Always allow" works in a session directory without registering it as
+    /// open, is kept per session folder in memory, and `forget_session_dir`
+    /// drops its `allowed` and `full_access` without touching neighbours.
+    #[test]
+    fn allow_always_and_forget_session_dir_work_for_session_folder_only() {
+        crate::testing::with_app_dir("agent-state-session-always", || {
+            let state = state();
+            let one = crate::infra::stores::agent_chat_dir::ensure("always-s-one").unwrap();
+            let two = crate::infra::stores::agent_chat_dir::ensure("always-s-two").unwrap();
+            let outside = crate::testing::temp_dir("always-outside-folder");
+
+            state.allow_always(&one, "writeFile").unwrap();
+            state.allow_always(&two, "editFile").unwrap();
+            state.full_access.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert((one.clone(), Some("s-one".into())));
+            assert_eq!(state.approval(&one, Some("s-one")).always_allowed.len(), 1);
+            assert!(state.full_access_for(&one, Some("s-one")));
+
+            // A non-open folder that is not a session directory is still refused.
+            assert!(state.allow_always(&outside, "writeFile").is_err());
+            // Full access for a session folder is still refused by grant_full_access.
+            assert!(state.grant_full_access(&one, Some("s-one")).is_err());
+
+            state.forget_session_dir(&one);
+            assert!(state.approval(&one, Some("s-one")).always_allowed.is_empty(), "allowed for deleted session forgotten");
+            assert!(!state.full_access_for(&one, Some("s-one")), "full_access for deleted session forgotten");
+            assert_eq!(state.approval(&two, Some("s-two")).always_allowed.len(), 1, "sibling session's answers kept");
+            assert!(!state.is_open(&one), "forget_session_dir touched no open-folder registry");
+        });
+    }
+
+    /// Before the first turn an unsaved folderless draft's prompt workspace is
+    /// its session folder (not the open project), while an ordinary draft's is
+    /// the active project as before.
+    #[test]
+    fn chat_prompt_workspace_of_a_folderless_draft_is_its_session_dir() {
+        crate::testing::with_app_dir("agent-state-prompt-ws-fl", || {
+            let state = state();
+            let proj = crate::infra::paths::canonicalize_plain(&crate::testing::temp_dir("prompt-ws-proj")).unwrap();
+            state.set_workspace_for_test(proj.clone());
+            state.register_open(proj.clone());
+
+            let fl = state.chat_prompt_workspace("fl-ctx-draft", true).unwrap().unwrap();
+            assert_eq!(fl.parent(), crate::infra::stores::agent_chat_dir::root_dir().ok().as_deref());
+            assert_eq!(fl.file_name().and_then(|s| s.to_str()), Some("fl-ctx-draft"));
+            assert_ne!(fl, proj);
+            assert!(!fl.exists(), "prompt lookup did not create the session folder before first turn");
+            assert_eq!(state.chat_prompt_workspace("proj-draft", false).unwrap(), Some(proj));
+
+            // A draft already pinned in project P is not re-measured in a session folder.
+            let (pinned, _) = state.chat_workspace_in("pinned-in-proj", None, false).unwrap();
+            state.session("pinned-in-proj").home.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| pinned.clone());
+            assert!(state.chat_prompt_workspace("pinned-in-proj", true).is_err());
+        });
+    }
+
+    #[test]
+    fn a_saved_session_path_adopts_only_its_own_folder_never_a_sibling_or_symlink_target() {
+        crate::testing::with_app_dir("agent-state-sym-record", || {
+            let state = state();
+            // Stored workspace names another session slot: the chat keeps its own.
+            let other = crate::infra::stores::agent_chat_dir::ensure("c-other-slot").unwrap();
+            crate::infra::stores::chat_store::save("c-own-slot", &other.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            // A workspace naming another chat's segment is refused by the invariant.
+            assert!(state.chat_workspace_in("c-own-slot", None, false).is_err(), "adopted a sibling's slot");
+
+            #[cfg(unix)]
+            {
+                let proj = crate::infra::paths::canonicalize_plain(&crate::testing::temp_dir("c-sym-proj")).unwrap();
+                state.register_open(proj.clone());
+                let slot = crate::infra::stores::agent_chat_dir::ensure("c-sym-slot").unwrap();
+                crate::infra::stores::chat_store::save("c-sym-slot", &slot.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+                std::fs::remove_dir(&slot).unwrap();
+                std::os::unix::fs::symlink(&proj, &slot).unwrap();
+                assert!(state.chat_workspace_in("c-sym-slot", None, false).is_err(), "symlink into a project was followed");
+            }
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_broken_session_home_of_an_unsaved_chat_is_an_error_not_the_active_project() {
+        crate::testing::with_app_dir("agent-state-broken-home", || {
+            let state = state();
+            let proj = crate::infra::paths::canonicalize_plain(&crate::testing::temp_dir("broken-home-proj")).unwrap();
+            state.set_workspace_for_test(proj.clone());
+            state.register_open(proj.clone());
+
+            let home = crate::infra::stores::agent_chat_dir::ensure("c-broken-home").unwrap();
+            state.session("c-broken-home").home.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| home.clone());
+            assert_eq!(state.chat_prompt_workspace("c-broken-home", false).unwrap(), Some(home.clone()));
+
+            let outside = crate::infra::paths::canonicalize_plain(&crate::testing::temp_dir("broken-home-outside")).unwrap();
+            std::fs::remove_dir(&home).unwrap();
+            std::os::unix::fs::symlink(&outside, &home).unwrap();
+            assert!(state.chat_prompt_workspace("c-broken-home", false).is_err(), "symlink failure fell back to the project folder");
+        });
+    }
 
     /// The state is reachable without a running app, which is what keeps these
     /// checks about behaviour rather than about Tauri.
@@ -927,5 +1118,96 @@ mod tests {
         state.register_open(root.clone());
         assert_eq!(state.ui_workspace(&Some(root.display().to_string())).unwrap(), Some(root.clone()));
         assert!(state.ui_workspace(&Some(root.join("elsewhere").display().to_string())).is_err());
+    }
+
+    /// A folderless chat's directory is admitted for turns, never into `open`,
+    /// and never accepted from a window path by `require_open`/`ui_workspace`.
+    #[test]
+    fn folderless_session_dirs_are_admitted_for_turns_only() {
+        crate::testing::with_app_dir("agent-state-folderless-root", || {
+            let state = state();
+            let project = crate::infra::paths::canonicalize_plain(&temp_dir("agent-state-folderless-proj")).unwrap();
+            state.set_workspace_for_test(project.clone());
+            let session = crate::infra::stores::agent_chat_dir::ensure("fl-turn").unwrap();
+
+            assert!(state.ensure_turn_root(&project).is_ok(), "an open project is admitted");
+            assert!(state.ensure_turn_root(&session).is_ok(), "a session dir is admitted");
+            assert!(state.still_open(&session).is_err(), "still_open stays strict for non-open dirs");
+            assert!(!state.is_open(&session));
+            assert_eq!(state.open_folders(), vec![project.clone()], "the session dir is never registered in open");
+
+            let shown = session.display().to_string();
+            assert!(state.require_open(&shown).is_err(), "require_open refuses a session path from the window");
+            assert!(state.ui_workspace(&Some(shown)).is_err(), "ui_workspace refuses a session path too");
+
+            let closed = crate::infra::paths::canonicalize_plain(&temp_dir("agent-state-closed-proj")).unwrap();
+            assert!(state.ensure_turn_root(&closed).is_err(), "a closed project dir is still refused");
+
+            // Closing the project folder while a folderless turn runs touches neither its turn nor its root.
+            let running = state.begin_running("fl-turn", 3, &session).unwrap();
+            state.session("fl-turn").home.lock().unwrap().get_or_insert_with(|| session.clone());
+            assert!(state.unregister_if_idle(&project), "the idle project closes");
+            assert!(state.session("fl-turn").is_running(), "the folderless turn keeps running");
+            assert!(state.ensure_turn_root(&session).is_ok());
+            drop(running);
+        });
+    }
+
+    /// `folderless` only applies to a chat without a record: it never drags an
+    /// existing chat out of its recorded folder, and only session directories
+    /// wiped from outside are recreated.
+    #[test]
+    fn folderless_never_moves_a_chat_and_recreates_only_session_dirs() {
+        crate::testing::with_app_dir("agent-state-folderless-saved", || {
+            let state = state();
+            let project_a = crate::infra::paths::canonicalize_plain(&temp_dir("agent-state-proj-a")).unwrap();
+            let project_b = crate::infra::paths::canonicalize_plain(&temp_dir("agent-state-proj-b")).unwrap();
+            state.set_workspace_for_test(project_b.clone());
+
+            // An unsaved folderless chat ignores the active project folder.
+            let session = state.chat_workspace_in("fl-unsaved", None, true).unwrap().0;
+            assert_eq!(session, crate::infra::stores::agent_chat_dir::ensure("fl-unsaved").unwrap());
+            assert!(!session.starts_with(&project_b));
+
+            // A folderless flag together with a window path is contradictory and refused.
+            let shown_b = project_b.display().to_string();
+            assert!(state.chat_workspace_in("fresh-fl", Some(&shown_b), true).is_err());
+
+            // A saved project chat stays in its recorded folder even if `folderless: true` is sent.
+            let project_record = project_a.display().to_string();
+            crate::infra::stores::chat_store::save(
+                "proj-chat", &project_record, &[crate::domain::llm::llm::LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None,
+            ).unwrap();
+            assert_eq!(state.chat_workspace_in("proj-chat", None, true).unwrap().0, project_a);
+
+            // A wiped project folder is not recreated behind the user's back.
+            let wiped_project = temp_dir("agent-state-wiped-proj");
+            let wiped_project = crate::infra::paths::canonicalize_plain(&wiped_project).unwrap();
+            crate::infra::stores::chat_store::save(
+                "wiped-proj-chat", &wiped_project.display().to_string(), &[crate::domain::llm::llm::LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None,
+            ).unwrap();
+            std::fs::remove_dir_all(&wiped_project).unwrap();
+            assert!(state.chat_workspace_in("wiped-proj-chat", None, false).is_err());
+            assert!(!wiped_project.exists(), "a project folder is never auto-recreated");
+
+            // A saved record pointing into agent-chats under another chat's id
+            // does not silently swap onto this chat's own folder.
+            let other_slot = crate::infra::stores::agent_chat_dir::ensure("other-slot").unwrap();
+            crate::infra::stores::chat_store::save(
+                "mismatched-id", &other_slot.display().to_string(), &[crate::domain::llm::llm::LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None,
+            ).unwrap();
+            std::fs::remove_dir_all(&other_slot).unwrap();
+            assert!(state.chat_workspace("mismatched-id").is_err(), "folder segment must equal the chat id");
+            assert!(!other_slot.exists(), "another chat's slot is not recreated");
+
+            // A wiped session folder of a saved folderless chat is recreated.
+            let session_str = session.display().to_string();
+            crate::infra::stores::chat_store::save(
+                "fl-unsaved", &session_str, &[crate::domain::llm::llm::LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None,
+            ).unwrap();
+            std::fs::remove_dir_all(&session).unwrap();
+            assert_eq!(state.chat_workspace("fl-unsaved").unwrap().0, session);
+            assert!(session.is_dir(), "the session folder was recreated");
+        });
     }
 }

@@ -61,17 +61,18 @@ pub fn chat_mode(state: State<'_, Arc<AgentState>>) -> PickedMode {
 pub async fn approval_set_mode(
     mode: ApprovalMode,
     chat_id: Option<String>,
+    folderless: bool,
     state: State<'_, Arc<AgentState>>,
 ) -> Result<(), UiError> {
     let state = Arc::clone(&state);
-    crate::commands::blocking(move || set_approval_mode(&state, mode, chat_id.as_deref())).await
+    crate::commands::blocking(move || set_approval_mode(&state, mode, chat_id.as_deref(), folderless)).await
 }
 
 /// Full access belongs to a chat in a folder — there is something there to
 /// lose — is kept by that chat across a switch to another one, and is
 /// remembered nowhere; Ask and Auto are remembered as before.
-pub(crate) fn set_approval_mode(state: &AgentState, mode: ApprovalMode, chat_id: Option<&str>) -> Result<(), UiError> {
-    let folder = auto_folder(state, chat_id);
+pub(crate) fn set_approval_mode(state: &AgentState, mode: ApprovalMode, chat_id: Option<&str>, folderless: bool) -> Result<(), UiError> {
+    let folder = auto_folder(state, chat_id, folderless)?;
     if mode == ApprovalMode::Full {
         let root = folder.ok_or(WorkspaceError::NoFolderOpen)?;
         return state.grant_full_access(&root, chat_id);
@@ -90,12 +91,19 @@ pub(crate) fn set_approval_mode(state: &AgentState, mode: ApprovalMode, chat_id:
 
 /// Auto is keyed by (chat, folder), and the folder is the chat's own: a chat
 /// never leaves its checkout (F-8), so the choice must not follow whichever
-/// folder the window happens to show. A folder-scope choice (`None` chat) and
-/// a chat with no record yet key on the open folder.
-fn auto_folder(state: &AgentState, chat_id: Option<&str>) -> Option<std::path::PathBuf> {
+/// folder the window happens to show. A folder-scope choice (`None` chat)
+/// keys on the open folder (or on nothing when `folderless` is true); with
+/// `folderless` true a contradiction of the chat's pinned home is an error.
+fn auto_folder(state: &AgentState, chat_id: Option<&str>, folderless: bool) -> Result<Option<std::path::PathBuf>, UiError> {
     match chat_id {
-        Some(id) => state.chat_workspace(id).ok().map(|(root, _)| root),
-        None => state.workspace().ok(),
+        // folderless=true contradicting a chat's pinned project home must fail,
+        // never look like a choice made for no folder. `chat_prompt_workspace`
+        // answers without creating the folder on disk: merely opening and
+        // abandoning a draft leaves no empty orphan folder behind.
+        Some(id) if folderless => state.chat_prompt_workspace(id, true),
+        Some(id) => Ok(state.chat_workspace_in(id, None, false).ok().map(|(root, _)| root)),
+        None if folderless => Ok(None),
+        None => Ok(state.workspace().ok()),
     }
 }
 
@@ -106,14 +114,18 @@ fn auto_folder(state: &AgentState, chat_id: Option<&str>) -> Option<std::path::P
 /// chat picks another mode, the folder closes or the app ends. Asking about
 /// another chat leaves it there.
 #[tauri::command]
-pub async fn approval_restore(chat_id: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<ApprovalMode, UiError> {
+pub async fn approval_restore(
+    chat_id: Option<String>,
+    folderless: bool,
+    state: State<'_, Arc<AgentState>>,
+) -> Result<ApprovalMode, UiError> {
     let state = Arc::clone(&state);
-    crate::commands::blocking(move || restore_approval_mode(&state, chat_id.as_deref())).await
+    crate::commands::blocking(move || restore_approval_mode(&state, chat_id.as_deref(), folderless)).await
 }
 
-fn restore_approval_mode(state: &AgentState, chat_id: Option<&str>) -> Result<ApprovalMode, UiError> {
+fn restore_approval_mode(state: &AgentState, chat_id: Option<&str>, folderless: bool) -> Result<ApprovalMode, UiError> {
     let settings = crate::infra::stores::settings_store::load().map_err(UiError::from)?;
-    let folder = auto_folder(state, chat_id);
+    let folder = auto_folder(state, chat_id, folderless)?;
     let auto = folder.as_ref().is_some_and(|folder| settings.approval.is_auto(chat_id, &folder.display().to_string()));
     // Full access belongs to its chat and keeps Auto on for that chat's turns
     // for as long as it is on: a mode comes as a whole.
@@ -190,38 +202,38 @@ mod tests {
         crate::testing::with_app_dir("cmd-approval-memory", || {
             let state = state();
             // No folder: there is nothing to remember the choice for.
-            set_approval_mode(&state, ApprovalMode::Ask, Some("c0")).unwrap();
-            assert_eq!(restore_approval_mode(&state, Some("c0")).unwrap(), ApprovalMode::Ask, "no folder asks");
+            set_approval_mode(&state, ApprovalMode::Ask, Some("c0"), false).unwrap();
+            assert_eq!(restore_approval_mode(&state, Some("c0"), false).unwrap(), ApprovalMode::Ask, "no folder asks");
 
             let folder = temp_dir("cmd-approval-folder").canonicalize().unwrap();
             *state.workspace.lock().unwrap() = Some(folder.clone());
             let skip_all = |chat: &str| state.approval(&folder, Some(chat)).skip_all;
-            assert_eq!(restore_approval_mode(&state, Some("c1")).unwrap(), ApprovalMode::Auto, "a chat with nothing chosen runs in Auto");
+            assert_eq!(restore_approval_mode(&state, Some("c1"), false).unwrap(), ApprovalMode::Auto, "a chat with nothing chosen runs in Auto");
             assert!(skip_all("c1"));
-            set_approval_mode(&state, ApprovalMode::Ask, Some("c1")).unwrap();
-            assert_eq!(restore_approval_mode(&state, Some("c1")).unwrap(), ApprovalMode::Ask);
+            set_approval_mode(&state, ApprovalMode::Ask, Some("c1"), false).unwrap();
+            assert_eq!(restore_approval_mode(&state, Some("c1"), false).unwrap(), ApprovalMode::Ask);
             assert!(!skip_all("c1"), "the chat left in Ask asks, and its turns read that");
-            assert_eq!(restore_approval_mode(&state, Some("c2")).unwrap(), ApprovalMode::Auto, "another chat runs in Auto");
+            assert_eq!(restore_approval_mode(&state, Some("c2"), false).unwrap(), ApprovalMode::Auto, "another chat runs in Auto");
             assert!(skip_all("c2"), "and its turns do not ask because c1 was left there");
 
             // A new chat has its id before its first save, and is remembered
             // under it.
-            set_approval_mode(&state, ApprovalMode::Ask, Some("c3")).unwrap();
-            assert_eq!(restore_approval_mode(&state, Some("c3")).unwrap(), ApprovalMode::Ask, "an unsaved chat keeps Ask under its own id");
+            set_approval_mode(&state, ApprovalMode::Ask, Some("c3"), false).unwrap();
+            assert_eq!(restore_approval_mode(&state, Some("c3"), false).unwrap(), ApprovalMode::Ask, "an unsaved chat keeps Ask under its own id");
             assert!(!skip_all("c3"));
-            set_approval_mode(&state, ApprovalMode::Auto, Some("c3")).unwrap();
-            assert_eq!(restore_approval_mode(&state, Some("c3")).unwrap(), ApprovalMode::Auto, "and Auto leaves no trace");
+            set_approval_mode(&state, ApprovalMode::Auto, Some("c3"), false).unwrap();
+            assert_eq!(restore_approval_mode(&state, Some("c3"), false).unwrap(), ApprovalMode::Auto, "and Auto leaves no trace");
             assert!(skip_all("c3"));
 
             // Per repository, one choice for every chat, a new one included.
             let mut settings = crate::infra::stores::settings_store::load().unwrap();
             settings.approval.remember = RememberScope::Repository;
             crate::infra::stores::settings_store::save(&settings).unwrap();
-            assert_eq!(restore_approval_mode(&state, Some("c1")).unwrap(), ApprovalMode::Auto, "the chat's choice is not the folder's");
+            assert_eq!(restore_approval_mode(&state, Some("c1"), false).unwrap(), ApprovalMode::Auto, "the chat's choice is not the folder's");
             assert!(skip_all("c1"));
-            set_approval_mode(&state, ApprovalMode::Ask, Some("c1")).unwrap();
-            assert_eq!(restore_approval_mode(&state, None).unwrap(), ApprovalMode::Ask);
-            assert_eq!(restore_approval_mode(&state, Some("c5")).unwrap(), ApprovalMode::Ask, "every chat of the folder asks, saved or not");
+            set_approval_mode(&state, ApprovalMode::Ask, Some("c1"), false).unwrap();
+            assert_eq!(restore_approval_mode(&state, None, false).unwrap(), ApprovalMode::Ask);
+            assert_eq!(restore_approval_mode(&state, Some("c5"), false).unwrap(), ApprovalMode::Ask, "every chat of the folder asks, saved or not");
             assert!(!skip_all("c5"), "and a turn of a chat never saved reads the folder's Ask");
 
             // Settings that cannot be read ask, which is the safe side.
@@ -250,7 +262,7 @@ mod tests {
             let remembered = || crate::infra::stores::settings_store::load().unwrap().approval;
 
             // No folder to lose: refused whole, and nothing changes.
-            assert_eq!(set_approval_mode(&state, ApprovalMode::Full, None).unwrap_err().code, "workspace.no_folder_open");
+            assert_eq!(set_approval_mode(&state, ApprovalMode::Full, None, false).unwrap_err().code, "workspace.no_folder_open");
             assert!(!state.approval(&a, Some("in-a")).full_access);
 
             state.set_workspace_for_test(a.clone());
@@ -258,10 +270,10 @@ mod tests {
             saved("in-a", &a);
             saved("in-a2", &a);
             saved("in-b", &b);
-            set_approval_mode(&state, ApprovalMode::Auto, Some("in-a")).unwrap();
+            set_approval_mode(&state, ApprovalMode::Auto, Some("in-a"), false).unwrap();
             let before = remembered();
 
-            set_approval_mode(&state, ApprovalMode::Full, Some("in-a")).unwrap();
+            set_approval_mode(&state, ApprovalMode::Full, Some("in-a"), false).unwrap();
             assert_eq!(mode(&a, "in-a"), (true, true));
             assert_eq!(mode(&a, "in-a2"), (false, true), "another chat of the same folder still asks about what cannot be undone");
             assert_eq!(mode(&b, "in-b"), (false, true), "and so does the other folder's");
@@ -269,42 +281,42 @@ mod tests {
 
             // Its own chat comes back to it; another chat does not get it,
             // and asking about that chat takes nothing away.
-            assert_eq!(restore_approval_mode(&state, Some("in-a")).unwrap(), ApprovalMode::Full, "its own chat keeps it");
-            assert_eq!(restore_approval_mode(&state, Some("in-a2")).unwrap(), ApprovalMode::Auto, "another chat of the same folder runs in Auto");
+            assert_eq!(restore_approval_mode(&state, Some("in-a"), false).unwrap(), ApprovalMode::Full, "its own chat keeps it");
+            assert_eq!(restore_approval_mode(&state, Some("in-a2"), false).unwrap(), ApprovalMode::Auto, "another chat of the same folder runs in Auto");
             assert_eq!(mode(&a, "in-a2"), (false, true), "and its turns are not under Full");
             assert_eq!(mode(&a, "in-a"), (true, true), "which is the first chat's still: looking at another tab does not take it away");
-            assert_eq!(restore_approval_mode(&state, Some("in-b")).unwrap(), ApprovalMode::Auto, "a chat of another folder runs in Auto too");
+            assert_eq!(restore_approval_mode(&state, Some("in-b"), false).unwrap(), ApprovalMode::Auto, "a chat of another folder runs in Auto too");
             assert_eq!(mode(&a, "in-a"), (true, true), "and leaves it where it was turned on");
 
             // Another chat left in Ask asks on its own turns; Full access
             // keeps its own chat's turns unattended all the same.
-            set_approval_mode(&state, ApprovalMode::Ask, Some("in-a2")).unwrap();
-            assert_eq!(restore_approval_mode(&state, Some("in-a2")).unwrap(), ApprovalMode::Ask);
+            set_approval_mode(&state, ApprovalMode::Ask, Some("in-a2"), false).unwrap();
+            assert_eq!(restore_approval_mode(&state, Some("in-a2"), false).unwrap(), ApprovalMode::Ask);
             assert_eq!(mode(&a, "in-a"), (true, true), "its own chat runs on without asking");
             assert_eq!(mode(&a, "in-a2"), (false, false), "the chat left in Ask asks");
             // Full access over a chat left in Ask: Full is Auto and more, so
             // the chat stops asking all the same.
-            set_approval_mode(&state, ApprovalMode::Full, Some("in-a2")).unwrap();
+            set_approval_mode(&state, ApprovalMode::Full, Some("in-a2"), false).unwrap();
             assert_eq!(mode(&a, "in-a2"), (true, true), "Full over Ask runs unattended, though the memory still says Ask");
-            set_approval_mode(&state, ApprovalMode::Auto, Some("in-a2")).unwrap();
+            set_approval_mode(&state, ApprovalMode::Auto, Some("in-a2"), false).unwrap();
 
             // A mode picked in its own chat takes it away.
-            set_approval_mode(&state, ApprovalMode::Auto, Some("in-a")).unwrap();
+            set_approval_mode(&state, ApprovalMode::Auto, Some("in-a"), false).unwrap();
             assert_eq!(mode(&a, "in-a"), (false, true));
-            assert_eq!(restore_approval_mode(&state, Some("in-a")).unwrap(), ApprovalMode::Auto, "Auto is remembered as it always was");
+            assert_eq!(restore_approval_mode(&state, Some("in-a"), false).unwrap(), ApprovalMode::Auto, "Auto is remembered as it always was");
 
             // A grant made with no chat named is no chat's.
-            set_approval_mode(&state, ApprovalMode::Full, None).unwrap();
+            set_approval_mode(&state, ApprovalMode::Full, None, false).unwrap();
             assert_eq!(mode(&a, "in-a"), (false, true), "a turn with a chat of the folder is not under it");
             assert!(!state.approval(&b, None).full_access, "nor is the other folder's");
-            assert_eq!(restore_approval_mode(&state, Some("in-a")).unwrap(), ApprovalMode::Auto);
-            set_approval_mode(&state, ApprovalMode::Auto, None).unwrap();
+            assert_eq!(restore_approval_mode(&state, Some("in-a"), false).unwrap(), ApprovalMode::Auto);
+            set_approval_mode(&state, ApprovalMode::Auto, None, false).unwrap();
 
             // Closing the folder forgets it, and a closed folder takes none.
-            set_approval_mode(&state, ApprovalMode::Full, Some("in-a")).unwrap();
+            set_approval_mode(&state, ApprovalMode::Full, Some("in-a"), false).unwrap();
             assert!(state.unregister_if_idle(&a));
             assert_eq!(mode(&a, "in-a"), (false, true), "closing the folder forgot it");
-            assert!(set_approval_mode(&state, ApprovalMode::Full, Some("in-a")).is_err());
+            assert!(set_approval_mode(&state, ApprovalMode::Full, Some("in-a"), false).is_err());
             state.register_open(a.clone());
         });
     }
@@ -323,7 +335,7 @@ mod tests {
             let app = tauri::test::mock_app();
             app.manage(Arc::clone(&state));
 
-            tauri::async_runtime::block_on(approval_set_mode(ApprovalMode::Full, None, app.state())).unwrap();
+            tauri::async_runtime::block_on(approval_set_mode(ApprovalMode::Full, None, false, app.state())).unwrap();
 
             assert!(state.approval(&root, None).full_access);
         });
@@ -342,13 +354,99 @@ mod tests {
             state.set_workspace_for_test(active.clone());
             crate::infra::stores::settings_store::update(|s| s.approval.remember = RememberScope::Repository).unwrap();
 
-            set_approval_mode(&state, ApprovalMode::Ask, Some("saved")).unwrap();
+            set_approval_mode(&state, ApprovalMode::Ask, Some("saved"), false).unwrap();
 
             let approval = crate::infra::stores::settings_store::load().unwrap().approval;
             assert!(!approval.is_auto(None, &home.display().to_string()), "kept under the chat's folder");
             assert!(approval.is_auto(None, &active.display().to_string()), "not under the active one");
-            assert_eq!(restore_approval_mode(&state, None).unwrap(), ApprovalMode::Auto, "the active folder runs in Auto");
-            assert_eq!(restore_approval_mode(&state, Some("saved")).unwrap(), ApprovalMode::Ask);
+            assert_eq!(restore_approval_mode(&state, None, false).unwrap(), ApprovalMode::Auto, "the active folder runs in Auto");
+            assert_eq!(restore_approval_mode(&state, Some("saved"), false).unwrap(), ApprovalMode::Ask);
+        });
+    }
+
+    /// Ask/Auto chosen before a folderless chat's first turn keys on its
+    /// session directory (never the open project `P`): project `P`'s folder
+    /// memory is untouched and `restore` reads the choice back. Full refused.
+    #[test]
+    fn folderless_auto_before_first_turn_is_keyed_by_session_dir_not_open_project() {
+        crate::testing::with_app_dir("folderless-auto-pick", || {
+            let state = state();
+            let proj = crate::infra::paths::canonicalize_plain(&temp_dir("folderless-auto-proj")).unwrap();
+            state.set_workspace_for_test(proj.clone());
+            state.register_open(proj.clone());
+
+            // Repository scope keys memory by the folder path; project P is left in Ask.
+            crate::infra::stores::settings_store::update(|s| s.approval.remember = RememberScope::Repository).unwrap();
+            set_approval_mode(&state, ApprovalMode::Ask, Some("proj-chat"), false).unwrap();
+            assert_eq!(restore_approval_mode(&state, Some("proj-chat"), false).unwrap(), ApprovalMode::Ask);
+
+            // New folderless chat picks Ask before any turn: recorded under session root, not P.
+            set_approval_mode(&state, ApprovalMode::Ask, Some("fl-auto-new"), true).unwrap();
+            let session = crate::infra::stores::agent_chat_dir::ensure("fl-auto-new").unwrap();
+            let approval = crate::infra::stores::settings_store::load().unwrap().approval;
+            assert!(!approval.is_auto(Some("fl-auto-new"), &session.display().to_string()), "Ask stored under session root");
+            assert_eq!(restore_approval_mode(&state, Some("fl-auto-new"), true).unwrap(), ApprovalMode::Ask);
+            assert_eq!(restore_approval_mode(&state, Some("proj-chat"), false).unwrap(), ApprovalMode::Ask, "project P still Ask");
+
+            // Switching that folderless chat to Auto clears session root from ask_folders
+            // and leaves project P's Ask entry in place.
+            set_approval_mode(&state, ApprovalMode::Auto, Some("fl-auto-new"), true).unwrap();
+            let approval = crate::infra::stores::settings_store::load().unwrap().approval;
+            assert!(approval.is_auto(Some("fl-auto-new"), &session.display().to_string()), "Auto for session root");
+            assert!(approval.ask_folders.contains(&proj.display().to_string()), "project P's ask_folders entry was kept");
+            assert_eq!(restore_approval_mode(&state, Some("fl-auto-new"), true).unwrap(), ApprovalMode::Auto);
+            assert_eq!(restore_approval_mode(&state, Some("proj-chat"), false).unwrap(), ApprovalMode::Ask, "project P's Ask untouched by folderless Auto");
+
+            // Full is refused for a session folder; picking a mode made no chat row or open folder.
+            assert!(set_approval_mode(&state, ApprovalMode::Full, Some("fl-auto-new"), true).is_err());
+            assert!(!state.full_access_for(&session, Some("fl-auto-new")));
+            assert!(crate::infra::stores::chat_store::load("fl-auto-new").is_err(), "picking Auto created no chat row");
+            assert!(!state.is_open(&session), "session root did not enter the open-folder registry");
+
+            // A chat already started (home pinned) in project P given folderless: true
+            // fails honestly and changes neither its mode nor its Full access.
+            let (pinned_p, _) = state.chat_workspace_in("proj-pinned", None, false).unwrap();
+            state.session("proj-pinned").home.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| pinned_p.clone());
+            state.grant_full_access(&proj, Some("proj-pinned")).unwrap();
+            assert!(set_approval_mode(&state, ApprovalMode::Ask, Some("proj-pinned"), true).is_err());
+            assert!(state.full_access_for(&proj, Some("proj-pinned")), "rejected pick did not revoke project Full access");
+            assert!(restore_approval_mode(&state, Some("proj-pinned"), true).is_err());
+            assert_eq!(restore_approval_mode(&state, Some("proj-pinned"), false).unwrap(), ApprovalMode::Full);
+
+            // folderless: true with chat_id: None never touches the open project.
+            let before = crate::infra::stores::settings_store::load().unwrap().approval.ask_folders;
+            set_approval_mode(&state, ApprovalMode::Ask, None, true).unwrap();
+            assert_eq!(crate::infra::stores::settings_store::load().unwrap().approval.ask_folders, before);
+            assert!(set_approval_mode(&state, ApprovalMode::Full, None, true).is_err());
+        });
+    }
+
+    /// Merely opening a folderless draft restores its mode without putting an
+    /// empty session folder on disk; choosing Auto before the first turn keys
+    /// memory on the session path the first turn will use.
+    #[test]
+    fn restoring_or_picking_mode_of_an_unstarted_folderless_draft_creates_no_folder() {
+        crate::testing::with_app_dir("folderless-approval-no-dir", || {
+            let state = state();
+            let proj = crate::infra::paths::canonicalize_plain(&temp_dir("folderless-approval-proj")).unwrap();
+            state.set_workspace_for_test(proj.clone());
+            state.register_open(proj.clone());
+
+            let expected = crate::infra::stores::agent_chat_dir::path_for("fl-lazy-draft").unwrap();
+            assert!(!expected.exists());
+            set_approval_mode(&state, ApprovalMode::Ask, Some("fl-lazy-draft"), true).unwrap();
+            assert!(!expected.exists(), "picking Ask for a draft created its session folder");
+            assert_eq!(restore_approval_mode(&state, Some("fl-lazy-draft"), true).unwrap(), ApprovalMode::Ask);
+            assert!(!expected.exists(), "restore of a draft created its session folder");
+
+            set_approval_mode(&state, ApprovalMode::Auto, Some("fl-lazy-draft"), true).unwrap();
+            assert!(!expected.exists(), "picking Auto for a draft created its session folder");
+            assert_eq!(restore_approval_mode(&state, Some("fl-lazy-draft"), true).unwrap(), ApprovalMode::Auto);
+
+            // When the first turn creates the folder, its path and key are the same.
+            let real = crate::infra::stores::agent_chat_dir::ensure("fl-lazy-draft").unwrap();
+            assert_eq!(real, expected);
+            assert_eq!(restore_approval_mode(&state, Some("fl-lazy-draft"), true).unwrap(), ApprovalMode::Auto);
         });
     }
 

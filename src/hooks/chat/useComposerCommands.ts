@@ -15,6 +15,7 @@ import type { useMcpPrompts } from "./useMcpPrompts";
 export function useComposerCommands({
   agent,
   folder,
+  folderless,
   agentMode,
   compact,
   send,
@@ -25,6 +26,8 @@ export function useComposerCommands({
 }: {
   agent: Pick<ReturnType<typeof useAgentTurn>, "turn" | "branch">;
   folder: string | null;
+  /** The chat works without a project folder: its MCP prompts come from the shared pool. */
+  folderless?: boolean;
   /** The conversation chip's mode — the one that writes files — not the window's. */
   agentMode: boolean;
   compact: () => void;
@@ -56,7 +59,7 @@ export function useComposerCommands({
     ...mcpPromptCommands(
       serverPrompts.prompts,
       ownCommands,
-      (server, name, typed) => mcpPromptGet(server, name, typed, folder),
+      (server, name, typed) => mcpPromptGet(server, name, typed, folder, folderless),
       (text, sent) => void send(text, sent),
       notify,
     ),

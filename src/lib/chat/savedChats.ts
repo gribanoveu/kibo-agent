@@ -82,6 +82,12 @@ export async function listChats(workspace: string | null): Promise<ChatSummary[]
   return invoke<ChatSummary[]>("chat_list", { workspace });
 }
 
+/** Folderless chats (`<app_dir>/agent-chats/<id>`), in the sidebar's order; outside the app, an empty list like `listChats`. */
+export async function listFolderlessChats(): Promise<ChatSummary[]> {
+  if (!inTauri()) return [];
+  return invoke<ChatSummary[]>("chat_list_folderless", {});
+}
+
 export async function loadChat(id: string): Promise<LoadedChat> {
   requireBackend();
   return invoke<LoadedChat>("chat_load", { id });
@@ -134,9 +140,11 @@ export async function saveChat(
   /** The turn this save ends: its journal folds, and only its — the next
       turn may already be writing its own. `null` folds every turn's rows. */
   turnId: string | null = null,
+  /** Save in the chat's own session directory instead of an open project folder. */
+  folderless: boolean = false,
 ): Promise<ChatSummary> {
   requireBackend();
-  return invoke<ChatSummary>("chat_save", { id, messages, blocks, todos, plan, branchedFrom, workspace, turnId });
+  return invoke<ChatSummary>("chat_save", { id, messages, blocks, todos, plan, branchedFrom, workspace, turnId, folderless });
 }
 
 /**
@@ -236,4 +244,10 @@ export async function setChatGroup(id: string, group: string | null): Promise<vo
 export async function deleteChat(id: string): Promise<void> {
   requireBackend();
   return invoke("chat_delete", { id });
+}
+
+/** Shows the chat's own session working folder in Finder or Explorer (by id only, never a window path). */
+export async function revealFolderlessChat(chatId: string): Promise<void> {
+  requireBackend();
+  return invoke<void>("chat_reveal_folder", { chatId });
 }

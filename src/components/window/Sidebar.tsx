@@ -83,16 +83,23 @@ const EMPTY: Record<Filter, MessageKey> = {
   all: "ui.shell.no_chats",
 };
 
-/** One section of the list: an open folder's chats, or Chat mode's (`path` null). */
+/** One section of the list: an open folder's chats, the Agent's folderless
+ * chats (`folderless` true, `path` null), or Chat mode's (`path` null and no
+ * `folderless`). */
 export type ChatSection = {
   path: string | null;
   chats: ChatSummary[];
   /** The main checkout, when the folder is a linked worktree of it. */
   worktreeOf?: string | null;
+  /** Agent sessions in their own session directories, below all open projects. */
+  folderless?: boolean;
 };
 
 /** The last part of a folder's path, as its section head names it. */
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+/** The history scope of the folderless chats: not a folder path, so a sentinel. */
+const FOLDERLESS_SCOPE = "\u0000folderless";
 
 /** Whether the filter and the search leave a chat in the list. */
 const shownBy = (chat: ChatSummary, filter: Filter, wanted: string, path: string | null) =>
@@ -173,6 +180,8 @@ type Props = {
   sections: ChatSection[];
   /** The folder the chat on screen is in — its section's head is lit. */
   activeFolder?: string | null;
+  /** A folderless chat (or draft) is on screen: the rail's «No folder» tile is lit. */
+  folderlessActive?: boolean;
   activeChat: string | null;
   chatActivity?: Record<string, ChatActivity>;
   /** `folder` is the section the row is in: opening its chat makes it the active folder. */
@@ -189,6 +198,8 @@ type Props = {
   onDeleteGroup: (id: string) => void;
   /** Agent mode's section heads: a new chat in that folder, and closing it. */
   onNewChatIn?: (folder: string) => void;
+  /** The «+» of the folderless section's head. */
+  onNewFolderlessChat?: () => void;
   onCloseFolder?: (folder: string) => void;
   /** A worktree of the open list: closes its folder and asks to remove it. */
   onRemoveWorktree?: (folder: string) => void;
@@ -232,6 +243,7 @@ export function Sidebar({
   onPage,
   sections: projects,
   activeFolder = null,
+  folderlessActive = false,
   activeChat,
   chatActivity = {},
   onSelectChat,
@@ -243,6 +255,7 @@ export function Sidebar({
   onRenameGroup,
   onDeleteGroup,
   onNewChatIn,
+  onNewFolderlessChat,
   onCloseFolder,
   onRemoveWorktree,
   onMoveFolder,
@@ -286,7 +299,12 @@ export function Sidebar({
   const searchField = useRef<HTMLInputElement>(null);
   const historyList = useRef<HTMLDivElement>(null);
   const wanted = query.trim().toLowerCase();
-  const sections = scope && projects.some((p) => p.path === scope) ? projects.filter((p) => p.path === scope) : projects;
+  const sections = scope === FOLDERLESS_SCOPE
+    ? projects.filter((p) => p.folderless)
+    : scope && projects.some((p) => p.path === scope)
+      ? projects.filter((p) => p.path === scope)
+      : projects;
+  const folderIndices = sections.flatMap((section, index) => (section.path !== null ? [index] : []));
   useEffect(() => {
     if (!historyOpen) {
       setQuery("");
@@ -489,8 +507,8 @@ export function Sidebar({
   const historyPanel = (autoFocus: boolean) => (
     <>
       {scope && (
-        <button type="button" className="history-scope" title={scope} onClick={() => setScope(null)}>
-          {folderName(scope)} <X size={12} />
+        <button type="button" className="history-scope" title={scope === FOLDERLESS_SCOPE ? t("ui.shell.folderless_chats") : scope} onClick={() => setScope(null)}>
+          {scope === FOLDERLESS_SCOPE ? t("ui.shell.folderless_chats") : folderName(scope)} <X size={12} />
         </button>
       )}
       {/* The search field: the list narrowed as it is typed, and the filter
@@ -531,9 +549,11 @@ export function Sidebar({
       <div className="group" ref={historyList}>
         {/* Chat folders on screen are the state; "No chats yet." above them contradicts it. */}
         {sections.length === 0 && groups.length === 0 && <div className="empty">{t("ui.shell.no_chats")}</div>}
-        {/* An open folder with nothing matching draws no section; with none matching anywhere, the list says so. */}
+        {/* A folder or folderless section with nothing matching draws no section;
+            with none matching anywhere, the list says so. Chat mode's own `path: null`
+            section draws its empty line itself. */}
         {wanted &&
-          sections.every((section) => section.path !== null) &&
+          !sections.some((section) => section.path === null && !section.folderless) &&
           !sections.some((section) => section.chats.some((chat) => shownBy(chat, filter, wanted, section.path))) && <div className="empty">{t("ui.shell.no_chats_match")}</div>}
         {/* The chat folders the user made, every folder's, above the folders'
             sections — kept on top as pinned chats are within theirs. */}
@@ -554,22 +574,40 @@ export function Sidebar({
             onDeleteGroup={setDeletingGroup}
           />
         )}
-        {sections.map((section, i) => (
-          <SectionList
-            key={section.path ?? ""}
-            section={section}
-            groups={groups}
-            filter={filter}
-            wanted={wanted}
-            active={section.path !== null && section.path === activeFolder}
-            row={(chat) => chatRow(chat, section)}
-            onNewChat={section.path !== null && onNewChatIn ? () => { onHistory(false); onNewChatIn(section.path as string); } : undefined}
-            onClose={section.path !== null && onCloseFolder ? () => { onHistory(false); onCloseFolder(section.path as string); } : undefined}
-            onMoveUp={section.path !== null && onMoveFolder && i > 0 ? () => onMoveFolder(section.path as string, -1) : undefined}
-            onMoveDown={section.path !== null && onMoveFolder && i < sections.length - 1 ? () => onMoveFolder(section.path as string, 1) : undefined}
-            onRemoveWorktree={section.path !== null && section.worktreeOf && onRemoveWorktree ? () => { onHistory(false); onRemoveWorktree(section.path as string); } : undefined}
-          />
-        ))}
+        {sections.map((section, i) => {
+          // Folder arrows follow neighbouring folder sections only: the tail
+          // folderless section is neither a sibling in `move` nor a neighbour.
+          const folderPos = section.path !== null ? folderIndices.indexOf(i) : -1;
+          const folderless = section.folderless === true;
+          return (
+            <SectionList
+              key={folderless ? "folderless" : (section.path ?? "")}
+              section={section}
+              groups={groups}
+              filter={filter}
+              wanted={wanted}
+              active={
+                folderless
+                  ? activeChat !== null && section.chats.some((chat) => chat.id === activeChat)
+                  : section.path !== null && section.path === activeFolder
+              }
+              row={(chat) => chatRow(chat, section)}
+              onNewChat={
+                folderless
+                  ? onNewFolderlessChat
+                    ? () => { onHistory(false); onNewFolderlessChat(); }
+                    : undefined
+                  : section.path !== null && onNewChatIn
+                    ? () => { onHistory(false); onNewChatIn(section.path as string); }
+                    : undefined
+              }
+              onClose={section.path !== null && onCloseFolder ? () => { onHistory(false); onCloseFolder(section.path as string); } : undefined}
+              onMoveUp={section.path !== null && onMoveFolder && folderPos > 0 ? () => onMoveFolder(section.path as string, -1) : undefined}
+              onMoveDown={section.path !== null && onMoveFolder && folderPos < folderIndices.length - 1 ? () => onMoveFolder(section.path as string, 1) : undefined}
+              onRemoveWorktree={section.path !== null && section.worktreeOf && onRemoveWorktree ? () => { onHistory(false); onRemoveWorktree(section.path as string); } : undefined}
+            />
+          );
+        })}
       </div>
     </>
   );
@@ -630,10 +668,14 @@ export function Sidebar({
           })}
         </div>
         {mode === "agent" && onAddProject && onNewChatIn && (
-          <ProjectRail projects={projects} activeFolder={activeFolder} activeChat={activeChat} activity={chatActivity}
+          <ProjectRail projects={projects.filter((p) => p.path !== null)} activeFolder={activeFolder} activeChat={activeChat} activity={chatActivity}
             onSelect={onSelectChat} onNew={onNewChatIn} onAdd={onAddProject}
             onMove={onMoveFolder} onClose={onCloseFolder} onRemoveWorktree={onRemoveWorktree}
-            onHistory={(path) => { setScope(path); setFilter("active"); onHistory(true); }} />
+            onHistory={(path) => { setScope(path); setFilter("active"); onHistory(true); }}
+            folderless={onNewFolderlessChat ? { chats: projects.find((p) => p.folderless)?.chats ?? [], active: folderlessActive } : undefined}
+            onNewFolderless={onNewFolderlessChat}
+            onSelectFolderless={(id) => onSelectChat(id, null)}
+            onHistoryFolderless={() => { setScope(FOLDERLESS_SCOPE); setFilter("active"); onHistory(true); }} />
         )}
       </div>
 
@@ -935,7 +977,7 @@ type SectionProps = {
   /** The active folder's section: its head is lit. */
   active: boolean;
   row: (chat: ChatSummary) => React.ReactNode;
-  /** Set for an open folder's section — the head that names it. */
+  /** Set for an open folder's section or the folderless section — the head that names it. */
   onNewChat?: () => void;
   onClose?: () => void;
   /** Set for a worktree: closes and removes it. */
@@ -1023,33 +1065,36 @@ function ChatFolders({ mode, groups, sections, wanted, row, onRenameGroup, onDel
 /** One section's rows under its head: pinned first, then the rest — its chat
  * folders stand above every section (`ChatFolders`). */
 function SectionList({ section, groups, filter, wanted, active, row, onNewChat, onClose, onRemoveWorktree, onMoveUp, onMoveDown }: SectionProps) {
-  const { path, chats, worktreeOf } = section;
-  // An open folder's whole section folds under its head, remembered per
-  // folder; a search shows what matches in it all the same.
-  const [folded, setFolded] = useStoredState(`kibo-folder-folded-${path ?? ""}`, false, isBoolean);
-  const open = path === null || !folded || !!wanted;
+  const { path, chats, worktreeOf, folderless = false } = section;
+  // An open folder's (and the folderless section's) whole list folds under
+  // its head, remembered per section; a search shows what matches anyway.
+  // Chat mode's `path: null` list never folds.
+  const [folded, setFolded] = useStoredState(`kibo-folder-folded-${folderless ? "folderless" : (path ?? "")}`, false, isBoolean);
+  const open = folderless ? !folded || !!wanted : path === null || !folded || !!wanted;
   const { listed, pinned: pinnedRows, rest: restRows } = rowsOf(section, groups, filter, wanted);
-  // Searching, a folder with nothing matching says nothing — its head stays
-  // out of the way the rest does.
-  if (path !== null && wanted && listed.length === 0) return null;
+  // Searching, a folder or folderless section with nothing matching says
+  // nothing — its head stays out of the way the rest does.
+  if ((path !== null || folderless) && wanted && listed.length === 0) return null;
+
+  const headName = folderless || path === null ? t("ui.shell.folderless_chats") : folderName(path);
 
   return (
     <div className="chat-section">
-      {path !== null && (
+      {(path !== null || folderless) && (
         <div
           className={`chat-workspace-head${active ? " active" : ""}`}
-          title={worktreeOf ? t("ui.shell.worktree.title", { main: worktreeOf, path }) : path}
+          title={folderless || path === null ? undefined : (worktreeOf ? t("ui.shell.worktree.title", { main: worktreeOf, path }) : path)}
         >
           <button type="button" className="chat-workspace-toggle" aria-expanded={open} onClick={() => setFolded(!folded)}>
             <ChevronRight size={12} className={open ? "chat-workspace-chev chat-workspace-open" : "chat-workspace-chev"} aria-hidden />
             <span className="chat-workspace-name">
-              {folderName(path)}
-              {worktreeOf && <span className="chat-workspace-of">{t("ui.shell.worktree_of", { main: folderName(worktreeOf) })}</span>}
+              {headName}
+              {path !== null && worktreeOf && <span className="chat-workspace-of">{t("ui.shell.worktree_of", { main: folderName(worktreeOf) })}</span>}
             </span>
           </button>
           {onNewChat && (
-            <button type="button" className="chat-workspace-new" title={t("ui.shell.new_chat_in", { folder: folderName(path) })}
-              aria-label={t("ui.shell.new_chat_in", { folder: folderName(path) })} onClick={onNewChat}>
+            <button type="button" className="chat-workspace-new" title={path !== null ? t("ui.shell.new_chat_in", { folder: folderName(path) }) : t("ui.shell.new_chat")}
+              aria-label={path !== null ? t("ui.shell.new_chat_in", { folder: folderName(path) }) : t("ui.shell.new_chat")} onClick={onNewChat}>
               <Plus size={14} />
             </button>
           )}

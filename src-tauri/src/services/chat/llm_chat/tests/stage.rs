@@ -238,6 +238,54 @@ pub(super) fn done_history(outcome: ChatStreamOutcome) -> Vec<LlmMessage> {
     }
 }
 
+/// A folderless chat's session folder is described as its working folder (never
+/// as an open project), and neither its prompt nor `notes.rs` mistakes it for a
+/// move — whether the snapshot carries `scratch` or names no place at all.
+#[test]
+fn a_scratch_folder_names_a_working_folder_and_sends_no_folder_move_note() {
+    use crate::domain::chat::chat_frozen::FrozenFolder;
+    crate::testing::with_app_dir("prompt-scratch-no-move-note", || {
+        let session = crate::infra::stores::agent_chat_dir::ensure("scratch-prompt-chat").unwrap();
+
+        let mut h = harness("scratch-frozen", vec![text("first"), text("second")]);
+        h.scope = ToolScope::new(&session).expect("a scope over the session folder");
+        h.frozen = Some(Frozen {
+            folder: FrozenFolder {
+                workspace: session.display().to_string(),
+                worktree_of: None,
+                worktree_base: None,
+                scratch: true,
+            },
+            ..Frozen::default()
+        });
+
+        let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("one")], vec![])).expect("finishes"));
+        let mut history = first;
+        history.push(LlmMessage::user("two"));
+        let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+
+        for request in &h.provider.requests() {
+            assert!(system_says(request, "Working folder (this chat's own artifacts folder"), "{}", request.messages[0].content.as_deref().unwrap_or(""));
+            assert!(system_says(request, "save the files you generate here") && system_says(request, "runCommand"));
+            assert!(!system_says(request, "- Open folder:"), "session folder is never named Open folder");
+        }
+        assert!(notes_of(&second, "Folder").is_empty(), "no Folder move note in a session folder: {second:?}");
+
+        // No place in the snapshot: `round.rs` and `notes.rs` derive scratch from the session directory.
+        let mut live = harness("scratch-live-folder", vec![text("one"), text("two")]);
+        live.scope = ToolScope::new(&session).expect("a scope over the session folder");
+        let first = done_history(live.run(|turn| stream(turn, vec![LlmMessage::user("a")], vec![])).expect("finishes"));
+        let mut history = first;
+        history.push(LlmMessage::user("b"));
+        let second = done_history(live.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+        for request in &live.provider.requests() {
+            assert!(system_says(request, "Working folder (this chat's own artifacts folder"), "{}", request.messages[0].content.as_deref().unwrap_or(""));
+            assert!(!system_says(request, "- Open folder:"));
+        }
+        assert!(notes_of(&second, "Folder").is_empty(), "live session folder also sends no Folder move note");
+    });
+}
+
 /// A file edited mid-chat leaves the prompt as the chat began — the cache
 /// holds it — and reaches the model once, as a note the next turn keeps.
 #[test]
@@ -289,6 +337,7 @@ fn a_moved_chat_keeps_its_prompt_and_reads_the_new_folder() {
             workspace: place_of(&h.root).workspace,
             worktree_of: Some(first_main.display().to_string()),
             worktree_base: Some("release".to_string()),
+            scratch: false,
         },
         skills: vec![Skill { meta: crate::domain::agents::skills::SkillMeta { name: "frozen-skill".into(), description: "Of the first folder.".into() }, dir: PathBuf::from("/skills/frozen-skill") }],
         ..Frozen::default()

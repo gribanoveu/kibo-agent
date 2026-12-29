@@ -64,8 +64,8 @@ pub struct ChatTurn<'a> {
 }
 
 /// Deletes any chat, the agent's or Chat mode's: its row and its runs' record,
-/// and with it a Prototype chat's folder — any other chat has none — and its HTTP
-/// script drafts. What it left running is stopped first: no tab would list it any
+/// and with it a Prototype chat's folder and a folderless chat's session folder,
+/// and its HTTP script drafts. What it left running is stopped first: no tab would list it any
 /// more, and a stop saved after the delete would bring a row back.
 pub fn delete_chat(id: &str, processes: &crate::infra::process::background::Processes) -> Result<(), crate::domain::pages::prototype::PrototypeError> {
     processes.stop_chat(id);
@@ -74,6 +74,12 @@ pub fn delete_chat(id: &str, processes: &crate::infra::process::background::Proc
     // runs nowhere, and the newest 200 push the rest out.
     if let Err(e) = crate::services::pages::http_client::forget_drafts_of(&[id.to_string()]) {
         eprintln!("http: the drafts of a deleted chat are kept: {e}");
+    }
+    // Only `<agent-chats>/<chat_id>` built from the id, never the row's
+    // `workspace` string — a chat's own session folder goes, an outside folder
+    // named in a row never does.
+    if let Err(e) = crate::infra::stores::agent_chat_dir::remove(id) {
+        eprintln!("agent-chats: the folder of a deleted chat is kept: {e}");
     }
     crate::infra::prototype::prototype_store::remove(id)
 }
@@ -1069,6 +1075,93 @@ mod tests {
             assert!(!folder.parent().unwrap().exists());
             assert!(crate::infra::stores::chat_store::load(id).is_err(), "the row goes too");
             assert_eq!(drafts().unwrap(), [ScriptDraft::of_chat("other")], "and its HTTP drafts");
+        });
+    }
+
+    /// Deleting a folderless chat removes its own session folder with its
+    /// files and stops its background process, leaving a sibling session
+    /// folder and any foreign folder named in another row's workspace intact.
+    #[cfg(unix)]
+    #[test]
+    fn deleting_a_folderless_chat_removes_only_its_session_folder_and_processes() {
+        use crate::domain::pages::background::BackgroundProcesses;
+        crate::testing::with_app_dir("chat-delete-folderless", || {
+            let processes = std::sync::Arc::new(crate::infra::process::background::Processes::default());
+            let root_dir = crate::infra::stores::agent_chat_dir::root_dir().unwrap();
+
+            let own = crate::infra::stores::agent_chat_dir::ensure("fl-del-own").unwrap();
+            let sibling = crate::infra::stores::agent_chat_dir::ensure("fl-del-sibling").unwrap();
+            let foreign = crate::testing::temp_dir("fl-del-foreign");
+            std::fs::write(own.join("notes.txt"), "mine").unwrap();
+            std::fs::write(sibling.join("notes.txt"), "sibling").unwrap();
+            std::fs::write(foreign.join("notes.txt"), "foreign").unwrap();
+
+            // A row whose workspace string was tampered to name a foreign folder:
+            // only <root_dir>/<chat_id> is deleted, never record.workspace.
+            crate::infra::stores::chat_store::save("fl-del-foreign-row", &foreign.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            let foreign_chat_dir = root_dir.join("fl-del-foreign-row");
+            std::fs::create_dir_all(&foreign_chat_dir).unwrap();
+            std::fs::write(foreign_chat_dir.join("f.txt"), "in agent-chats").unwrap();
+
+            crate::infra::stores::chat_store::save("fl-del-own", &own.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            crate::infra::stores::chat_store::save("fl-del-sibling", &sibling.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            let shell = crate::domain::chat::command_exec::Shell::default();
+            processes.for_chat("fl-del-own", &own).start(&shell, "sleep 30", None, &own, ".").unwrap();
+            processes.for_chat("fl-del-sibling", &sibling).start(&shell, "sleep 30", None, &sibling, ".").unwrap();
+
+            delete_chat("fl-del-foreign-row", &processes).unwrap();
+            assert!(!foreign_chat_dir.exists(), "that chat's own folder in agent-chats removed");
+            assert!(foreign.join("notes.txt").exists(), "foreign folder named by the row's workspace untouched");
+            assert!(crate::infra::stores::chat_store::load("fl-del-foreign-row").is_err());
+
+            delete_chat("fl-del-own", &processes).unwrap();
+            assert!(!own.exists(), "session folder with its files is removed");
+            assert!(processes.running_for("fl-del-own").is_empty(), "deleted chat's background process stopped");
+            assert!(sibling.join("notes.txt").exists(), "sibling session folder kept");
+            assert_eq!(processes.running_for("fl-del-sibling").len(), 1, "sibling's process still runs");
+            assert!(foreign.join("notes.txt").exists());
+            assert!(crate::infra::stores::chat_store::load("fl-del-own").is_err());
+
+            processes.stop_all();
+        });
+    }
+
+    /// Archiving a folderless chat moves it out of the sidebar list only —
+    /// its session folder and the files in it stay on disk.
+    #[test]
+    fn archiving_a_folderless_chat_keeps_its_session_folder() {
+        crate::testing::with_app_dir("chat-archive-folderless", || {
+            let session = crate::infra::stores::agent_chat_dir::ensure("fl-archive-keep").unwrap();
+            std::fs::write(session.join("report.md"), "draft").unwrap();
+            crate::infra::stores::chat_store::save("fl-archive-keep", &session.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            crate::infra::stores::chat_store::set_archived("fl-archive-keep", true).unwrap();
+            assert!(session.join("report.md").exists(), "archiving never deletes the session folder");
+            let record = crate::infra::stores::chat_store::load("fl-archive-keep").unwrap();
+            assert_eq!(record.workspace, session.display().to_string());
+        });
+    }
+
+    /// A session folder that cannot be removed is logged and kept, and still
+    /// does not keep the chat's row or fail `delete_chat`.
+    #[cfg(unix)]
+    #[test]
+    fn a_session_folder_that_cannot_be_removed_still_loses_its_chat_row() {
+        use std::os::unix::fs::PermissionsExt;
+        crate::testing::with_app_dir("chat-delete-stubborn-folder", || {
+            let dir = crate::infra::stores::agent_chat_dir::ensure("fl-stubborn").unwrap();
+            std::fs::write(dir.join("locked.txt"), "keep on disk for now").unwrap();
+            crate::infra::stores::chat_store::save("fl-stubborn", &dir.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            // No write permission inside the folder: remove_dir_all cannot take its file out.
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+            let result = delete_chat("fl-stubborn", &crate::infra::process::background::Processes::default());
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+            result.unwrap();
+            assert!(crate::infra::stores::chat_store::load("fl-stubborn").is_err(), "row deleted despite folder error");
+            assert!(dir.join("locked.txt").exists(), "stubborn folder itself was not force-removed elsewhere");
         });
     }
 
