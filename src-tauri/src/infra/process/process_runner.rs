@@ -31,8 +31,8 @@ use std::time::{Duration, Instant};
 
 use crate::domain::pages::background::{BackgroundProcesses, Feed, MAX_RUNNING, ProcessInfo};
 use crate::domain::chat::command_exec::{
-    CommandError, CommandEvent, CommandOutput, CommandRequest, CommandSink, OutputStream,
-    MAX_OUTPUT_CHARS, Shell, ShellFound, collapse_redraws, truncate_output,
+    CommandError, CommandEvent, CommandOutput, CommandRequest, CommandSink, CommandStreams, OutputStream,
+    MAX_OUTPUT_CHARS, Shell, ShellFound, prepare_output,
 };
 use crate::infra::stores::command_output_store;
 use crate::sync::lock;
@@ -229,12 +229,13 @@ fn run_inner(
     let stdout = lock(&stdout_to).take();
     let stderr = lock(&stderr_to).take();
 
-    let (shown_out, stdout_cut) = truncate_output(&stdout, MAX_OUTPUT_CHARS);
-    let (shown_err, stderr_cut) = truncate_output(&stderr, MAX_OUTPUT_CHARS);
+    let (stdout, shown_out, stdout_cut) = prepare_output(stdout);
+    let (stderr, shown_err, stderr_cut) = prepare_output(stderr);
     let truncated = stdout_cut || stderr_cut;
-    let full_output = truncated
-        .then(|| command_output_store::save(&collapse_redraws(&stdout), &collapse_redraws(&stderr)))
-        .flatten()
+    let complete = (truncated || request.original_command.is_some())
+        .then(|| Box::new(CommandStreams { stdout, stderr }));
+    let full_output = complete.as_ref()
+        .and_then(|streams| command_output_store::save(&streams.stdout, &streams.stderr))
         .map(|path| path.display().to_string());
 
     Ok(Ran::Finished(CommandOutput {
@@ -245,6 +246,7 @@ fn run_inner(
         stopped,
         truncated,
         duration_ms: started.elapsed().as_millis() as u64,
+        complete: complete.filter(|_| truncated && full_output.is_some() && request.raw != Some(true) && !stopped && !timed_out),
         full_output,
     }))
 }
@@ -493,6 +495,8 @@ mod tests {
             cwd: None,
             timeout_seconds,
             background: None,
+            original_command: None,
+            raw: None,
         }
     }
 
@@ -544,11 +548,35 @@ mod tests {
             let dir = temp_dir("cmd-full-output");
             let long = run_in(&dir, "seq 1 20000");
             assert!(long.truncated);
+            assert!(long.complete.as_ref().unwrap().stdout.contains("\n10000\n"));
+            let wire = serde_json::to_value(&long).unwrap();
+            assert!(wire.get("complete").is_none());
+            assert!(!wire["stdout"].as_str().unwrap().contains("\n10000\n"));
             let saved = std::fs::read_to_string(long.full_output.expect("saved")).unwrap();
             assert_eq!(saved.lines().count(), 20000, "the middle the result dropped is there");
             assert!(saved.contains("\n10000\n"));
 
             assert_eq!(run_in(&dir, "echo short").full_output, None);
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preview_complete_streams_and_log_agree_on_windows_lines_and_redraws() {
+        crate::testing::with_app_dir("cmd-normalization", || {
+            let dir = temp_dir("cmd-normalization");
+            let input = format!("{}середина\r\n{}", "🦀abc\rQ\r\n".repeat(4_000), "last\r\n".repeat(4_000));
+            std::fs::write(dir.join("report.txt"), input).unwrap();
+            let output = run_in(&dir, r"cat report.txt; printf 'old\rnew\r\n' >&2; exit 1");
+            let complete = output.complete.as_ref().unwrap();
+            let expected = format!("{}середина\n{}", "Qabc\n".repeat(4_000), "last\n".repeat(4_000));
+            assert_eq!(complete.stdout, expected);
+            assert_eq!(complete.stderr, "new\n");
+            assert_eq!(output.exit_code, Some(1));
+            assert_eq!(output.stdout, crate::domain::chat::command_exec::truncate_output(&expected, MAX_OUTPUT_CHARS).0);
+            assert!(!output.stdout.contains("середина"));
+            let log = std::fs::read_to_string(output.full_output.unwrap()).unwrap();
+            assert_eq!(log, format!("--- stdout ---\n{expected}\n--- stderr ---\nnew\n"));
         });
     }
 

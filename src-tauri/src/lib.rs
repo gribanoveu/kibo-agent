@@ -1,5 +1,7 @@
 #[cfg(test)]
 mod architecture;
+#[cfg(test)]
+mod rtk_catalog;
 pub mod commands;
 pub mod domain;
 pub mod infra;

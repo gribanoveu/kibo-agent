@@ -1,0 +1,15 @@
+PASS ./Invoice4.test.js
+PASS ./Invoice9.test.js
+PASS ./Invoice7.test.js
+PASS ./Invoice6.test.js
+PASS ./Invoice1.test.js
+PASS ./Invoice8.test.js
+PASS ./Invoice5.test.js
+PASS ./Invoice3.test.js
+PASS ./Invoice2.test.js
+
+Test Suites: 9 passed, 9 total
+Tests:       9 passed, 9 total
+Snapshots:   0 total
+Time:        0.204 s, estimated 1 s
+Ran all test suites.

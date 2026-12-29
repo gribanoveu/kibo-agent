@@ -26,6 +26,7 @@ pub enum Feature {
     HttpClient,
     VoiceInput,
     LayoutCorrection,
+    CommandCompression,
     PullRequests,
     Kubernetes,
     OpencodeGo,
@@ -67,7 +68,7 @@ pub struct Manifest {
 }
 
 impl Feature {
-    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::DeepseekApi, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mongodb, Feature::Kafka, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection, Feature::PullRequests, Feature::Kubernetes, Feature::OpencodeGo];
+    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::DeepseekApi, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mongodb, Feature::Kafka, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection, Feature::CommandCompression, Feature::PullRequests, Feature::Kubernetes, Feature::OpencodeGo];
 
     pub fn manifest(self) -> Manifest {
         match self {
@@ -205,6 +206,18 @@ impl Feature {
                 within: None,
                 legacy_ids: &[],
             },
+            Feature::CommandCompression => Manifest {
+                id: "command-compression",
+                name: "Command output compression",
+                summary: "Send shorter command results to the model and keep the full log.",
+                description: "For direct commands, Kibo may add --reporter=dot to vitest run or --no-color to eslint before approval. On Linux and macOS, Kibo can remove a final numeric tail from supported builds and tests so the model receives the actual exit code. Both command lines are shown. The full log contains the actual output. Use raw: true to skip both preparation and compression.",
+                enabled_by_default: true,
+                always_on: false,
+                tools: &[],
+                data: None,
+                within: None,
+                legacy_ids: &[],
+            },
             Feature::PullRequests => Manifest {
                 id: "pull-requests",
                 name: "Bitbucket",
@@ -318,6 +331,11 @@ impl Features {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn only(feature: Feature) -> Self {
+        Self { on: vec![feature], tools_off: Vec::new() }
+    }
+
     pub fn all() -> Self {
         Self { on: Feature::ALL.to_vec(), tools_off: Vec::new() }
     }
@@ -351,7 +369,7 @@ mod tests {
     #[test]
     fn the_ids_are_the_ones_the_window_knows() {
         let ids: Vec<&str> = Feature::ALL.iter().map(|f| f.manifest().id).collect();
-        assert_eq!(ids, ["board", "deepseek-api", "meeting-notes", "voice-memory", "mongodb", "kafka", "http-client", "voice-input", "layout-correction", "pull-requests", "kubernetes", "opencode-go"]);
+        assert_eq!(ids, ["board", "deepseek-api", "meeting-notes", "voice-memory", "mongodb", "kafka", "http-client", "voice-input", "layout-correction", "command-compression", "pull-requests", "kubernetes", "opencode-go"]);
     }
 
     /// A feature that is a setting of another names one that is a card itself.
@@ -398,6 +416,8 @@ mod tests {
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Mongodb), "a network client, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kafka), "a network client, off until chosen");
         assert!(Features::from_settings(&chosen(&[])).is_on(Feature::LayoutCorrection), "written into the box, on until chosen");
+        assert!(Features::from_settings(&chosen(&[])).is_on(Feature::CommandCompression));
+        assert!(!Features::from_settings(&chosen(&[("command-compression", false)])).is_on(Feature::CommandCompression));
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kubernetes), "a page over a user's cluster, off until chosen");
         // A choice to turn it off wins over a default that is on.
         assert!(!Features::from_settings(&chosen(&[("layout-correction", false)])).is_on(Feature::LayoutCorrection));

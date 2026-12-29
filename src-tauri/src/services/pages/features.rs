@@ -304,6 +304,20 @@ mod tests {
     }
 
     #[test]
+    fn command_compression_defaults_on_and_follows_the_saved_catalog_choice() {
+        crate::testing::with_app_dir("features-compression", || {
+            let id = "command-compression";
+            let card = list().into_iter().find(|f| f.id == id).unwrap();
+            assert!(card.default_on && card.on && !card.always_on);
+            assert!(card.tools.is_empty());
+            for on in [false, true] {
+                set(id, on).unwrap();
+                assert_eq!(enabled().is_on(Feature::CommandCompression), on);
+            }
+        });
+    }
+
+    #[test]
     fn the_layout_switch_is_off_until_chosen_and_its_choice_is_saved() {
         crate::testing::with_app_dir("features-layout-switch", || {
             let current = || list().into_iter().find(|f| f.id == "layout-correction").unwrap();

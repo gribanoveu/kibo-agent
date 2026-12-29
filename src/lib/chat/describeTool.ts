@@ -19,6 +19,7 @@ export type ToolDisplay = {
   name: string;
   /** What it acted on — the path, the pattern, the command line. */
   arg: string;
+  originalCommand?: string;
   /** The secondary fact: a line range, a match count, a diff size, an exit code. */
   meta?: string;
   /** The model's own few words about the call, under the row — runCommand's description. */
@@ -618,12 +619,14 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
     case "runCommand": {
       // What the model said the line does, under the row in every shape —
       // the schema promises it beside the command in the transcript.
+      const originalCommand = str(args.originalCommand);
       const note = str(args.description) || undefined;
       // Started to run on: the answer is a number, not an exit code.
       if (args.background === true) {
         const id = num(result.id);
         return {
           name,
+          originalCommand,
           arg: str(args.command) ?? "",
           meta: id === undefined ? "background" : `background #${id}`,
           note,
@@ -638,6 +641,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         const id = num(result.id);
         return {
           name,
+          originalCommand,
           arg: str(args.command) ?? "",
           meta: [id === undefined ? "background" : `moved to background #${id}`, took(num(result.afterMs))].filter(Boolean).join(" · "),
           note,
@@ -649,6 +653,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       const code = num(result.exitCode);
       return {
         name,
+        originalCommand,
         arg: str(args.command) ?? "",
         // Two different facts, and a reader needs to tell them apart: a killed
         // command has no exit code at all, and calling that "exit 0" would read

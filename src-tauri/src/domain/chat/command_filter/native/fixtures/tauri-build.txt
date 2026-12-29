@@ -1,0 +1,35 @@
+$ bun --bun /workspace/node_modules/@tauri-apps/cli/tauri.js build --debug
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `bun run build`
+$ bun --bun /workspace/node_modules/vite/bin/vite.js build
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling smallvec v1.15.2
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.17.2
+   Compiling pkg-config v0.3.34
+   Compiling indexmap v2.14.2
+   Compiling syn v3.0.10
+   Compiling winnow v0.5.40
+   Compiling heck v0.5.0
+   Compiling libc v0.2.191
+   Compiling target-lexicon v0.12.16
+   Compiling cfg-expr v0.15.8
+   Compiling version-compare v0.2.1
+   Compiling syn v2.0.119
+   Compiling serialize-to-javascript-impl v0.1.2
+   Compiling invoice-desktop v0.1.0 (/workspace/desktop/src-tauri)
+   Compiling serialize-to-javascript v0.1.2
+   Compiling tauri-macros v2.7.6
+   Compiling tokio v1.54.1
+   Compiling serde_repr v0.1.21
+   Compiling mime v0.3.18
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 05s
+       Built application at: /workspace/tauri-target/debug/invoice-desktop
+        Info Patching /workspace/tauri-target/debug/invoice-desktop with bundle type information: deb
+    Bundling Invoice_0.1.0_arm64.deb (/workspace/tauri-target/debug/bundle/deb/Invoice_0.1.0_arm64.deb)
+    Finished 1 bundle at:
+        /workspace/tauri-target/debug/bundle/deb/Invoice_0.1.0_arm64.deb (6.66 MiB)

@@ -1,8 +1,6 @@
 //! Optional main-agent command preview. Keep the window's result untouched.
 use crate::domain::chat::command_exec::{truncate_output, CommandOutput};
-use crate::domain::chat::tools::ToolResult;
 use crate::infra::stores::command_output_store;
-use crate::services::agents::ai_tools::model_text;
 
 pub(crate) fn enabled() -> bool {
     #[cfg(test)]
@@ -18,16 +16,7 @@ thread_local! {
 
 const LIMIT: usize = 8_000;
 
-pub(crate) fn render(result: &ToolResult) -> String {
-    if let ToolResult::CommandRan(output) = result {
-        if let Some(short) = preview(output) {
-            return model_text::for_model(&ToolResult::CommandRan(short));
-        }
-    }
-    model_text::for_model(result)
-}
-
-fn preview(output: &CommandOutput) -> Option<CommandOutput> {
+pub(super) fn preview(output: &CommandOutput) -> Option<CommandOutput> {
     if output.exit_code != Some(0)
         || output.stopped
         || output.timed_out

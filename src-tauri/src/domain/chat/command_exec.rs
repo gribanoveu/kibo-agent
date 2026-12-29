@@ -50,6 +50,10 @@ pub const MAX_OUTPUT_CHARS: usize = 30_000;
 pub struct CommandRequest {
     /// One command line, as it would be typed.
     pub command: String,
+    /// Set by Kibo after schema validation, never supplied by the model.
+    /// The gate, hooks and runner all use `command`, including on resume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_command: Option<String>,
     /// What the line does, in the model's own words — for the user reading the
     /// call, not for the runner. It is not examined anywhere a decision is
     /// made: the risk class and the approval gate read the command line alone.
@@ -67,6 +71,9 @@ pub struct CommandRequest {
     /// The timeout does not apply.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::domain::chat::flexible_args::opt_bool")]
     pub background: Option<bool>,
+    /// Skip command preparation and semantic filtering. Capture and preview limits still apply.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::domain::chat::flexible_args::opt_bool")]
+    pub raw: Option<bool>,
 }
 
 impl CommandRequest {
@@ -243,6 +250,16 @@ pub struct CommandOutput {
     /// model can read the middle rather than run the command again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_output: Option<String>,
+    /// Only for a cut foreground result, until the chat loop takes it before
+    /// reporting the result. The saved log cannot be split back unambiguously.
+    #[serde(skip)]
+    pub(crate) complete: Option<Box<CommandStreams>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CommandStreams {
+    pub stdout: String,
+    pub stderr: String,
 }
 
 impl CommandOutput {
@@ -272,21 +289,32 @@ pub fn collapse_redraws(text: &str) -> std::borrow::Cow<'_, str> {
     if !text.contains('\r') {
         return std::borrow::Cow::Borrowed(text);
     }
-    // A Windows line end needs nothing of its own: the empty part after its
-    // return writes over nothing.
-    let lines: Vec<String> = text
-        .split('\n')
-        .map(|line| {
-            let mut shown: Vec<char> = Vec::new();
-            for part in line.split('\r') {
-                let part: Vec<char> = part.chars().collect();
-                let over = part.len().min(shown.len());
-                shown.splice(..over, part);
+    let mut result = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let content = line.strip_suffix('\n').unwrap_or(line);
+        // A trailing return overwrites nothing. Ordinary CRLF logs need
+        // neither a character buffer nor a separate allocation per line.
+        let content = content.strip_suffix('\r').unwrap_or(content);
+        if content.contains('\r') {
+            let mut shown = Vec::new();
+            for part in content.split('\r') {
+                for (i, c) in part.chars().enumerate() {
+                    if i < shown.len() {
+                        shown[i] = c;
+                    } else {
+                        shown.push(c);
+                    }
+                }
             }
-            shown.into_iter().collect()
-        })
-        .collect();
-    std::borrow::Cow::Owned(lines.join("\n"))
+            result.extend(shown);
+        } else {
+            result.push_str(content);
+        }
+        if line.ends_with('\n') {
+            result.push('\n');
+        }
+    }
+    std::borrow::Cow::Owned(result)
 }
 
 /// Keeps the beginning and the end of `text`, dropping the middle — after
@@ -299,11 +327,25 @@ pub fn collapse_redraws(text: &str) -> std::borrow::Cow<'_, str> {
 /// missing, so the model can ask for them specifically rather than re-running
 /// the whole thing blind.
 pub fn truncate_output(text: &str, max_chars: usize) -> (String, bool) {
-    let text = &*collapse_redraws(text);
+    truncate_normalized(&collapse_redraws(text), max_chars)
+}
+
+/// Normalize once for the saved stream and its preview. Reuse the runner's
+/// buffer for plain LF output.
+pub(crate) fn prepare_output(input: String) -> (String, String, bool) {
+    let full = match collapse_redraws(&input) {
+        std::borrow::Cow::Borrowed(_) => input,
+        std::borrow::Cow::Owned(text) => text,
+    };
+    let (shown, cut) = truncate_normalized(&full, MAX_OUTPUT_CHARS);
+    (full, shown, cut)
+}
+
+fn truncate_normalized(text: &str, max_chars: usize) -> (String, bool) {
     if text.chars().count() <= max_chars {
         return (text.to_string(), false);
     }
-    let lines: Vec<&str> = text.lines().collect();
+    let lines = text.lines().count();
     // Half the budget each way, less a little for the marker itself.
     let half = max_chars / 2;
 
@@ -312,7 +354,7 @@ pub fn truncate_output(text: &str, max_chars: usize) -> (String, bool) {
     // every line but the first and the last.
     let mut head: Vec<String> = Vec::new();
     let mut head_chars = 0;
-    for line in &lines {
+    for line in text.lines() {
         let cost = line.chars().count() + 1;
         if head_chars + cost > half {
             let room = half - head_chars;
@@ -329,8 +371,8 @@ pub fn truncate_output(text: &str, max_chars: usize) -> (String, bool) {
 
     let mut tail: Vec<String> = Vec::new();
     let mut tail_chars = 0;
-    for line in lines.iter().rev() {
-        if tail.len() + head.len() >= lines.len() {
+    for line in text.lines().rev() {
+        if tail.len() + head.len() >= lines {
             break;
         }
         let cost = line.chars().count() + 1;
@@ -349,7 +391,7 @@ pub fn truncate_output(text: &str, max_chars: usize) -> (String, bool) {
     }
     tail.reverse();
 
-    let dropped = lines.len() - head.len() - tail.len();
+    let dropped = lines - head.len() - tail.len();
     let partial = head.last().is_some_and(|l| l.ends_with('…')) || tail.first().is_some_and(|l| l.starts_with('…'));
     let mut out = head.join("\n");
     if !out.is_empty() {
@@ -449,6 +491,15 @@ mod tests {
     }
 
     #[test]
+    fn mixed_windows_lines_and_unicode_redraws_keep_terminal_columns() {
+        let input = "первая\r\n\r\n🦀abc\r界Z\rQ\r\nshort\rlonger\r\r\nlast\r";
+        assert_eq!(collapse_redraws(input), "первая\n\nQZbc\nlonger\nlast");
+        let lf = "строка 🦀\n".repeat(10_000);
+        let crlf = lf.replace('\n', "\r\n");
+        assert_eq!(truncate_output(&crlf, MAX_OUTPUT_CHARS), truncate_output(&lf, MAX_OUTPUT_CHARS));
+    }
+
+    #[test]
     fn the_cut_counts_what_a_terminal_would_show() {
         let bar: String = (0..=1000).map(|i| format!("\r{i:>4}/1000")).collect();
         let (out, cut) = truncate_output(&format!("start\n{bar}\ndone"), 200);
@@ -462,6 +513,8 @@ mod tests {
             cwd: None,
             timeout_seconds,
             background: None,
+            original_command: None,
+            raw: None,
         }
     }
 

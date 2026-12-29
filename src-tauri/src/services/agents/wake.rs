@@ -1024,18 +1024,24 @@ mod tests {
     fn a_busy_chat_does_not_spend_its_wait_for_the_journal() {
         let fake = Arc::new(Fake::default());
         fake.unsettled.store(true, Ordering::SeqCst);
-        let wake = executor(&fake);
+        // Observe the worker's timer directly. Even if the test thread is
+        // descheduled, the journal cannot time out between two observations.
+        let tick = Duration::from_millis(5);
+        let wake = Wake::paced(fake.clone(), tick, Duration::MAX, tick).expect("the thread starts");
+        let waiting = || wake.shared.state.lock().unwrap().settling.contains_key("c1");
         wake.finished(answered(1));
-        // The wait begins...
-        std::thread::sleep(Duration::from_millis(50));
-        // ...and a turn of the user's takes the chat long before it is over.
+        assert!(until(waiting), "the first wait for the journal begins");
+
         fake.busy.store(true, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(250));
-        assert!(started(&fake).is_empty(), "a running turn is not interrupted");
+        assert!(until(|| !waiting()), "a user's turn clears the first wait");
+        assert!(fake.offered.lock().unwrap().is_empty(), "a running turn is not interrupted");
 
         fake.busy.store(false, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(20));
-        assert!(started(&fake).is_empty(), "the journal is still to be folded, and the wait has only begun");
+        assert!(until(waiting), "the free chat starts a fresh wait");
+        assert!(fake.offered.lock().unwrap().is_empty(), "the journal is still to be folded");
+        assert_eq!(fake.asked.load(Ordering::SeqCst), 0);
+
+        fake.unsettled.store(false, Ordering::SeqCst);
         assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
     }
 

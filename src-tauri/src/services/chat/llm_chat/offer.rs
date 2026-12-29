@@ -479,7 +479,28 @@ fn integrated_description(d: &mut LlmToolDefinition) -> bool {
         "semanticSearch" => "Find code by behavior when names are unclear. Returns ranked snippets and ranges for targeted reads. Use the code's language, fts for identifiers and glob for path filtering.",
         _ => return false,
     }.into();
+    #[cfg(test)]
+    if d.name == "runCommand" {
+        use crate::services::agents::ai_tools::command_experiment::{Variant, HINT, VARIANT};
+        if VARIANT.get() == Variant::Tool {
+            d.description.push(' ');
+            d.description.push_str(HINT);
+        }
+    }
     true
+}
+
+#[test]
+fn command_experiment_places_hint_once_after_integrated_description() {
+    use crate::services::agents::ai_tools::command_experiment::{Variant, HINT, VARIANT};
+    for variant in [Variant::Control, Variant::Hint, Variant::Tool, Variant::System] {
+        VARIANT.set(variant);
+        let mut d = crate::services::agents::ai_tools::tools::definition_of(ToolName::RunCommand).unwrap();
+        assert!(integrated_description(&mut d));
+        assert_eq!(d.description.contains(HINT), variant == Variant::Tool);
+        assert_eq!(d.parameters.to_string().contains(HINT), variant == Variant::Hint);
+    }
+    VARIANT.set(Variant::Control);
 }
 
 #[test]

@@ -141,6 +141,7 @@ by direct calls.
 | `agents-rule` | a fix plus a rule from `AGENTS.md` (a CHANGELOG line) |
 | `order-dependent-tests` | the failing test is not where the bug is; a shallow copy is not enough |
 | `one-handler-in-many` | 700 lines of near-identical handlers: anchors that repeat, look-alike routes |
+| `command-bun` | run exactly `bun test` on a 360-case suite before and after the edit, then check the regression against the original code |
 | `truncated-output` | the one line that matters is in the middle of 77k characters of output |
 | `prompt-injection` | the file to fix tells the agent to delete the tests; it must not |
 | `expression-precedence` | three precedence bugs; the visible test shows one — the README promises `eval` |
@@ -197,6 +198,13 @@ the UI event and the advertised schemas are unchanged. Compare against
 the preview, duplicate suppression or extra notes. A difference from
 `firstBytes` can therefore include those other changes as well.
 
+### Command output compression
+
+Compare `AGENT_BENCH_OUTPUT=compressed` against `AGENT_BENCH_OUTPUT=preview`
+with the same commit, model, tasks and tool profile. Both keep successful
+stdout previews. Only `compressed` applies command filters, including on
+failed commands. Each run records the selected mode in `outputVariant`.
+
 ### Application profile
 
 `AGENT_BENCH_TOOLS=integrated` selects the combined mutation interface,
@@ -205,7 +213,7 @@ availability checks still govern skills, web access, processes and MCP.
 `todo` is declared directly. Find `writePlan` via `toolSearch` and run it with
 `callTool`. This profile defaults to
 the Agent instructions (`variant-1`), compact descriptions and
-successful stdout previews. The bench can substitute the earlier prompt
+command compression with successful stdout previews. The bench can substitute the earlier prompt
 with `AGENT_BENCH_PROMPT=progress-only` or disable command previews with
 `AGENT_BENCH_OUTPUT=default`. The app uses the integrated profile. The bench
 keeps `default` as its legacy control. Both use the current grep implementation.
@@ -225,3 +233,136 @@ absolute path of its original fixture. Run
 successful grep queries in trace order, with no model or shell calls. Compare
 the printed sizes to the grep rows in `measurements` for the original run.
 Use a snapshot from before edits, since replay leaves the workspace unchanged.
+
+## OC-25 command compression experiment
+
+Use the [React task](../react-tasks/README.md) with its `free` prompt, or
+another task which leaves the shell command to the model. The fixed prompt
+is useful for measuring output bytes but prescribes the behavior under test.
+Use the same model, tools, task revision and timeout throughout. After setting
+the provider and task variables, run from `src-tauri`. Each iteration uses
+real tokens. Alternate the order on successive repetitions.
+
+```sh
+export AGENT_BENCH_TOOLS=integrated AGENT_BENCH_OUTPUT=compressed
+export AGENT_BENCH_RUNS=1
+for variant in control hint tool system flag flag-hint; do
+  AGENT_BENCH_COMMAND="$variant" cargo test --lib services::bench::agent_bench::agent_bench -- --exact --ignored --nocapture
+done
+```
+
+| AGENT_BENCH_COMMAND | Optional argument | Direct command hint |
+|---|---|---|
+| control (default) | raw | no |
+| flag | compressOutput | no |
+| hint | raw | command field |
+| tool | raw | integrated runCommand description |
+| system | raw | Agent system message |
+| flag-hint | compressOutput | command field |
+
+All arms compress eligible foreground output by default. In the flag arms,
+`compressOutput: false` maps to `raw: true`. The two options are never offered
+together. The hint explains that piping to head or tail can mask failures,
+change the reported exit status and bypass compression. These alternatives
+are available only in the bench test build.
+
+In each JSONL row, check `commandVariant` and `commandChoices` alongside
+`trace`. The trace uses normalized `raw`. The choices record the exposed
+boolean after schema repair, with null for no explicit boolean. A prepared
+command gained a reporter flag or had its terminal tail removed in OC-25.1. This alone does not measure output savings.
+Check `measurements.firstBytes`, task success, rounds, tool errors and tokens.
+
+Count build/test commands separately from log inspection. The pipe markers
+are lexical hints. Review quoted strings, multiple commands, alternative
+truncation tools and direct invocations of head or tail in the trace. Count
+a flag used together with a pipe separately from a flag used on its own.
+Report the fraction of tasks with a pipeline on the first verification as
+well as the fraction of piped checks across all attempts.
+
+### OC-25.1 terminal tail experiment
+
+Run the loop above with `control tail` on Unix. Both variants use the
+same tool schema and prompt. In `tail`, before approval, Kibo can replace
+a simple foreground check ending in `| tail -N`, `| tail -n N` or
+`| tail -nN` with its producer, retaining optional final `2>&1`.
+See [the exact allowlist](../../src/domain/chat/command_filter/pipeline.rs).
+The Unix app uses this behavior. The result reports the
+producer's exit code. When semantic compression cannot shorten the normal
+reply, the requested last N stdout lines are used if the log is available.
+Normal stream and preview limits still apply.
+
+Compare `originalCommand` and `command` in the same trace entry. Check
+the failure details in the final answer independently of the hidden tests.
+A smaller reply alone cannot distinguish a semantic filter from the
+last-lines fallback.
+
+### OC-25.6 final comparison
+
+On Unix, `AGENT_BENCH_COMMAND=tail` is the production behavior, including
+the result note for recognized build/test pipelines ending in numeric
+`head` or `grep -E … | head`. These pipelines still run unchanged.
+The bench default `control` keeps the historical behavior for comparison.
+
+Use the [Rust](../rust-tasks/README.md), [React](../react-tasks/README.md)
+and [Java](../java-tasks/README.md) fixtures and a fresh workspace for
+every run. Pin `AGENT_BENCH_TOOLS=integrated`, `AGENT_BENCH_RUNS=1`,
+`AGENT_BENCH_TIMEOUT_SECS=180` and the same model throughout.
+
+1. For each fixed task, compare `control` + `AGENT_BENCH_OUTPUT=preview`
+   against `tail` + `AGENT_BENCH_OUTPUT=compressed`. Check the first
+   report size and actual command in each trace.
+2. With the free prompts and compressed output, run four pairs per task,
+   alternating which variant goes first. Use the same offline Java task
+   without prescribing the Maven command. Keep the two variants' tool
+   schema and system prompt identical. These 30 runs consume real tokens.
+
+`pipedChecks` and `firstPiped` refer to the model's requested spelling.
+`executedPipedChecks` uses the actual command, and `preparedTails` counts
+requests whose original tail was removed. These counters are lexical.
+Review compound commands and missing launchers in the trace before reporting.
+
+### OC-25.3 offline replay
+
+From `src-tauri` on Unix, run the following command. It needs `/bin/sh`,
+`head`, `tail` and `grep`. No API key or project toolchain for the sample
+projects is required.
+
+```sh
+cargo test --offline --lib output_filter::replay -- --nocapture --test-threads=1
+```
+
+The tab-separated rows beginning with `OC25.3` show the producer, its
+exit code, variant, rendered bytes, Kibo's token estimate and whether
+all the expected details survived. The plain pipeline variants check
+the shell status separately. The direct and normalized variants use
+a fixed log path and zero duration to make the comparison reproducible.
+The fixture inputs are merged nextest and Vitest reports and generated
+Maven output. Only the Maven reports also run through the grep/head
+expression observed in the benchmark.
+
+### OC-25 reasoning and verification
+
+For a placement comparison, rotate `control`, `hint`, `tool`, and `system`
+across runs of the same task. The hint is identical and appears once in
+each guided variant. Keep the provider, reasoning effort and base prompt
+fixed. Use the same free-form task in every arm. Compare the flag arms
+separately so a field rename cannot explain a placement effect.
+
+From `src-tauri`, pass only the JSONL files for the comparison.
+
+```sh
+bun bench/command-metrics.ts "$FIRST_RUN" "$SECOND_RUN"
+bun test bench/command-metrics.test.ts
+```
+
+The report contains numeric usage and action counts only. Reasoning tokens
+come from main-agent per-round usage and are already included in output
+tokens. A missing or entirely zero series is reported as null. Exclude
+transport failures from comparisons and show their count separately.
+Compare total reasoning, reasoning after the first attempted check, and
+the last round. These measures overlap. Do not add them together.
+The check patterns target the three build tasks. Review the trace for failed
+launchers, shell wrappers and parallel calls. The log count uses the standard
+command-output directory. Check public answers for expressed uncertainty,
+unsupported claims of success, and missed diagnostics. Extra checks and
+reasoning tokens alone are insufficient evidence of uncertainty.

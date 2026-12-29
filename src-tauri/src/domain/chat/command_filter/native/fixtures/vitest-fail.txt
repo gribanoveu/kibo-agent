@@ -1,0 +1,19 @@
+
+ RUN  v3.2.7 /workspace/app
+
+ ✓ Invoice1.test.js (1 test) 1ms
+ ❯ Invoice4.test.js (1 test | 1 failed) 4ms
+   × billing > shows total 3ms
+     → expected 14 to be 1 // Object.is equality
+ ✓ Invoice2.test.js (1 test) 1ms
+ ✓ Invoice3.test.js (1 test) 1ms
+ ✓ Invoice5.test.js (1 test) 1ms
+ ✓ Invoice6.test.js (1 test) 1ms
+ ✓ Invoice7.test.js (1 test) 1ms
+ ✓ Invoice8.test.js (1 test) 1ms
+ ✓ Invoice9.test.js (1 test) 1ms
+
+ Test Files  1 failed | 8 passed (9)
+      Tests  1 failed | 8 passed (9)
+   Start at  09:40:50
+   Duration  428ms (transform 17ms, setup 0ms, collect 24ms, tests 11ms, environment 1ms, prepare 258ms)
