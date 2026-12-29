@@ -1,0 +1,73 @@
+import { useEffect, useState } from "react";
+import {
+  meetingCalendarConnect, meetingCalendarDay, meetingCalendarDisconnect, meetingCalendarSync,
+  meetingCalendarResume, onCalendarChanged, type CalendarDay, type CalendarLogin,
+} from "../../../lib/pages/meetings/calendar";
+import { errorText } from "../../../lib/ui/i18n";
+import { useLiveRead } from "../../ui/useLiveRead";
+
+const empty: CalendarLogin = { server: "", domain: "", login: "", password: "" };
+
+export function useMeetingCalendar() {
+  const { value: day, error, setValue, setError } =
+    useLiveRead<CalendarDay | null>(meetingCalendarDay, onCalendarChanged, null);
+  const [login, setLogin] = useState(empty);
+  const [consent, setConsent] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [removing, setRemoving] = useState(false);
+
+  function edit(field: keyof CalendarLogin, value: string) {
+    setLogin((prior) => ({ ...prior, [field]: value }));
+    if (field !== "password") setConsent(false);
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (pending) return;
+    setPending(true);
+    setError(null);
+    try {
+      await action();
+      setLogin(empty);
+      setRemoving(false);
+      setValue(await meetingCalendarDay());
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const busy = pending || !!day?.syncing;
+  const canConnect = !busy && consent && !!login.password && !!login.login.trim() &&
+    !!login.domain.trim() && !!login.server.trim();
+  function connect() {
+    if (!canConnect) return;
+    setLogin({ ...login, password: "" });
+    setConsent(false);
+    void run(() => meetingCalendarConnect({
+      server: login.server.trim(), login: login.login.trim(), domain: login.domain.trim(), password: login.password,
+    }, consent));
+  }
+
+  return {
+    day, error, login, edit, consent, setConsent, busy, pending, canConnect, connect,
+    removing, setRemoving, sync: () => run(meetingCalendarSync), disconnect: () => run(meetingCalendarDisconnect),
+  };
+}
+
+// These are lifecycle signals only. The backend owns all deadlines and retries.
+export function useCalendarResume(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    const online = () => void meetingCalendarResume(true).catch(() => undefined);
+    const focus = () => void meetingCalendarResume(false).catch(() => undefined);
+    window.addEventListener("online", online);
+    window.addEventListener("focus", focus);
+    window.addEventListener("pageshow", focus);
+    return () => {
+      window.removeEventListener("online", online);
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("pageshow", focus);
+    };
+  }, [enabled]);
+}

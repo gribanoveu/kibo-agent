@@ -8,6 +8,7 @@ import { ErrorNote } from "../../ui/ErrorNote";
 import { Modal } from "../../ui/Modal";
 import { Switch } from "../../ui/Switch";
 import { Dropdown } from "../../ui/Dropdown";
+import { MeetingCalendar } from "./MeetingCalendar";
 import { useMeetings, type Job } from "../../../hooks/pages/meetings/useMeetings";
 import { sizeLabel } from "../../../lib/pages/artifacts/prototype";
 import { localDay } from "../../../lib/pages/board/board";
@@ -138,6 +139,7 @@ export function MeetingsPage({ item }: PageContext) {
             {t("ui.meet.import")}
           </button>
         )}
+        {!openId && <MeetingCalendar />}
         {meeting && <PlayerBar player={player} seconds={meeting.seconds} />}
         {remembering && (
           <button type="button" className="btn btn-ghost meetings-voices-toggle" data-sheet-opener aria-pressed={voicesOpen} onClick={() => setVoicesOpen(!voicesOpen)}>

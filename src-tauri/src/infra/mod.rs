@@ -1,4 +1,5 @@
 pub mod stores;
+pub mod exchange;
 pub mod git;
 pub mod http;
 pub mod kafka;

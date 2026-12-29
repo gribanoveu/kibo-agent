@@ -1,6 +1,7 @@
 pub mod artifacts;
 pub mod background;
 pub mod board;
+pub mod calendar;
 pub mod http_auth;
 pub mod http_client;
 pub mod http_draft;

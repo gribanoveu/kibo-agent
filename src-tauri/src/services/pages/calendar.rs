@@ -1,0 +1,437 @@
+//! Own the connection lifetime. Network work stages a private copy without
+//! holding the lock that serializes publication, disconnect and feature removal.
+use crate::domain::pages::calendar::{
+    Account, Cache, CalendarDay, CalendarError as Error, CalendarSink, CalendarSource,
+    CalendarStore, Login, Result,
+};
+use crate::domain::ui::ui_text::UiText;
+use chrono::{Datelike, Local, NaiveDate, Utc};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
+    Arc, Mutex, MutexGuard,
+};
+use std::time::Duration;
+
+#[derive(Default)]
+struct State {
+    enabled: bool,
+    snapshot: Option<(String, Arc<Cache>)>,
+    active: Option<Arc<AtomicBool>>,
+    issue: Option<Error>,
+    next: i64,
+}
+
+impl State {
+    fn cancel(&mut self) {
+        if let Some(token) = self.active.take() {
+            token.store(true, Ordering::Release);
+        }
+    }
+    fn automatic(&self) -> bool {
+        self.enabled
+            && self.snapshot.is_some()
+            && self.active.is_none()
+            && !matches!(
+                self.issue,
+                Some(Error::Auth | Error::Denied | Error::Policy | Error::Wipe | Error::Store)
+            )
+    }
+}
+
+// A refresh covers the next five minutes. Bring it forward for a calendar
+// boundary even if the event falls just after local midnight.
+fn next_refresh(cache: &Cache, device: &str, now: i64) -> i64 {
+    let Some(at) = chrono::DateTime::from_timestamp(now, 0) else {
+        return now + 300;
+    };
+    let date = at.with_timezone(&Local).date_naive();
+    let mut days = vec![date];
+    let regular = now + 300;
+    if let Some(end) = chrono::DateTime::from_timestamp(regular + 60, 0) {
+        let last = end.with_timezone(&Local).date_naive();
+        if last != date {
+            days.push(last);
+        }
+    }
+    days.into_iter()
+        .flat_map(|d| cache.day(device, d).events)
+        .map(|e| e.start / 1000 - 60)
+        .filter(|&boundary| boundary > now)
+        .fold(regular, i64::min)
+}
+
+pub struct Calendar {
+    state: Mutex<State>,
+    store: Arc<dyn CalendarStore>,
+    source: Arc<dyn CalendarSource>,
+    sink: CalendarSink,
+    wake: SyncSender<()>,
+}
+
+impl Calendar {
+    pub fn new(
+        store: Arc<dyn CalendarStore>,
+        source: Arc<dyn CalendarSource>,
+        sink: CalendarSink,
+    ) -> Arc<Self> {
+        let (wake, rx) = mpsc::sync_channel(1);
+        let calendar = Arc::new(Self {
+            state: Mutex::default(),
+            store,
+            source,
+            sink,
+            wake,
+        });
+        Self::worker(&calendar, rx);
+        calendar
+    }
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    fn changed(&self) {
+        let _ = self.wake.try_send(());
+        (self.sink)();
+    }
+    fn worker(calendar: &Arc<Self>, rx: Receiver<()>) {
+        let weak = Arc::downgrade(calendar);
+        std::thread::spawn(move || loop {
+            let Some(calendar) = weak.upgrade() else {
+                break;
+            };
+            let deadline = {
+                let state = calendar.lock();
+                state.automatic().then_some(state.next)
+            };
+            let seconds = deadline.map(|at| at - Utc::now().timestamp());
+            if seconds.is_some_and(|s| s <= 0) {
+                // The result is published in the day snapshot, including errors.
+                let _ = calendar.run(None, true);
+                continue;
+            }
+            drop(calendar);
+            match seconds {
+                Some(s) => {
+                    if let Err(RecvTimeoutError::Disconnected) =
+                        rx.recv_timeout(Duration::from_secs(s as u64))
+                    {
+                        break;
+                    }
+                }
+                None => {
+                    if rx.recv().is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    pub fn set_enabled(&self, on: bool) {
+        let mut state = self.lock();
+        if state.enabled == on {
+            return;
+        }
+        state.cancel();
+        *state = State {
+            enabled: on,
+            ..Default::default()
+        };
+        if on {
+            match self.store.load() {
+                Ok(Some(mut a)) => {
+                    state.snapshot =
+                        Some((a.device.clone(), Arc::new(std::mem::take(&mut a.cache))))
+                }
+                Ok(None) => (),
+                Err(error) => state.issue = Some(error),
+            }
+        }
+        drop(state);
+        self.changed();
+    }
+
+    pub fn day(&self, date: Option<NaiveDate>) -> Result<CalendarDay> {
+        let today = Local::now().date_naive();
+        let date = date.unwrap_or(today);
+        let month = |d: NaiveDate| d.year() * 12 + d.month() as i32;
+        if (month(date) - month(today)).abs() > 1 {
+            return Err(Error::Range);
+        }
+        let (snapshot, issue, syncing) = {
+            let state = self.lock();
+            (state.snapshot.clone(), state.issue, state.active.is_some())
+        };
+        let mut day = match snapshot {
+            Some((device, cache)) => cache.day(&device, date),
+            None => CalendarDay::default(),
+        };
+        day.issue = issue.map(|e| e.code());
+        day.syncing = syncing;
+        Ok(day)
+    }
+
+    pub fn connect(&self, login: Login, consent: bool) -> Result<()> {
+        login.validate()?;
+        if !consent {
+            return Err(Error::Policy);
+        }
+        self.run(Some(login), false)
+    }
+    // Called on network recovery and when the main window becomes active.
+    // An auth/policy failure must never turn into an automatic sign-in loop.
+    pub fn resume(&self, online: bool) {
+        let mut state = self.lock();
+        if !state.automatic() {
+            return;
+        }
+        let now = Utc::now().timestamp();
+        if online || state.next <= now || state.next > now + 300 {
+            state.next = now;
+            drop(state);
+            let _ = self.wake.try_send(());
+        }
+    }
+
+    pub fn sync(&self) -> Result<()> {
+        self.run(None, false)
+    }
+
+    fn run(&self, login: Option<Login>, automatic: bool) -> Result<()> {
+        let token = Arc::new(AtomicBool::new(false));
+        {
+            let mut state = self.lock();
+            if !state.enabled {
+                return Err(Error::Detached);
+            }
+            if automatic && (!state.automatic() || state.next > Utc::now().timestamp()) {
+                return Ok(());
+            }
+            if state.active.is_some() {
+                return if login.is_none() {
+                    Ok(())
+                } else {
+                    Err(Error::Busy)
+                };
+            }
+            if login.is_some() && state.snapshot.is_some() {
+                return Err(Error::Busy);
+            }
+            if login.is_none() && state.snapshot.is_none() {
+                return Err(Error::Detached);
+            }
+            state.active = Some(token.clone());
+        }
+        self.changed();
+        let result = (|| {
+            let mut account = match login {
+                Some(credentials) => Account {
+                    credentials,
+                    device: uuid::Uuid::new_v4().simple().to_string(),
+                    policy_key: String::new(),
+                    cache: Cache::default(),
+                },
+                None => self.store.load()?.ok_or(Error::Detached)?,
+            };
+            self.source.refresh(&mut account, &token)?;
+            account.cache.updated = Utc::now().timestamp_millis();
+            let next = next_refresh(
+                &account.cache,
+                &account.device,
+                account.cache.updated / 1000,
+            );
+            Ok((account, next))
+        })();
+        let mut state = self.lock();
+        if token.load(Ordering::Acquire) {
+            return Err(Error::Detached);
+        }
+        state.active = None;
+        state.next = Utc::now().timestamp() + 300;
+        let result = result.and_then(|(mut account, next)| {
+            self.store.save(&account)?;
+            state.next = next;
+            state.snapshot = Some((
+                account.device.clone(),
+                Arc::new(std::mem::take(&mut account.cache)),
+            ));
+            Ok(())
+        });
+        state.issue = result.err();
+        drop(state);
+        self.changed();
+        result
+    }
+
+    pub fn disconnect(&self) -> Result<()> {
+        let mut state = self.lock();
+        self.store.clear()?;
+        state.cancel();
+        *state = State {
+            enabled: state.enabled,
+            ..Default::default()
+        };
+        drop(state);
+        self.changed();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{atomic::AtomicUsize, Barrier};
+
+    #[derive(Default)]
+    struct Memory(Mutex<Option<Vec<u8>>>);
+    impl CalendarStore for Memory {
+        fn load(&self) -> Result<Option<Account>> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|b| serde_json::from_slice(b).unwrap()))
+        }
+        fn save(&self, a: &Account) -> Result<()> {
+            *self.0.lock().unwrap() = Some(serde_json::to_vec(a).unwrap());
+            Ok(())
+        }
+        fn clear(&self) -> Result<()> {
+            *self.0.lock().unwrap() = None;
+            Ok(())
+        }
+    }
+
+    struct Fake<F>(F);
+    impl<F: Fn(&mut Account) -> Result<()> + Send + Sync> CalendarSource for Fake<F> {
+        fn refresh(&self, a: &mut Account, _: &AtomicBool) -> Result<()> {
+            (self.0)(a)
+        }
+    }
+    fn login() -> Login {
+        Login {
+            server: "owa.example".into(),
+            domain: "corp".into(),
+            login: "test".into(),
+            password: "test".into(),
+        }
+    }
+    fn calendar(
+        store: Arc<Memory>,
+        refresh: impl Fn(&mut Account) -> Result<()> + Send + Sync + 'static,
+    ) -> Arc<Calendar> {
+        let c = Calendar::new(store, Arc::new(Fake(refresh)), Arc::new(|| {}));
+        c.set_enabled(true);
+        c
+    }
+    #[test]
+    fn incomplete_update_keeps_the_last_snapshot_and_cursor() {
+        let store = Arc::new(Memory::default());
+        let c = calendar(store.clone(), |account| {
+            if account.cache.cursor.is_empty() {
+                account.cache.cursor = "first".into();
+                Ok(())
+            } else {
+                account.cache.cursor = "partial".into();
+                Err(Error::Network)
+            }
+        });
+        assert_eq!(c.connect(login(), false), Err(Error::Policy));
+        assert!(store.load().unwrap().is_none());
+        c.connect(login(), true).unwrap();
+        let before = c.day(None).unwrap();
+        assert_eq!(c.sync(), Err(Error::Network));
+        let after = c.day(None).unwrap();
+        assert_eq!(after.updated, before.updated);
+        assert!(after.connected);
+        assert_eq!(after.issue, Some("calendar.network"));
+        assert_eq!(store.load().unwrap().unwrap().cache.cursor, "first");
+    }
+
+    #[test]
+    fn concurrent_sync_coalesces_and_disconnect_discards_late_result() {
+        let store = Arc::new(Memory::default());
+        let block = Arc::new(Barrier::new(2));
+        let gate = block.clone();
+        let count = Arc::new(AtomicUsize::new(0));
+        let calls = count.clone();
+        let c = calendar(store.clone(), move |_| {
+            if calls.fetch_add(1, Ordering::SeqCst) == 1 {
+                gate.wait();
+                gate.wait();
+            }
+            Ok(())
+        });
+        c.connect(login(), true).unwrap();
+        let worker = c.clone();
+        let task = std::thread::spawn(move || worker.sync());
+        block.wait();
+        assert!(c.day(None).unwrap().syncing);
+        c.sync().unwrap();
+        c.disconnect().unwrap();
+        block.wait();
+        assert_eq!(task.join().unwrap(), Err(Error::Detached));
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+        assert!(!c.day(None).unwrap().connected);
+        assert!(store.load().unwrap().is_none());
+    }
+
+    #[test]
+    fn disabled_profile_cannot_connect_and_invalid_input_never_reaches_source() {
+        let c = calendar(Arc::new(Memory::default()), |_| {
+            panic!("unexpected connection")
+        });
+        for host in ["https://example.org", "a@b", "a/b", "a:443", "a..b", ""] {
+            let mut form = login();
+            form.server = host.into();
+            assert_eq!(c.connect(form, true), Err(Error::Input));
+        }
+        c.set_enabled(false);
+        assert_eq!(c.connect(login(), true), Err(Error::Detached));
+    }
+
+    #[test]
+    fn refreshes_a_minute_before_an_upcoming_event_without_a_busy_loop() {
+        use crate::domain::pages::calendar::Entry;
+        let mut cache = Cache::default();
+        let start = chrono::DateTime::from_timestamp(1767225600, 0).unwrap();
+        let at = start.timestamp();
+        cache.entries.insert(
+            "one".into(),
+            Entry {
+                start: start.naive_utc(),
+                end: start.naive_utc() + chrono::Duration::minutes(30),
+                status: 1,
+                subject: "Meeting".into(),
+                zone: None,
+                exceptions: vec![],
+                all_day: false,
+                rule: None,
+            },
+        );
+        assert_eq!(next_refresh(&cache, "account", at - 180), at - 60);
+        assert_eq!(next_refresh(&cache, "account", at - 60), at + 240);
+        assert_eq!(next_refresh(&cache, "account", at - 720), at - 420);
+    }
+
+    #[test]
+    fn auth_failure_pauses_automatic_retries_but_keeps_saved_day() {
+        let store = Arc::new(Memory::default());
+        let c = calendar(store, |a| {
+            if !a.cache.cursor.is_empty() {
+                return Err(Error::Auth);
+            }
+            a.cache.cursor = "first".into();
+            Ok(())
+        });
+        c.connect(login(), true).unwrap();
+        assert_eq!(c.sync(), Err(Error::Auth));
+        c.resume(true);
+        assert!(!c.lock().automatic());
+        assert_eq!(c.day(None).unwrap().issue, Some("calendar.auth"));
+        assert!(c.day(None).unwrap().connected);
+    }
+}

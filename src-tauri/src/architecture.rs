@@ -210,6 +210,7 @@ fn commands() -> Vec<Command> {
 const SLOW: &[&str] = &[
     "chat_store::", "chat_model::", "tool_call_log::", "daily_metrics::", "next_prompt_log::", "llm_session::resolve", "list_models",
     "llm_credentials_store::", "has_saved_key", "master_key::", "git_head::", "git2::", "rewind::", "preview::",
+    "calendar.connect(", "calendar.sync(", "calendar.disconnect(", "calendar.day(", "calendar.resume(",
     "meeting_store::", "rename_speaker", "meeting_notes::", "artifacts::", "free_space", "mongo::", "http_client::", "http_collections::", "http_env_store::", "kafka::", "kafka_client::", "kafka_store::", "microphone::", "code_host_store::", "PullRequests::",
     // The update's check and download are a network wait of the updater's own:
     // the service's calls by name, since its methods are reached through an `Arc`.
@@ -382,6 +383,7 @@ fn every_ui_text_variant_has_a_sample() {
         ("domain/pages/mongo.rs", "pub enum ParseKind", "ParseKind", crate::domain::pages::mongo::ParseKind::ui_samples().len()),
         ("domain/pages/mongo.rs", "pub enum Shape", "Shape", crate::domain::pages::mongo::Shape::ui_samples().len()),
         ("domain/pages/prototype.rs", "pub enum PrototypeError", "PrototypeError", crate::domain::pages::prototype::PrototypeError::ui_samples().len()),
+        ("domain/pages/calendar/mod.rs", "pub enum CalendarError", "CalendarError", crate::domain::pages::calendar::CalendarError::ui_samples().len()),
         ("domain/pages/meeting.rs", "pub enum MeetingError", "MeetingError", crate::domain::pages::meeting::MeetingError::ui_samples().len()),
         ("domain/pages/artifacts.rs", "pub enum ArtifactError", "ArtifactError", crate::domain::pages::artifacts::ArtifactError::ui_samples().len()),
         ("domain/chat/dictation.rs", "pub enum DictationError", "DictationError", crate::domain::chat::dictation::DictationError::ui_samples().len()),

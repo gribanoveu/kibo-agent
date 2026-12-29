@@ -117,6 +117,7 @@ mod tests {
         check(crate::domain::pages::mongo::ParseError::ui_samples(), &mut codes);
         check(crate::domain::pages::mongo::Shape::ui_samples(), &mut codes);
         check(crate::domain::pages::prototype::PrototypeError::ui_samples(), &mut codes);
+        check(crate::domain::pages::calendar::CalendarError::ui_samples(), &mut codes);
         check(crate::domain::pages::meeting::MeetingError::ui_samples(), &mut codes);
         check(crate::domain::pages::artifacts::ArtifactError::ui_samples(), &mut codes);
         check(crate::domain::chat::dictation::DictationError::ui_samples(), &mut codes);

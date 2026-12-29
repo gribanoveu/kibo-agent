@@ -1,0 +1,317 @@
+//! ActiveSync 14.1 read-only calendar adapter. A refresh updates a private snapshot.
+//! No request can create or change an item on Exchange.
+mod items;
+mod policy;
+mod store;
+mod timezone;
+mod wbxml;
+use crate::domain::pages::calendar::{Account, Cache, CalendarError, CalendarSource, Result};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+pub use store::EncryptedCalendar;
+use ureq::tls::{RootCerts, TlsConfig};
+use wbxml::{field, Node, HEADER};
+use zeroize::Zeroizing;
+
+const BAD: CalendarError = CalendarError::Protocol;
+pub struct ActiveSync;
+
+impl CalendarSource for ActiveSync {
+    fn refresh(&self, account: &mut Account, cancel: &AtomicBool) -> Result<()> {
+        let login = &account.credentials;
+        login.validate()?;
+        let user = format!("{}\\{}", login.domain, login.login);
+        let credentials = Zeroizing::new(format!("{user}:{}", login.password));
+        let mut auth = Zeroizing::new(String::from("Basic "));
+        STANDARD.encode_string(credentials.as_bytes(), &mut auth);
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .https_only(true)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .tls_config(
+                TlsConfig::builder()
+                    .root_certs(RootCerts::PlatformVerifier)
+                    .build(),
+            )
+            .build()
+            .into();
+        let deadline = Instant::now() + Duration::from_secs(90);
+        let post = |command: &str, body: &[u8], key: &str| {
+            if cancel.load(Ordering::Acquire) {
+                return Err(CalendarError::Detached);
+            }
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .ok_or(CalendarError::Network)?;
+            let query = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("Cmd", command)
+                .append_pair("User", &user)
+                .append_pair("DeviceId", &account.device)
+                .append_pair("DeviceType", "Kibo")
+                .finish();
+            let url = format!(
+                "https://{}/Microsoft-Server-ActiveSync?{query}",
+                login.server
+            );
+            let mut response = agent
+                .post(&url)
+                .header("User-Agent", "Kibo/0.1")
+                .header("Authorization", auth.as_str())
+                .header("MS-ASProtocolVersion", "14.1")
+                .header("X-MS-PolicyKey", key)
+                .header("Content-Type", "application/vnd.ms-sync.wbxml")
+                .config()
+                .timeout_global(Some(remaining.min(Duration::from_secs(30))))
+                .build()
+                .send(body)
+                .map_err(|_| CalendarError::Network)?;
+            match response.status().as_u16() {
+                200 => (),
+                401 => return Err(CalendarError::Auth),
+                403 => return Err(CalendarError::Denied),
+                449 => return Err(CalendarError::Policy),
+                500..=599 => return Err(CalendarError::Network),
+                _ => return Err(BAD),
+            }
+            response
+                .body_mut()
+                .with_config()
+                .limit(8_388_608)
+                .read_to_vec()
+                .map_err(|_| BAD)
+        };
+        // Only a new, explicitly approved connection negotiates policy.
+        if account.policy_key.is_empty() {
+            account.policy_key = policy::negotiate(&post)?;
+        }
+        let mut send = |cmd: &str, b: &[u8]| post(cmd, b, &account.policy_key);
+        refresh_cache(&mut account.cache, &mut send)
+    }
+}
+
+fn refresh_cache(
+    cache: &mut Cache,
+    send: &mut impl FnMut(&str, &[u8]) -> Result<Vec<u8>>,
+) -> Result<()> {
+    match pull(cache, send) {
+        Err(CalendarError::Cursor) => {
+            let mut rebuilt = Cache::default();
+            pull(&mut rebuilt, send)?;
+            *cache = rebuilt;
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+fn check(status: &str) -> Result<()> {
+    match status {
+        "1" => Ok(()),
+        "3" | "12" | "132" | "133" | "134" | "136" => Err(CalendarError::Cursor),
+        "140" => Err(CalendarError::Wipe),
+        "141" | "142" | "143" | "144" | "145" => Err(CalendarError::Policy),
+        "126" | "127" | "128" | "129" | "130" => Err(CalendarError::Denied),
+        _ => Err(BAD),
+    }
+}
+fn calendar_id(body: &[u8]) -> Result<String> {
+    let root = wbxml::decode(body)?;
+    if root.tag != 0x716 {
+        return Err(BAD);
+    }
+    check(root.value(0x70c)?)?;
+    let folder = root
+        .require(0x70e)?
+        .children
+        .iter()
+        .find(|f| f.tag == 0x70f && f.value(0x70a) == Ok("8"))
+        .ok_or(CalendarError::Denied)?;
+    Ok(folder.value(0x708)?.to_owned())
+}
+
+fn request(id: &str, key: &str) -> Vec<u8> {
+    let mut bytes = HEADER.to_vec();
+    bytes.extend([0x45, 0x5c, 0x4f]); // Sync / Collections / Collection
+    field(&mut bytes, 0x0b, key);
+    field(&mut bytes, 0x12, id);
+    if key != "0" {
+        field(&mut bytes, 0x13, "1"); // GetChanges
+        field(&mut bytes, 0x15, "100"); // WindowSize
+        bytes.push(0x57); // Options
+        field(&mut bytes, 0x18, "6"); // three months of history and future events
+        bytes.push(1);
+    }
+    bytes.extend([1, 1, 1]);
+    bytes
+}
+
+fn collection<'a>(root: &'a Node, id: &str) -> Result<&'a Node> {
+    if root.tag != 5 {
+        return Err(BAD);
+    }
+    if root.get(14).is_some() {
+        check(root.value(14)?)?;
+    }
+    let c = root.require(0x1c)?.require(0x0f)?;
+    check(c.value(14)?)?;
+    if c.value(0x12)? != id || c.value(0x0b)? == "0" {
+        return Err(BAD);
+    }
+    Ok(c)
+}
+
+fn pull(cache: &mut Cache, post: &mut impl FnMut(&str, &[u8]) -> Result<Vec<u8>>) -> Result<()> {
+    if cache.cursor.is_empty() {
+        let mut folders = HEADER.to_vec();
+        folders.extend([0, 7, 0x56]);
+        field(&mut folders, 0x12, "0");
+        folders.push(1);
+        cache.folder = calendar_id(&post("FolderSync", &folders)?)?;
+        cache.cursor = "0".into();
+    }
+    // A cap is a failed refresh, never a partial calendar.
+    for _ in 0..101 {
+        let initial = cache.cursor == "0";
+        let bytes = post("Sync", &request(&cache.folder, &cache.cursor))?;
+        if bytes.is_empty() && !initial {
+            return Ok(());
+        }
+        let tree = wbxml::decode(&bytes)?;
+        let c = collection(&tree, &cache.folder)?;
+        let next = c.value(0x0b)?;
+        let more = c.get(0x14).is_some();
+        if more && next == cache.cursor {
+            return Err(BAD);
+        }
+        if let Some(commands) = c.get(0x16) {
+            for op in &commands.children {
+                let id = op.value(0x0d)?;
+                match op.tag {
+                    7 | 8 => {
+                        cache
+                            .entries
+                            .insert(id.to_owned(), items::entry(op.require(0x1d)?)?);
+                    }
+                    9 | 0x21 => {
+                        cache.entries.remove(id);
+                    }
+                    _ => return Err(BAD),
+                }
+            }
+        }
+        cache.cursor = next.to_owned();
+        if !initial && !more {
+            return Ok(());
+        }
+    }
+    Err(BAD)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn folders(status: &str) -> Vec<u8> {
+        let mut b = vec![3, 1, 106, 0, 0, 7, 0x56];
+        field(&mut b, 12, status);
+        b.push(0x4e);
+        for (id, kind) in [("inbox", "2"), ("calendar", "8")] {
+            b.push(0x4f);
+            field(&mut b, 8, id);
+            field(&mut b, 10, kind);
+            b.push(1);
+        }
+        b.extend([1, 1]);
+        b
+    }
+    fn page(key: &str, changes: &[u8], more: bool) -> Vec<u8> {
+        let mut b = vec![3, 1, 106, 0, 0x45, 0x5c, 0x4f];
+        field(&mut b, 11, key);
+        field(&mut b, 18, "calendar");
+        field(&mut b, 14, "1");
+        if more {
+            b.push(0x14);
+        }
+        if !changes.is_empty() {
+            b.push(0x56);
+            b.extend(changes);
+            b.push(1);
+        }
+        b.extend([1, 1, 1]);
+        b
+    }
+    fn add(id: &str, title: &str) -> Vec<u8> {
+        let mut b = vec![0x47];
+        field(&mut b, 13, id);
+        b.extend([0x5d, 0, 4]);
+        field(&mut b, 0x26, title);
+        field(&mut b, 0x27, "20261229T100000Z");
+        field(&mut b, 0x12, "20261229T110000Z");
+        b.extend([1, 1, 0, 0]);
+        b
+    }
+    #[test]
+    fn cursor_is_reused_and_loss_rebuilds_without_keeping_ghosts() {
+        let mut cache = Cache::default();
+        let mut pages = [
+            folders("1"),
+            page("1", &[], false),
+            page("2", &add("A", "meeting"), true),
+            page("3", &add("B", "other"), false),
+        ]
+        .into_iter();
+        refresh_cache(&mut cache, &mut |_, _| Ok(pages.next().unwrap())).unwrap();
+        assert_eq!(cache.cursor, "3");
+        assert_eq!(cache.entries.len(), 2);
+        let mut delta = add("A", "new title");
+        delta[0] = 0x48;
+        delta.push(0x49);
+        field(&mut delta, 13, "B");
+        delta.push(1);
+        refresh_cache(&mut cache, &mut |cmd, b| {
+            assert_eq!(cmd, "Sync");
+            let root = wbxml::decode(b)?;
+            let c = root.require(28)?.require(15)?;
+            assert_eq!(c.value(11)?, "3");
+            assert_eq!(c.require(23)?.value(24)?, "6");
+            assert!(c.get(22).is_none());
+            Ok(page("4", &delta, false))
+        })
+        .unwrap();
+        assert_eq!(cache.entries.len(), 1);
+        assert_eq!(cache.entries["A"].subject, "new title");
+        let expired = vec![3, 1, 106, 0, 0x45, 0x4e, 3, b'3', 0, 1, 1];
+        let mut pages = [
+            expired,
+            folders("1"),
+            page("5", &[], false),
+            page("6", &[], false),
+        ]
+        .into_iter();
+        refresh_cache(&mut cache, &mut |_, _| Ok(pages.next().unwrap())).unwrap();
+        assert_eq!(cache.cursor, "6");
+        assert!(cache.entries.is_empty());
+    }
+    #[test]
+    fn no_people_or_invitation_body_in_cache() {
+        let mut bytes = add("A", "meeting");
+        bytes.truncate(bytes.len() - 4);
+        field(&mut bytes, 0x19, "private@example.org");
+        bytes.extend([0, 17]);
+        field(&mut bytes, 0xb, "private body");
+        bytes.extend([1, 1, 0, 0]);
+        let mut cache = Cache::default();
+        let mut pages = [
+            folders("1"),
+            page("1", &[], false),
+            page("2", &bytes, false),
+        ]
+        .into_iter();
+        refresh_cache(&mut cache, &mut |_, _| Ok(pages.next().unwrap())).unwrap();
+        let saved = serde_json::to_string(&cache).unwrap();
+        assert!(!saved.contains("private"));
+        assert!(saved.contains("meeting"));
+    }
+}

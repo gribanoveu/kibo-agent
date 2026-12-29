@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-29 Connect an Exchange ActiveSync calendar from Meetings, view today’s events, refresh or disconnect without removing recordings.
 - 2026-12-29 The tab bar stays aligned when switching between a chat and the Catalog or another page, and restores the scroll position when returning from a wider page.
 - 2026-12-29 The model panel now refreshes the provider's quota or balance every time it is opened, even mid-turn, so a quota window that reset between turns shows current figures without polling on a timer.
 - 2026-12-29 Switching models mid-turn no longer leaves the previous provider's quota or balance error under the new model, and a balance/quota read that is already on its way when a turn starts is kept instead of thrown away.

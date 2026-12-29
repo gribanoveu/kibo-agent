@@ -46,11 +46,15 @@ pub fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Resu
         });
     }
     // A kill and a wait for the recognition process: off the main thread.
+    let calendar = app.state::<Arc<crate::services::pages::calendar::Calendar>>().inner().clone();
     let notes = app.state::<Arc<MeetingNotes>>().inner().clone();
     let dictation = app.state::<Arc<Dictation>>().inner().clone();
     #[cfg(target_os = "macos")]
     let tray_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if id == Feature::MeetingNotes.manifest().id {
+            calendar.set_enabled(features::enabled().is_on(Feature::MeetingNotes));
+        }
         notes.feature_set(&id, on);
         dictation.feature_set(&id, on);
         // Turning Meeting notes off stops its recording: the menu bar icon
