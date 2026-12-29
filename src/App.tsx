@@ -54,7 +54,7 @@ import { useMcp } from "./hooks/config/useMcp";
 import { useHooks } from "./hooks/config/useHooks";
 import { useSkills } from "./hooks/config/useSkills";
 import { useToolLog } from "./hooks/chat/useToolLog";
-import { t, useT } from "./lib/ui/i18n";
+import { errorText, t, useT } from "./lib/ui/i18n";
 import { usePanelSizes } from "./hooks/window/usePanelSizes";
 import { sideOf, useTheme } from "./hooks/settings/useTheme";
 import { useChatFontSize } from "./hooks/settings/useChatFontSize";
@@ -76,7 +76,8 @@ import { togglePane, toggleTerminal } from "./lib/window/docks";
 import { useShortcuts } from "./hooks/ui/useShortcuts";
 import { type ApprovalMode, type ConversationMode, getConversationMode, type PendingToolCall, previewCalls, setConversationMode } from "./lib/chat/chat";
 import type { ImagePart } from "./lib/chat/images";
-import { type ChatSummary } from "./lib/chat/savedChats";
+import { type ChatSummary, revealFolderlessChat } from "./lib/chat/savedChats";
+import { isFolderlessView } from "./lib/chat/folderless";
 import { DEFAULT_TURN_LIMITS, policyProvider } from "./lib/settings/settings";
 import type { TurnState } from "./lib/chatTurnReducer";
 import { isAppMode, type AppMode } from "./types";
@@ -237,6 +238,7 @@ export default function App() {
     agentPrompt: llm.settings?.agentPrompt,
     providerModels,
     folder: workspace.path,
+    folderlessIds: history.folderlessIds,
     onSaved: history.refresh,
     onGiveBack: giveBack,
     spentShown: agentMode && shown("overview"),
@@ -247,22 +249,28 @@ export default function App() {
   const models = modelChoices(llm.settings, llm.served, agentMode ? agent.chatModel : plain.chatModel);
   // Counted in the chat beside the turn's clock: they outlive the turn.
   const runningProcesses = useRunningProcesses(agent.chatId);
-  // Full access belongs to the chat it was turned on in, so a fresh chat
-  // names itself by its session key, the id it is saved under.
-  const approval = useApprovalMemory(agent.sessionKey, workspace.path, () =>
-    toast.show(t("ui.chat.auto_on")),
-  );
-  const branch = useGitBranch(workspace.path, agent.turn.status);
   const worktreeOf = useWorktreeOf(workspace.path);
-  const changeTotals = useChangeTotals(workspace.path);
-  // The branch's pull request, read once for the whole window (BB-8).
-  const pr = usePullRequest(features.isOn("pull-requests"), workspace.path);
   // A turn keeps its own folder while the window moves (F-8.7): only closing
   // that folder, or switching its branch, waits for it.
   const turnsInFolder = turnsIn(agent.chatActivity, history.folderOf);
   const folderSwitch = useFolderSwitch(turnsInFolder);
   // Getting a chat on screen and a message out of the box.
-  const { pendingChat, pendingChatOpened, selectChat, newChat, newChatIn, send, pickOffer, implement, exportOpenChat, compactNow } = useChatRouting({
+  const {
+    pendingChat,
+    pendingChatOpened,
+    selectChat,
+    newChat,
+    newChatIn,
+    newFolderlessChat,
+    folderlessDraft,
+    pickFolderlessDraft,
+    clearFolderlessDraft,
+    send,
+    pickOffer,
+    implement,
+    exportOpenChat,
+    compactNow,
+  } = useChatRouting({
     agentMode,
     agent,
     plain,
@@ -281,6 +289,21 @@ export default function App() {
     // Declared below; the closure runs on a press, long after this render.
     askWorktreeRemoval: (path) => worktreeRemoval.ask(path),
   });
+  // A folderless chat keeps its own session directory even while a project
+  // folder stays open behind it in `workspace.path`.
+  const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
+  const currentFolderless = isFolderlessView(agent.folderless, folderlessDraft, unstarted, workspace.path);
+  const shownWorkspacePath = currentFolderless ? null : workspace.path;
+  // Full access belongs to the chat it was turned on in, so a fresh chat
+  // names itself by its session key, the id it is saved under.
+  const approval = useApprovalMemory(agent.sessionKey, shownWorkspacePath, () =>
+    toast.show(t("ui.chat.auto_on")),
+    currentFolderless,
+  );
+  const branch = useGitBranch(shownWorkspacePath, agent.turn.status);
+  const changeTotals = useChangeTotals(shownWorkspacePath);
+  // The branch's pull request, read once for the whole window (BB-8).
+  const pr = usePullRequest(features.isOn("pull-requests"), shownWorkspacePath);
   // An archived chat is not where the user left off, even when it was touched last.
   useFolderConversation(
     workspace.path,
@@ -296,7 +319,7 @@ export default function App() {
   const updates = useAppUpdate();
   const [aboutSignal, setAboutSignal] = useState(0);
   // Every chat's, the ones left working in another chat or folder too.
-  const everyChat = Object.values(history.byFolder).flat();
+  const everyChat = [...Object.values(history.byFolder).flat(), ...history.folderlessChats];
   useTurnAlerts({
     turns: Object.fromEntries(
       Object.entries(agent.turns).map(([key, one]) => [
@@ -315,15 +338,15 @@ export default function App() {
   }, [agent.turn.status, plain.turn.status, llm.reload]);
   // Servers start with an Agent or Analyst turn and may stop during one.
   // Settings shows both in "Where your data goes".
-  const mcp = useMcp(shown("mcp") || shown("overview") || mcpEditing || settingsOpen, workspace.path, agent.turn.status);
+  const mcp = useMcp(shown("mcp") || shown("overview") || mcpEditing || settingsOpen, shownWorkspacePath, agent.turn.status);
   const hooks = useHooks(shown("hooks") || hooksEditing || settingsOpen);
   // Settings has its own copy: which skills folders are read. The Skills
   // pane reads the same list for itself while it is open.
   const skillSources = useSkills(settingsOpen, workspace.path);
-  const commandFiles = useCommandFiles(workspace.path);
+  const commandFiles = useCommandFiles(shownWorkspacePath);
   // The folder's own commands are listed only once it is trusted.
-  const trust = useFolderTrust(workspace.path, commandFiles.reload);
-  const serverPrompts = useMcpPrompts(workspace.path, agent.turn.status);
+  const trust = useFolderTrust(shownWorkspacePath, commandFiles.reload);
+  const serverPrompts = useMcpPrompts(shownWorkspacePath, agent.turn.status);
   const theme = useTheme();
   const fontSize = useChatFontSize();
   const canvasKey = !agentMode && prototypePreview.open ? prototypePreview.canvasKey : null;
@@ -372,7 +395,7 @@ export default function App() {
   // What `/name` in the composer runs: the app's own, the user's files, the servers' prompts.
   const commands = useComposerCommands({
     agent,
-    folder: workspace.path,
+    folder: shownWorkspacePath,
     agentMode: conversation.value === "agent",
     compact: () => void compactNow(),
     send,
@@ -404,13 +427,25 @@ export default function App() {
   }, [workspace.error]);
 
   // Opening a folder closes none (F-8.6); closing one stops what runs in it, and says so first.
-  const openFolder = (path: string) => folderSwitch.guard(() => void workspace.open(path));
-  const chooseFolder = () => folderSwitch.guard(() => void workspace.pick());
+  const openFolder = (path: string) =>
+    folderSwitch.guard(() =>
+      workspace.open(path).then((ok) => {
+        if (ok) clearFolderlessDraft();
+        return ok;
+      }),
+    );
+  const chooseFolder = () =>
+    folderSwitch.guard(() =>
+      workspace.pick().then((ok) => {
+        if (ok) clearFolderlessDraft();
+        return ok;
+      }),
+    );
   const closeFolder = (path: string) => void folderSwitch.guard(() => void workspace.close(path), undefined, [path]);
   // Before the first message the branch is where the chat starts; after it,
   // the chat's own branch — switched only between turns, never under one.
   const branchPicker = useBranchPicker({
-    workspace: workspace.path,
+    workspace: shownWorkspacePath,
     current: branch,
     guard: folderSwitch.guard,
     open: workspace.open,
@@ -420,10 +455,9 @@ export default function App() {
   // A turn working in the folder forbids switching its branch under it; the
   // menu still opens, so a worktree — the way round — stays reachable.
   const branchLocked =
-    workspace.path && turnsInFolder(workspace.path).length > 0
+    shownWorkspacePath && turnsInFolder(shownWorkspacePath).length > 0
       ? t("ui.chat.branch_locked")
       : undefined;
-  const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
   // In the IDE the composer stays at the bottom even before the first turn.
   const startScreen = agentMode ? unstarted && !ide : plain.turn.blocks.length === 0 && plain.turn.status !== "running";
   // A chat that has not started is where the cursor goes at once: the box is
@@ -497,7 +531,7 @@ export default function App() {
 
   // What every pane is drawn from, whichever dock it sits in.
   const panes: Omit<PaneContext, "active"> = {
-    workspace: workspace.path,
+    workspace: shownWorkspacePath,
     ide,
     onNotify: toast.show,
     commitDraft: { message: commitMessage, onMessage: setCommitMessage },
@@ -632,8 +666,8 @@ export default function App() {
             onOpenProcess={openProcess}
             onOpenAgent={openAgent}
             runningProcesses={processIds}
-            onPasteCommand={workspace.path ? pasteInTerminal : undefined}
-            onOpenFile={workspace.path ? openFileLink : undefined}
+            onPasteCommand={shownWorkspacePath ? pasteInTerminal : undefined}
+            onOpenFile={shownWorkspacePath ? openFileLink : undefined}
             preview={previewFor}
             branchable={agent.branchable}
             onBranch={agent.branch}
@@ -647,14 +681,20 @@ export default function App() {
           <Composer
             tab={
               <FolderTab
-                path={workspace.path}
+                path={shownWorkspacePath}
                 recent={workspace.recent}
                 onOpenFolder={openFolder}
                 onPickFolder={chooseFolder}
+                folderless={currentFolderless}
+                onPickFolderless={pickFolderlessDraft}
+                onRevealFolder={() => {
+                  const id = agent.chatId;
+                  if (id) revealFolderlessChat(id).catch((e) => toast.show(errorText(e)));
+                }}
                 onRemoveWorktree={removeFolderWorktree}
                 onForgetFolder={(path) => void workspace.forget(path)}
                 branch={branch}
-                worktreeOf={worktreeOf}
+                worktreeOf={currentFolderless ? null : worktreeOf}
                 branchPicker={{
                   branches: branchPicker.branches,
                   onOpen: branchPicker.load,
@@ -675,8 +715,8 @@ export default function App() {
             }
             // Today's spend, the week's, and the run of days, under the card —
             // once anything has been counted, and only before the chat starts.
-            below={startScreen && workspace.path ? <UsageGlance /> : null}
-            index={workspace.path ? index : null}
+            below={startScreen && shownWorkspacePath ? <UsageGlance /> : null}
+            index={shownWorkspacePath ? index : null}
             placeholder={unstarted ? t("ui.composer.placeholder.agent") : undefined}
             onSend={(text, images) => send(text, undefined, images)}
             stacked={!startScreen}
@@ -701,7 +741,7 @@ export default function App() {
             onConversation={pickConversation}
             approvalMode={approval.mode}
             onApprovalMode={pickApproval}
-            folderOpen={workspace.path !== null}
+            folderOpen={!currentFolderless && workspace.path !== null}
             draft={agent.draft}
             quote={quote}
             models={models}
@@ -740,7 +780,7 @@ export default function App() {
           )}
           {planSheet && <PlanSheet plan={panes.plan} onClose={closePlan} />}
           {ruleShown && <RuleSheet rule={ruleShown} onClose={() => setRuleShown(null)} onOpenFile={workspace.path ? openFileLink : undefined} />}
-          {skillShown && <SkillSheet skill={skillShown} workspace={workspace.path} onClose={() => setSkillShown(null)} />}
+          {skillShown && <SkillSheet skill={skillShown} workspace={shownWorkspacePath} onClose={() => setSkillShown(null)} />}
         </>
       ) : (
         <PlainChat
@@ -915,16 +955,21 @@ export default function App() {
           onPage={openPage}
           sections={
             agentMode
-              ? workspace.folders.map((path) => ({
-                  path,
-                  worktreeOf: workspace.worktrees[path] ?? null,
-                  chats: history.byFolder[path] ?? [],
-                }))
+              ? [
+                  ...workspace.folders.map((path) => ({
+                    path,
+                    worktreeOf: workspace.worktrees[path] ?? null,
+                    chats: history.byFolder[path] ?? [],
+                  })),
+                  // Always last: open projects keep their places above it.
+                  { path: null, folderless: true, chats: history.folderlessChats },
+                ]
               : [{ path: null, chats: plain.chats }]
           }
           groups={chatGroups.groups}
-          activeFolder={agentMode ? workspace.path : null}
+          activeFolder={agentMode ? shownWorkspacePath : null}
           onNewChatIn={agentMode ? newChatIn : undefined}
+          onNewFolderlessChat={agentMode ? newFolderlessChat : undefined}
           onCloseFolder={agentMode ? closeFolder : undefined}
           onRemoveWorktree={agentMode ? removeFolderWorktree : undefined}
           onMoveFolder={agentMode ? workspace.move : undefined}

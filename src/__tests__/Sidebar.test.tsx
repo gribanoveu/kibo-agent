@@ -1,10 +1,10 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 const opened: string[] = [];
 mock.module("@tauri-apps/plugin-opener", () => ({ openUrl: async (url: string) => void opened.push(url) }));
 mock.module("@tauri-apps/api/app", () => ({ getVersion: async () => "9.9.9-1" }));
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { Sidebar, type UpdateAbout } from "../components/window/Sidebar";
+import { Sidebar, type ChatSection, type UpdateAbout } from "../components/window/Sidebar";
 import { PAGES, pagesShown, type PageId } from "../components/pages";
 import type { ChatGroup, ChatSummary } from "../lib/chat/savedChats";
 import { IS_MAC } from "../lib/shortcuts";
@@ -1163,5 +1163,240 @@ describe("Chat mode's history", () => {
     );
     expect((screen.getByRole("textbox", { name: "Search chats" }) as HTMLInputElement).value).toBe("");
     expect(screen.getByText("kept in view")).toBeTruthy();
+  });
+});
+
+describe("the folderless section", () => {
+  const clearFoldKeys = () => {
+    localStorage.removeItem("kibo-folder-folded-folderless");
+    localStorage.removeItem("kibo-folder-folded-");
+    localStorage.removeItem("kibo-folder-folded-/a");
+    localStorage.removeItem("kibo-folder-folded-/b");
+  };
+  beforeEach(clearFoldKeys);
+  afterEach(clearFoldKeys);
+
+  const row = (id: string, title = id): ChatSummary => ({ id, title, updatedAt: 1, archived: false });
+
+  const renderSections = (sections: ChatSection[], props: Partial<Parameters<typeof Sidebar>[0]> = {}) =>
+    render(
+      <Sidebar historyOpen onHistory={() => {}}
+        mode="agent"
+        onMode={() => {}}
+        pages={PAGES}
+        page={null}
+        onPage={() => {}}
+        sections={sections}
+        groups={[]}
+        activeFolder={null}
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+        {...props}
+      />,
+    );
+
+  const headOf = (label: string) =>
+    [...document.querySelectorAll(".chat-workspace-head")].find((el) => el.querySelector(".chat-workspace-name")?.textContent?.startsWith(label)) as HTMLElement;
+
+  test("sits last below projects with «+» working, no ⋮/close button, no path title and its own fold storage key", () => {
+    let newFl = 0;
+    const newIn: string[] = [];
+    renderSections(
+      [
+        { path: "/a", chats: [row("a1")] },
+        { path: "/b", chats: [row("b1")] },
+        { path: null, folderless: true, chats: [row("f1")] },
+      ],
+      {
+        onNewFolderlessChat: () => newFl++,
+        onNewChatIn: (p) => newIn.push(p),
+        onCloseFolder: () => {},
+        onMoveFolder: () => {},
+      },
+    );
+
+    const heads = [...document.querySelectorAll(".chat-workspace-head")];
+    expect(heads).toHaveLength(3);
+    const flHead = heads[2] as HTMLElement;
+    expect(flHead.querySelector(".chat-workspace-name")?.textContent).toBe("No folder");
+    expect(flHead.getAttribute("title")).toBeNull();
+    // Two buttons only: fold toggle and «+» — no ⋮ menu, no close/move.
+    expect(flHead.querySelectorAll("button")).toHaveLength(2);
+    expect(flHead.querySelector(".chat-menu-button")).toBeNull();
+    // Open project heads keep their full controls.
+    expect(heads[0]!.querySelectorAll("button")).toHaveLength(3);
+
+    fireEvent.click(within(flHead).getByRole("button", { name: "New chat" }));
+    expect(newFl).toBe(1);
+    expect(newIn).toEqual([]);
+
+    const toggle = flHead.querySelector(".chat-workspace-toggle") as HTMLElement;
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("f1")).toBeNull();
+    expect(localStorage.getItem("kibo-folder-folded-folderless")).toBe("true");
+    expect(localStorage.getItem("kibo-folder-folded-")).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText("f1")).toBeTruthy();
+  });
+
+  test("its React key is separate from a path: null section's key, so folding survives a reorder beside one", () => {
+    const plain = { path: null, chats: [row("plain1")] };
+    const folderless = { path: null, folderless: true, chats: [row("f1")] };
+    const view = renderSections([plain, folderless]);
+
+    const flToggle = headOf("No folder").querySelector(".chat-workspace-toggle") as HTMLElement;
+    fireEvent.click(flToggle);
+    expect(flToggle.getAttribute("aria-expanded")).toBe("false");
+
+    // Put the folderless section first and the path: null section second.
+    view.rerender(
+      <Sidebar historyOpen onHistory={() => {}} mode="agent" onMode={() => {}} pages={PAGES} page={null} onPage={() => {}}
+        sections={[folderless, plain]} groups={[]} activeFolder={null} activeChat={null} onSelectChat={() => {}}
+        onArchiveChat={() => {}} onPinChat={() => {}} onMoveChat={() => {}} onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})} onDeleteGroup={() => {}} onDeleteChat={() => {}} onOpenSettings={() => {}}
+        themeSide="dark" onToggleTheme={() => {}} />,
+    );
+    expect(headOf("No folder").querySelector(".chat-workspace-toggle")?.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("f1")).toBeNull();
+    expect(screen.getByText("plain1")).toBeTruthy();
+  });
+
+  test("lights its head only when activeChat is among its chats — never just because activeFolder is null", () => {
+    const sections = [
+      { path: "/a", chats: [row("a1")] },
+      { path: null, folderless: true, chats: [row("f1")] },
+    ];
+    const view = renderSections(sections, { activeFolder: null, activeChat: null, onAddProject: () => {}, onNewChatIn: () => {} });
+    expect(headOf("No folder").className).not.toContain("active");
+    expect(headOf("a").className).not.toContain("active");
+
+    view.rerender(
+      <Sidebar historyOpen onHistory={() => {}} mode="agent" onMode={() => {}} pages={PAGES} page={null} onPage={() => {}}
+        sections={sections} groups={[]} activeFolder={null} activeChat="f1" onSelectChat={() => {}}
+        onArchiveChat={() => {}} onPinChat={() => {}} onMoveChat={() => {}} onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})} onDeleteGroup={() => {}} onDeleteChat={() => {}} onOpenSettings={() => {}}
+        themeSide="dark" onToggleTheme={() => {}} />,
+    );
+    expect(headOf("No folder").className).toContain("active");
+
+    // Even if a caller still passed a folder path for a project chat, folderless stays off.
+    view.rerender(
+      <Sidebar historyOpen onHistory={() => {}} mode="agent" onMode={() => {}} pages={PAGES} page={null} onPage={() => {}}
+        sections={sections} groups={[]} activeFolder="/a" activeChat="a1" onSelectChat={() => {}}
+        onArchiveChat={() => {}} onPinChat={() => {}} onMoveChat={() => {}} onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})} onDeleteGroup={() => {}} onDeleteChat={() => {}} onOpenSettings={() => {}}
+        themeSide="dark" onToggleTheme={() => {}} onAddProject={() => {}} onNewChatIn={() => {}} />,
+    );
+    expect(headOf("No folder").className).not.toContain("active");
+    expect(headOf("a").className).toContain("active");
+    expect(screen.getByRole("button", { name: "/a" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("with activeFolder null (folderless chat on screen), project head and ProjectRail tile are unpressed but stay with signals, and rail gets no folderless tile", () => {
+    renderSections(
+      [
+        { path: "/a", chats: [row("a1")] },
+        { path: null, folderless: true, chats: [row("f1")] },
+      ],
+      {
+        activeFolder: null,
+        activeChat: "f1",
+        chatActivity: { a1: "running" },
+        onAddProject: () => {},
+        onNewChatIn: () => {},
+        onNewFolderlessChat: () => {},
+        onCloseFolder: () => {},
+        onMoveFolder: () => {},
+      },
+    );
+    expect(headOf("No folder").className).toContain("active");
+    expect(headOf("a").className).not.toContain("active");
+
+    // ProjectRail tiles carry their folder path as accessible name.
+    const tiles = document.querySelectorAll(".project-tile:not(.add)");
+    expect(tiles).toHaveLength(1);
+    const tile = screen.getByRole("button", { name: "/a" });
+    expect(tile.getAttribute("aria-pressed")).toBe("false");
+    expect(tile.querySelector(".project-signal.running")).toBeTruthy();
+  });
+
+  test("folder move arrows follow folder neighbours, never indices shifted by the folderless section", () => {
+    const a = { path: "/a", chats: [] };
+    const b = { path: "/b", chats: [] };
+    const fl = { path: null, folderless: true, chats: [] };
+    const layouts: ChatSection[][] = [
+      [a, b, fl], // App's real layout: folderless last.
+      [a, fl, b], // Between two folders.
+      [fl, a, b], // Before a folder.
+    ];
+
+    for (const sections of layouts) {
+      const moves: string[] = [];
+      const view = renderSections(sections, {
+        onMoveFolder: (folder, dir) => moves.push(`${folder}:${dir}`),
+        onCloseFolder: () => {},
+        onNewChatIn: () => {},
+      });
+
+      const openMenuOn = (label: string) => {
+        fireEvent.click(headOf(label).querySelector(".chat-menu-button") as HTMLElement);
+      };
+      const item = (name: RegExp) => screen.getByRole("menuitem", { name }) as HTMLButtonElement;
+
+      openMenuOn("a");
+      expect(item(/^Move up/).disabled).toBe(true);
+      expect(item(/^Move down/).disabled).toBe(false);
+      fireEvent.click(item(/^Move down/));
+
+      openMenuOn("b");
+      expect(item(/^Move up/).disabled).toBe(false);
+      expect(item(/^Move down/).disabled).toBe(true);
+      fireEvent.click(item(/^Move up/));
+
+      expect(moves).toEqual(["/a:1", "/b:-1"]);
+      view.unmount();
+    }
+  });
+
+  test("search hides a non-matching folderless section and «No chats match.» accounts for its matches; Chat mode's own section is unchanged", () => {
+    const sections = [
+      { path: "/a", chats: [row("a1", "alpha plan")] },
+      { path: null, folderless: true, chats: [row("f1", "beta sketch")] },
+    ];
+    const view = renderSections(sections);
+    const input = screen.getByRole("textbox", { name: "Search chats" });
+
+    fireEvent.change(input, { target: { value: "beta" } });
+    expect(screen.getByText("beta sketch")).toBeTruthy();
+    expect(screen.queryByText("alpha plan")).toBeNull();
+    expect(screen.queryAllByText("No chats match.")).toHaveLength(0);
+
+    fireEvent.change(input, { target: { value: "zzz-no-match" } });
+    expect(screen.queryByText("No folder")).toBeNull();
+    expect(screen.queryByText("alpha plan")).toBeNull();
+    expect(screen.getAllByText("No chats match.")).toHaveLength(1);
+
+    // Chat mode's plain path: null section still draws its one message itself.
+    view.rerender(
+      <Sidebar historyOpen onHistory={() => {}} mode="chat" onMode={() => {}} pages={PAGES} page={null} onPage={() => {}}
+        sections={[{ path: null, chats: [row("c1", "plain chat")] }]} groups={[]} activeFolder={null} activeChat={null} onSelectChat={() => {}}
+        onArchiveChat={() => {}} onPinChat={() => {}} onMoveChat={() => {}} onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})} onDeleteGroup={() => {}} onDeleteChat={() => {}} onOpenSettings={() => {}}
+        themeSide="dark" onToggleTheme={() => {}} />,
+    );
+    expect(document.querySelector(".chat-workspace-head")).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search chats" }), { target: { value: "zzz-no-match" } });
+    expect(screen.getAllByText("No chats match.")).toHaveLength(1);
   });
 });

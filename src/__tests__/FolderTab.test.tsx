@@ -12,6 +12,9 @@ type Over = {
   onOpenFolder?: (path: string) => void;
   onPickFolder?: () => void;
   folderFixed?: boolean;
+  folderless?: boolean;
+  onPickFolderless?: () => void;
+  onRevealFolder?: () => void;
 };
 
 const tab = (over: Over = {}) =>
@@ -23,6 +26,9 @@ const tab = (over: Over = {}) =>
       onOpenFolder={over.onOpenFolder ?? (() => {})}
       onPickFolder={over.onPickFolder ?? (() => {})}
       folderFixed={over.folderFixed}
+      folderless={over.folderless}
+      onPickFolderless={over.onPickFolderless}
+      onRevealFolder={over.onRevealFolder}
     />,
   );
 
@@ -74,6 +80,48 @@ describe("the folder", () => {
   test("with no folder open, a started chat may still pick one", () => {
     tab({ path: null, folderFixed: true });
     fireEvent.click(trigger());
+    expect(screen.getByRole("option", { name: /Open folder/ })).toBeTruthy();
+  });
+
+  test("before start, «No folder» is offered and calls onPickFolderless without opening or picking a folder", () => {
+    let folderless = 0;
+    let picked = 0;
+    const opened: string[] = [];
+    tab({ path: null, onPickFolderless: () => folderless++, onPickFolder: () => picked++, onOpenFolder: (p) => opened.push(p) });
+
+    fireEvent.click(trigger());
+    fireEvent.click(screen.getByRole("option", { name: "No folder" }));
+    expect(folderless).toBe(1);
+    expect(picked).toBe(0);
+    expect(opened).toEqual([]);
+  });
+
+  test("a started folderless chat locks its dropdown on «No folder» and offers Open working folder", () => {
+    let revealed = 0;
+    tab({ path: null, folderless: true, folderFixed: true, onPickFolderless: () => {}, onRevealFolder: () => revealed++ });
+
+    const dropdown = trigger();
+    expect(dropdown.textContent).toContain("No folder");
+    expect(dropdown.getAttribute("title")).toBe("No folder");
+    expect(dropdown.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(dropdown);
+    expect(screen.queryAllByRole("option")).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open working folder" }));
+    expect(revealed).toBe(1);
+  });
+
+  test("a non-folderless chat never shows the Open working folder button", () => {
+    tab({ path: null, folderless: false, folderFixed: true, onRevealFolder: () => {} });
+    expect(screen.queryByRole("button", { name: "Open working folder" })).toBeNull();
+  });
+
+  test("a started chat that lost its folder keeps its folder picker and is not offered «No folder»", () => {
+    tab({ path: null, folderless: false, folderFixed: true, onPickFolderless: () => {} });
+    const dropdown = trigger();
+    expect(dropdown.getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(dropdown);
+    expect(screen.queryByRole("option", { name: "No folder" })).toBeNull();
     expect(screen.getByRole("option", { name: /Open folder/ })).toBeTruthy();
   });
 });

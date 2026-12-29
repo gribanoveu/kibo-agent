@@ -27,6 +27,26 @@ test("switches to a project's last viewed chat, skipping archived chats; the cur
   expect(calls).toEqual(["history /app/kibo-agent", "/app/server/d", "/app/kibo-agent/b", "new /app/new", "add"]);
 });
 
+test("no tile is drawn for a null path, and projects stay unpressed with activeFolder null while keeping signals", () => {
+  render(
+    <ProjectRail
+      projects={[...projects, { path: null, chats: [chat("fl")] }]}
+      activeFolder={null}
+      activeChat="fl"
+      activity={{ a: "running" }}
+      onSelect={() => {}}
+      onNew={() => {}}
+      onHistory={() => {}}
+      onAdd={() => {}}
+    />,
+  );
+  // `.project-tile` is also the «Open folder» button's class (`project-tile add`).
+  expect(document.querySelectorAll(".project-tile:not(.add)")).toHaveLength(3);
+  const tile = screen.getByRole("button", { name: "/app/kibo-agent" });
+  expect(tile.getAttribute("aria-pressed")).toBe("false");
+  expect(tile.querySelector(".project-signal.running")).toBeTruthy();
+});
+
 test("approval takes priority over a running chat in the same project", () => {
   render(<ProjectRail projects={projects} activeFolder={null} activeChat={null}
     activity={{ a: "running", b: "awaitingApproval" }}
