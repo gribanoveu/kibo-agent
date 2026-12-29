@@ -791,6 +791,57 @@ mod tests {
         }
     }
 
+    /// OC-26. Run explicitly with --ignored --nocapture. Timings are
+    /// observations, not deadlines for slower CI machines.
+    #[test]
+    #[ignore = "allocates a 24 MB build report per case"]
+    fn large_command_reports_keep_the_middle_failure() {
+        use crate::domain::chat::command_exec::prepare_output;
+        use std::time::Instant;
+
+        for (kind, eol) in [("LF", "\n"), ("CRLF", "\r\n")] {
+            let passed = format!("test inventory::invoice_41 ... ok{eol}");
+            let failure = "test inventory::total ... FAILED";
+            let mut input = format!("running 700001 tests{eol}");
+            for _ in 0..350_000 {
+                input.push_str(&passed);
+            }
+            input.push_str(failure);
+            input.push_str(eol);
+            for _ in 0..350_000 {
+                input.push_str(&passed);
+            }
+            input.push_str("test result: FAILED. 700000 passed; 1 failed;");
+            let bytes = input.len();
+            let start = Instant::now();
+            let (full, stdout, truncated) = prepare_output(input);
+            let streams = CommandStreams {
+                stdout: full,
+                stderr: String::new(),
+            };
+            assert!(truncated && !stdout.contains(failure));
+            let output = CommandOutput {
+                stdout,
+                truncated,
+                exit_code: Some(101),
+                full_output: Some("report.log".into()),
+                ..Default::default()
+            };
+            let prepared = start.elapsed();
+            let start = Instant::now();
+            let text = for_model(&output, Some(&request()), Some(&streams), true, true);
+            println!(
+                "{kind} {bytes} bytes, preview {prepared:?}, filter {:?}, reply {} bytes",
+                start.elapsed(),
+                text.len()
+            );
+            assert!(text.contains(failure) && text.contains("700000 passed; 1 failed;"));
+            assert!(
+                text.starts_with("Exit code 101") && text.contains("Complete output: report.log")
+            );
+        }
+    }
+
     #[test]
     fn output_filter_uses_both_complete_streams_and_never_parses_log_headings() {
         let streams = CommandStreams {

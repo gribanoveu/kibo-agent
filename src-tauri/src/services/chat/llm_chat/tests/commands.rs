@@ -710,3 +710,29 @@ fn tail_preparation_approves_the_producer_and_returns_its_exit_code_on_resume() 
         assert!(said.contains(&format!("Executed by Kibo: {actual}")));
     });
 }
+
+#[test]
+fn the_approval_card_only_removes_tail_for_enabled_unix_checks() {
+    for (enabled, raw, original) in [
+        (true, false, "cargo test 2>&1 | tail -20"),
+        (true, true, "cargo test 2>&1 | tail -20"),
+        (false, false, "cargo test 2>&1 | tail -20"),
+        (true, false, "cargo test 2>&1 | tail -20 && git status"),
+        (true, false, "cargo test 2>&1 | grep -E 'error|failed' | head -20"),
+    ] {
+        let args = serde_json::json!({"command":original, "raw":raw}).to_string();
+        let mut h = harness("pipeline-approval", vec![asks(vec![wants("t", "runCommand", &args)])]);
+        h.approval = asking();
+        h.features = Features::from_settings(&[("command-compression".into(), enabled)].into());
+        let result = h.run(|turn| stream(turn, vec![LlmMessage::user("test")], vec![])).unwrap();
+        let ChatStreamOutcome::PendingApproval(pending) = result else { panic!("expected approval") };
+        let shown: serde_json::Value = serde_json::from_str(&pending.calls[0].arguments).unwrap();
+        if cfg!(unix) && enabled && !raw && original == "cargo test 2>&1 | tail -20" {
+            assert_eq!(shown["command"], "cargo test 2>&1");
+            assert_eq!(shown["originalCommand"], original);
+        } else {
+            assert_eq!(shown["command"], original);
+            assert!(shown.get("originalCommand").is_none());
+        }
+    }
+}

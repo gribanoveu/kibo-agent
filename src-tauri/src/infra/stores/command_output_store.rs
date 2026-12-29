@@ -38,10 +38,14 @@ pub fn save_for<T>(stdout: &str, stderr: &str, render: impl FnOnce(&Path) -> Opt
     fs::create_dir_all(&dir).ok()?;
     prune(&dir);
 
+    let combined;
     let text = match (stdout.is_empty(), stderr.is_empty()) {
-        (false, false) => format!("--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"),
-        (true, _) => stderr.to_string(),
-        (_, true) => stdout.to_string(),
+        (false, false) => {
+            combined = format!("--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}");
+            combined.as_str()
+        }
+        (true, _) => stderr,
+        (_, true) => stdout,
     };
     app_dir::write_private(&path, text.as_bytes()).ok()?;
     Some(answer)
