@@ -109,6 +109,10 @@ fn build(background: bool) -> LlmToolDefinition {
                     "type": ["boolean", "null"],
                     "description": "Keep it running after this call returns; no timeout applies. At most five at once."
                 },
+                "raw": {
+                    "type": ["boolean", "null"],
+                    "description": "Set true to skip automatic reporter flags and semantic compression for this foreground command. Normal output and preview limits still apply."
+                },
                 "timeoutSeconds": {
                     "type": ["integer", "null"],
                     "minimum": 0,
@@ -124,7 +128,7 @@ fn build(background: bool) -> LlmToolDefinition {
     }
     LlmToolDefinition {
         name: "runCommand".to_string(),
-        description: format!("Run shell commands to build, test or inspect. Use the available file tools for workspace changes, including scripted replacements. Shell writes bypass chat rewind. It runs under `/bin/sh -c` (on Windows the shell picked in Settings: cmd, PowerShell or Git Bash), not the user's shell; what that sh really is here, the prompt says under \"Shell for commands\". PATH is the user's login PATH. Each call is a fresh shell: cd and exported variables do not carry over — use cwd. Nothing can type into it: a command that waits for input or opens an editor fails at once — pass --yes, -m and the like. The exit code, stdout and stderr all come back; a non-zero exit is an ordinary answer, not a failure of the call. The exit code is the whole line's — in `a; b` it is `b`'s, so use `&&` when an earlier failure matters. Past {MAX_OUTPUT_CHARS} characters a stream keeps its first and last {half} and marks what it dropped; both are saved whole in the file the result names — grep, head or tail it instead of running the command again. {long_run}", half = MAX_OUTPUT_CHARS / 2),
+        description: format!("Run shell commands to build, test or inspect. Use the available file tools for workspace changes, including scripted replacements. Shell writes bypass chat rewind. It runs under `/bin/sh -c` (on Windows the shell picked in Settings: cmd, PowerShell or Git Bash), not the user's shell; what that sh really is here, the prompt says under \"Shell for commands\". PATH is the user's login PATH. Each call is a fresh shell: cd and exported variables do not carry over — use cwd. Nothing can type into it: a command that waits for input or opens an editor fails at once — pass --yes, -m and the like. The exit code, stdout and stderr come back. Repetitive output may be compressed for you, with a path to the original log. Use raw to opt out. A non-zero exit is an ordinary answer, not a failure of the call. The exit code is the whole line's — in `a; b` it is `b`'s, so use `&&` when an earlier failure matters. Past {MAX_OUTPUT_CHARS} characters a stream keeps its first and last {half} and marks what it dropped; both are saved whole in the file the result names — grep, head or tail it instead of running the command again. {long_run}", half = MAX_OUTPUT_CHARS / 2),
         parameters,
     }
 }
@@ -144,6 +148,8 @@ mod tests {
             cwd: cwd.map(|c| c.to_string()),
             timeout_seconds: Some(10),
             background: None,
+            original_command: None,
+            raw: None,
         })
     }
 
@@ -253,6 +259,10 @@ mod tests {
         let json = serde_json::to_value(&call).unwrap();
         assert_eq!(json["tool"], "runCommand");
         assert_eq!(json["args"]["command"], "cargo test");
+        assert!(json["args"].get("raw").is_none());
+        for schema in [definition(), definition_without_background()] {
+            assert_eq!(schema.parameters["properties"]["raw"]["type"], serde_json::json!(["boolean", "null"]));
+        }
         assert!(json["args"].get("description").is_none(), "absent when the model wrote none");
         assert!(call.is_risky(), "a command line is never safe by its name alone");
 

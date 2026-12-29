@@ -168,6 +168,10 @@ pub fn definition_of(tool: ToolName) -> Option<LlmToolDefinition> {
 /// come from `DEFINITIONS` — a variant of one, as `runCommand` has for a turn
 /// without background processes — asks for it itself.
 pub(super) fn closed(mut definition: LlmToolDefinition) -> LlmToolDefinition {
+    #[cfg(test)]
+    if definition.name == "runCommand" {
+        super::command_experiment::VARIANT.get().apply(&mut definition);
+    }
     close(&mut definition.parameters);
     #[cfg(test)]
     if compact_descriptions::COMPACT.get() && !crate::domain::chat::conversation_mode::ToolProfile::integrated() {
@@ -443,6 +447,8 @@ mod definition_tests {
                     cwd: Some("crate".to_string()),
                     timeout_seconds: Some(30),
                     background: Some(true),
+                    original_command: None,
+                    raw: Some(true),
                 })],
             ),
             ToolName::SemanticSearch => (

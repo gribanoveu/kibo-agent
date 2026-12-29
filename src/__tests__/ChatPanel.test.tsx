@@ -533,6 +533,25 @@ describe("the approval card", () => {
     expect(document.querySelector(".approval-where")).toBeNull();
   });
 
+  test("approval distinguishes the requested command from the one that will run", async () => {
+    const call = {
+      id: "c1",
+      name: "runCommand",
+      arguments: JSON.stringify({ command: "vitest run --reporter=dot", originalCommand: "vitest run" }),
+      requiresConfirmation: true,
+    };
+    render(
+      <Transcript
+        turn={state([{ kind: "approval", id: "approval:prepared", round: 1, calls: [call] } as Block])}
+        onDecide={() => {}}
+        preview={async () => [{ kind: "command", command: "vitest run --reporter=dot", cwd: "." }]}
+      />,
+    );
+    await settle();
+    expect(screen.getByText("Originally requested · vitest run")).toBeTruthy();
+    expect(document.querySelector(".approval-shell")?.textContent).toBe("vitest run --reporter=dot");
+  });
+
   /// A subfolder is worth saying, and is marked as the place it is.
   test("a command in a subfolder says where, under the line", async () => {
     const call = {

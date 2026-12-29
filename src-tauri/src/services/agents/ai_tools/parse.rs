@@ -40,6 +40,10 @@ pub fn parse_tool_call(call: &LlmToolCall) -> Result<ToolCall, ToolError> {
         "gitDiff" => ToolCall::GitDiff(args(call)?),
         "gitBlame" => ToolCall::GitBlame(args(call)?),
         "gitLog" => ToolCall::GitLog(args(call)?),
+        #[cfg(test)]
+        "runCommand" if super::command_experiment::VARIANT.get().uses_flag() => {
+            ToolCall::RunCommand(args::<super::command_experiment::FlagArgs>(call)?.into_request())
+        }
         "runCommand" => ToolCall::RunCommand(args(call)?),
         "semanticSearch" => ToolCall::SemanticSearch(args(call)?),
         "skill" => ToolCall::Skill(args(call)?),

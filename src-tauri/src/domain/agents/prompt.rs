@@ -537,6 +537,7 @@ pub(crate) enum BenchPrompt {
 
 #[cfg(test)]
 thread_local! {
+    pub(crate) static BENCH_COMMAND_HINT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     pub(crate) static BENCH_PROMPT: std::cell::Cell<BenchPrompt> = const { std::cell::Cell::new(BenchPrompt::Default) };
 }
 
@@ -581,6 +582,9 @@ pub fn system_messages(ctx: &TurnContext) -> Vec<LlmMessage> {
             BenchPrompt::Default => {}
             BenchPrompt::ProgressOnly => messages = vec![LlmMessage::system(progress_only())],
             BenchPrompt::Agent(prompt) => messages = agent_instructions(prompt),
+        }
+        if let Some(hint) = BENCH_COMMAND_HINT.get() {
+            messages.push(LlmMessage::system(hint));
         }
     }
     if let Some(skills) = skills_block(ctx.skills) {
@@ -971,6 +975,22 @@ mod tests {
                 "two modes share a paragraph"
             );
         }
+    }
+
+    #[test]
+    fn command_experiment_only_adds_system_guidance_to_agent() {
+        let workspace = PathBuf::from("/tmp/p");
+        let agent = ctx(&workspace);
+        let analyst = TurnContext { mode: ConversationMode::Analyst, ..agent };
+        let original = system_messages(&agent);
+        let other = system_messages(&analyst);
+        BENCH_COMMAND_HINT.set(Some("direct builds"));
+        let guided = system_messages(&agent);
+        let unchanged = system_messages(&analyst);
+        BENCH_COMMAND_HINT.set(None);
+        assert_eq!(guided.len(), original.len() + 1);
+        assert_eq!(guided.iter().filter(|m| m.content.as_deref() == Some("direct builds")).count(), 1);
+        assert_eq!(unchanged.len(), other.len());
     }
 
     #[test]

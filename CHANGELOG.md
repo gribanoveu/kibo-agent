@@ -2,11 +2,23 @@
 
 ## Unreleased
 
+- 2026-12-29 Kibo preserves exit codes and full logs for supported builds and tests piped to tail on Linux and macOS, and flags incomplete results from head.
+- 2026-12-28 The agent shortens Bun, npm, pnpm and Yarn Classic reports while keeping package versions, dependency nesting and warnings.
+- 2026-12-28 The agent shortens Git branch, worktree, stash and tree listings and removes repeated paths from git show HEAD while keeping all patch context.
+- 2026-12-28 The agent shortens find, ls, tree and wc listings while keeping file names, sizes, hierarchy and counts.
+- 2026-12-28 The agent groups numbered grep and rg matches by file, including searches piped to a single head command.
+- 2026-12-28 The agent shortens Cargo, Clippy, nextest and Tauri build reports while keeping compiler diagnostics, retries and bundle paths.
+- 2026-12-28 The agent shortens Prettier checks, Vite and Next.js build tables and Playwright test reports while keeping paths, sizes, failures and retries.
+- 2026-12-28 Review the original and prepared Vitest or ESLint command before approval. Kibo can use compact Vitest progress and group repeated ESLint diagnostics. Use raw: true to keep the original invocation.
+- 2026-12-28 The agent shortens Vitest and Jest reports by skipping passing files while keeping failures, console warnings and totals.
+- 2026-12-28 The agent keeps module names and retry results in Java build reports, groups repeated javac and Checkstyle diagnostics, and preserves Spring Boot exception chains.
 - 2026-12-28 MongoDB: an open collection's title and tab name can be selected and copied.
 - 2026-12-28 File viewer: text in a file's Preview tab (rendered Markdown or AsciiDoc) can be selected and copied.
 - 2026-12-28 Kafka: topic names in the topic list and in an open topic's heading can be selected and copied.
 - 2026-12-28 Open projects mark a worktree with the worktree icon, and the project menu removes it — Delete worktree beside Close project; the folder is checked as it stands and closes only on confirm, so its chat tabs and the chat on screen stay until then.
 - 2026-12-28 Voice input is faster and lighter: dictation now runs on tinyasr with live streaming, picks Russian or English automatically, and spells developer terms (Kafka, pull request, …) from a built-in list. Meetings keep GigaAM.
+- 2026-12-27 Command output compression now supports Maven and Gradle builds, Spring Boot through their wrappers, and trailing `2>&1` for Bun, Cargo, TypeScript, Maven and Gradle.
+- 2026-12-27 The agent can send shorter command results to the model while keeping the full log. Turn off command output compression in the Catalog or skip it for a single call with `raw: true`.
 - 2026-12-27 Kibo Agent has an icon in the macOS menu bar beside the battery and Wi-Fi: a click opens Open and Quit in the interface language, the star in the icon turns orange while a turn runs in Chat or Agent, a red dot blinks in its place while a meeting is recorded (recording wins over a turn), the menu starts a recording and, while one runs, shows its length with a Microphone on/off item (green microphone, red crossed-out one when muted) and Stop recording, and closing the window hides it there instead of quitting — Quit in the menu is what ends the app.
 - 2026-12-27 The app's icons are now LunIcons (outline style) instead of Lucide.
 - 2026-12-27 The app has a new icon: the desktop window and installers, the Android launcher and the iOS app icon set all show it.

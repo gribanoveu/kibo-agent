@@ -316,7 +316,11 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
         // that keeps sending refused calls must not spin for free
         // (`round_cost`).
         targets.push(target.clone());
-        match checked_call(turn, &target).and_then(|(ran, note)| preflight(turn, &state.reads, &ran).map(|()| (ran, note))) {
+        match checked_call(turn, &target).and_then(|(requested, note)| {
+            let ran = prepare_command(turn, &requested)?;
+            preflight(turn, &state.reads, &ran)?;
+            Ok((requested, ran, note))
+        }) {
             Ok(_) if wrong_file_interface => {
                 checked.push(call.clone());
                 let reason = if crate::domain::chat::file_change::is_name(&call.name) {
@@ -332,13 +336,13 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
                 checked.push(call.clone());
                 refusals.push((call.clone(), crate::domain::chat::tools::ToolError::WrapperNotOffered(call.name.clone())));
             }
-            Ok((ran, note)) => {
+            Ok((requested, ran, note)) => {
                 if let Some(note) = note {
                     state.repairs.insert(ran.id.clone(), note);
                 }
                 checked.push(match &inner {
-                    Some(_) => crate::domain::chat::call_tool::rewrap(call, &ran),
-                    None => ran.clone(),
+                    Some(_) => crate::domain::chat::call_tool::rewrap(call, &requested),
+                    None => requested,
                 });
                 runnable.push(ran);
             }
@@ -353,7 +357,7 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
     // The assistant's own turn goes back into the history before its
     // results do, so the next request shows the provider its own prior
     // request. `None` content for a tool-only turn is what the wire
-    // actually says. Its calls are the checked ones — what ran — and the
+    // actually says. Internal preparation stays out of the provider schema. The
     // echo stays sanitized for the wire.
     state.history.push(LlmMessage {
         role: LlmRole::Assistant,
@@ -483,6 +487,51 @@ fn checked_call(turn: &Turn, call: &LlmToolCall) -> Result<(LlmToolCall, Option<
             reason: format!("{invalid}\n\nIts schema:\n{schema}"),
         }),
     }
+}
+
+/// Prepare once after schema repair, before even Review's preflight gate.
+/// The pending call carries both spellings through approval and resume.
+fn prepare_command(turn: &Turn, requested: &LlmToolCall) -> Result<LlmToolCall, crate::domain::chat::tools::ToolError> {
+    use crate::domain::chat::{
+        command_filter,
+        tools::{ToolCall, ToolError},
+    };
+    if requested.name != ToolName::RunCommand.wire_name() {
+        return Ok(requested.clone());
+    }
+    let ToolCall::RunCommand(request) = parse_tool_call(requested)? else {
+        return Ok(requested.clone());
+    };
+    if request.original_command.is_some() {
+        return Err(ToolError::InvalidArguments {
+            tool: requested.name.clone(),
+            reason: "originalCommand is reserved".into(),
+        });
+    }
+    let enabled = turn
+        .features
+        .is_on(crate::domain::ui::features::Feature::CommandCompression);
+    let prepared = command_filter::prepare(&request, enabled).or_else(|| {
+        use crate::services::agents::ai_tools::output_filter;
+        if turn.shell.program == "/bin/sh" && output_filter::pipelines_enabled() {
+            command_filter::pipeline::prepare(&request, enabled)
+        } else {
+            None
+        }
+    });
+    let Some(command) = prepared else {
+        return Ok(requested.clone());
+    };
+    // Never rewrite leniently parsed arguments with trailing noise.
+    let Ok(mut args) = serde_json::from_str::<serde_json::Value>(&requested.arguments) else {
+        return Ok(requested.clone());
+    };
+    args["originalCommand"] = request.command.into();
+    args["command"] = command.into();
+    Ok(LlmToolCall {
+        arguments: args.to_string(),
+        ..requested.clone()
+    })
 }
 
 /// Replaces old tool results with stubs once the history has grown — the

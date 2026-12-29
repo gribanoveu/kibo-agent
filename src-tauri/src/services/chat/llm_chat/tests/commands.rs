@@ -521,3 +521,218 @@ fn a_review_mid_turn_follows_the_chips_mode() {
     assert!(matches!(result, Ok(ToolResult::Reviewed { .. })), "{result:?}");
     assert!(h.root.join("built").exists(), "under the chip's Auto the review's command ran");
 }
+
+#[test]
+fn command_compression_only_changes_the_model_reply_in_agent_and_review() {
+    crate::testing::with_app_dir("compression-turn", || {
+        for mode in [ConversationMode::Agent, ConversationMode::Review] {
+            for (raw, enabled) in [(false, true), (true, true), (false, false)] {
+                let compressed = enabled && !raw;
+                let args = serde_json::json!({
+                    "command": "git diff --no-color --no-index -U600 old.txt new.txt",
+                    "raw": raw,
+                }).to_string();
+                let mut h = harness("compression-diff", vec![
+                    asks(vec![wants("diff", "runCommand", &args)]), text("done"),
+                ]);
+                h.mode = mode;
+                h.features = Features::from_settings(&[("command-compression".into(), enabled)].into());
+                let context = "ordinary context line for the comparison\n".repeat(500);
+                for (file, change) in [("old.txt", "before"), ("new.txt", "after")] {
+                    std::fs::write(h.root.join(file), format!("{context}{change}\n{context}")).unwrap();
+                }
+                h.run(|turn| stream(turn, vec![LlmMessage::user("compare")], vec![])).unwrap();
+                let output = h.events().into_iter().find_map(|e| match e.event {
+                    ChatEventPayload::ToolResult(r) => match r.result {
+                        Some(ToolResult::CommandRan(o)) => Some(o),
+                        _ => None,
+                    },
+                    _ => None,
+                }).expect("window result");
+                assert_eq!(output.exit_code, Some(1));
+                assert!(output.truncated && output.stdout.contains("ordinary context"));
+                assert!(output.complete.is_none());
+                assert!(!output.stdout.contains("-before\n+after"));
+                let path = output.full_output.as_deref().unwrap();
+                assert!(std::fs::read_to_string(path).unwrap().contains("-before\n+after"));
+                let said = tool_contents(&h.provider.requests()[1]).pop().unwrap();
+                assert!(said.contains(path));
+                assert_eq!(said.contains("Compressed by git-diff."), compressed);
+                assert_eq!(said.contains("-before\n+after"), compressed);
+                assert_eq!(said.contains("ordinary context"), !compressed);
+            }
+        }
+    });
+}
+
+#[test]
+fn command_compression_does_not_change_approval() {
+    for raw in [true, false] {
+        let args = serde_json::json!({"command": "cargo test --lib", "raw": raw}).to_string();
+        let mut h = harness("compression-approval", vec![asks(vec![wants("test", "runCommand", &args)])]);
+        h.approval = asking();
+        let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("test")], vec![])).unwrap();
+        let ChatStreamOutcome::PendingApproval(pending) = outcome else { panic!("expected approval") };
+        assert!(pending.calls[0].requires_confirmation);
+        assert_eq!(pending.calls[0].arguments, args);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn prepared_command_is_the_one_approved_hooked_and_run_once_even_after_resume() {
+    use std::os::unix::fs::PermissionsExt;
+    crate::testing::with_app_dir("prepared-turn", || {
+        for mode in [ConversationMode::Agent, ConversationMode::Review] {
+            let original = "./node_modules/.bin/vitest run";
+            let actual = format!("{original} --reporter=dot");
+            let args = serde_json::json!({"command":original}).to_string();
+            let h = harness(
+                "prepared-command",
+                vec![asks(vec![wants("t", "runCommand", &args)]), text("done")],
+            );
+            let (mut h, inputs) = hooked(h, hook("PreToolUse", "runCommand", "check"), |_, _| (0, ""));
+            let bin = h.root.join("node_modules/.bin/vitest");
+            std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+            std::fs::write(&bin, "#!/bin/sh\necho \"$*\" >> attempts\necho failed >&2\nexit 1\n").unwrap();
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+            h.mode = mode;
+            h.features = Features::from_settings(&Default::default());
+            if mode == ConversationMode::Agent {
+                h.approval = asking();
+            }
+            let result = h
+                .run(|turn| stream(turn, vec![LlmMessage::user("test")], vec![]))
+                .unwrap();
+            if mode == ConversationMode::Agent {
+                let ChatStreamOutcome::PendingApproval(pending) = result else {
+                    panic!("expected approval")
+                };
+                let shown: serde_json::Value = serde_json::from_str(&pending.calls[0].arguments).unwrap();
+                assert_eq!(shown["command"], actual);
+                assert_eq!(shown["originalCommand"], original);
+                assert!(!h.root.join("attempts").exists());
+                h.features = Features::from_settings(&[("command-compression".into(), false)].into());
+                h.run(|turn| {
+                    resume(
+                        turn,
+                        pending,
+                        vec![ToolCallDecision {
+                            id: "t".into(),
+                            approved: true,
+                            reason: None,
+                        }],
+                    )
+                })
+                .unwrap();
+            }
+            assert_eq!(
+                std::fs::read_to_string(h.root.join("attempts")).unwrap(),
+                "run --reporter=dot\n"
+            );
+            assert_eq!(inputs.lock().unwrap()[0].1["tool_input"]["command"], actual);
+            let request = &h.provider.requests()[1];
+            let sent = request
+                .messages
+                .iter()
+                .flat_map(|m| &m.tool_calls)
+                .find(|c| c.id == "t")
+                .unwrap();
+            assert_eq!(sent.arguments, args);
+            let log = h.logged.lock().unwrap();
+            let input = &log.iter().find(|e| e.tool == "runCommand").unwrap().args["args"];
+            assert_eq!(input["command"], actual);
+            assert_eq!(input["originalCommand"], original);
+            let said = tool_contents(request).pop().unwrap();
+            assert!(said.contains("--reporter=dot"));
+            assert!(
+                said.contains("Exit code 1") && said.contains("failed") && said.contains("Complete output:"),
+                "{said}"
+            );
+            assert!(h.events().iter().any(|e| matches!(&e.event, ChatEventPayload::ToolCall(c) if c.arguments.contains(&actual) && c.arguments.contains("originalCommand"))));
+        }
+    });
+}
+
+#[test]
+fn prepared_command_checks_wrapped_calls_and_honours_bypasses_before_approval() {
+    for (enabled, raw) in [(true, false), (true, true), (false, false)] {
+        let args = serde_json::json!({"name":"runCommand","arguments":{"command":"eslint src","raw":raw}}).to_string();
+        let mut h = harness("wrapped-eslint", vec![asks(vec![wants("t", "callTool", &args)])]);
+        h.session.context_limit = Some(1000);
+        h.approval = asking();
+        h.features = Features::from_settings(&[("command-compression".into(), enabled)].into());
+        let result = h
+            .run(|turn| stream(turn, vec![LlmMessage::user("lint")], vec![]))
+            .unwrap();
+        let ChatStreamOutcome::PendingApproval(pending) = result else {
+            panic!("expected approval")
+        };
+        let shown: serde_json::Value = serde_json::from_str(&pending.calls[0].arguments).unwrap();
+        if enabled && !raw {
+            assert_eq!(shown["command"], "eslint src --no-color");
+            assert_eq!(shown["originalCommand"], "eslint src");
+        } else {
+            assert_eq!(shown["command"], "eslint src");
+            assert!(shown.get("originalCommand").is_none());
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn tail_preparation_approves_the_producer_and_returns_its_exit_code_on_resume() {
+    use std::os::unix::fs::PermissionsExt;
+    crate::testing::with_app_dir("tail-turn", || {
+        let actual = "./node_modules/.bin/vitest run 2>&1";
+        let original = format!("{actual} | tail -1");
+        let args = serde_json::json!({"command":original}).to_string();
+        let mut h = harness("tail-command", vec![asks(vec![wants("t", "runCommand", &args)]), text("done")]);
+        h.approval = asking();
+        h.features = Features::from_settings(&Default::default());
+        let bin = h.root.join("node_modules/.bin/vitest");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::write(&bin, "#!/bin/sh\necho \"$*\" >> attempts\necho first\necho last >&2\nexit 7\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let result = h.run(|turn| stream(turn, vec![LlmMessage::user("test")], vec![])).unwrap();
+        let ChatStreamOutcome::PendingApproval(pending) = result else { panic!("expected approval") };
+        let shown: serde_json::Value = serde_json::from_str(&pending.calls[0].arguments).unwrap();
+        assert_eq!(shown["command"], actual);
+        assert_eq!(shown["originalCommand"], original);
+        assert!(!h.root.join("attempts").exists());
+        h.run(|turn| resume(turn, pending, vec![ToolCallDecision {
+            id: "t".into(), approved: true, reason: None,
+        }])).unwrap();
+        assert_eq!(std::fs::read_to_string(h.root.join("attempts")).unwrap(), "run\n");
+        let said = tool_contents(&h.provider.requests()[1]).pop().unwrap();
+        assert!(said.contains("Exit code 7") && said.contains("stdout:\nlast"), "{said}");
+        assert!(!said.contains("first") && said.contains("Complete output:"));
+        assert!(said.contains(&format!("Executed by Kibo: {actual}")));
+    });
+}
+
+#[test]
+fn the_approval_card_only_removes_tail_for_enabled_unix_checks() {
+    for (enabled, raw, original) in [
+        (true, false, "cargo test 2>&1 | tail -20"),
+        (true, true, "cargo test 2>&1 | tail -20"),
+        (false, false, "cargo test 2>&1 | tail -20"),
+        (true, false, "cargo test 2>&1 | tail -20 && git status"),
+        (true, false, "cargo test 2>&1 | grep -E 'error|failed' | head -20"),
+    ] {
+        let args = serde_json::json!({"command":original, "raw":raw}).to_string();
+        let mut h = harness("pipeline-approval", vec![asks(vec![wants("t", "runCommand", &args)])]);
+        h.approval = asking();
+        h.features = Features::from_settings(&[("command-compression".into(), enabled)].into());
+        let result = h.run(|turn| stream(turn, vec![LlmMessage::user("test")], vec![])).unwrap();
+        let ChatStreamOutcome::PendingApproval(pending) = result else { panic!("expected approval") };
+        let shown: serde_json::Value = serde_json::from_str(&pending.calls[0].arguments).unwrap();
+        if cfg!(unix) && enabled && !raw && original == "cargo test 2>&1 | tail -20" {
+            assert_eq!(shown["command"], "cargo test 2>&1");
+            assert_eq!(shown["originalCommand"], original);
+        } else {
+            assert_eq!(shown["command"], original);
+            assert!(shown.get("originalCommand").is_none());
+        }
+    }
+}

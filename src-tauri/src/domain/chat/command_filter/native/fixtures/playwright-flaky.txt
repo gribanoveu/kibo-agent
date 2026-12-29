@@ -1,0 +1,40 @@
+Running 16 tests using 1 worker
+
+  ✓   1 [chromium] › invoice.spec.js:3:3 › renders invoice 1 (2ms)
+  ✓   2 [chromium] › invoice.spec.js:3:3 › renders invoice 2 (1ms)
+  ✓   3 [chromium] › invoice.spec.js:3:3 › renders invoice 3 (1ms)
+  ✓   4 [chromium] › invoice.spec.js:3:3 › renders invoice 4 (0ms)
+  ✓   5 [chromium] › invoice.spec.js:3:3 › renders invoice 5 (0ms)
+  ✓   6 [chromium] › invoice.spec.js:3:3 › renders invoice 6 (0ms)
+  ✘   7 [chromium] › invoice.spec.js:3:3 › renders invoice 7 (2ms)
+  ✓   8 [chromium] › invoice.spec.js:3:3 › renders invoice 7 (retry #1) (2ms)
+  ✓   9 [chromium] › invoice.spec.js:3:3 › renders invoice 8 (1ms)
+  ✓  10 [chromium] › invoice.spec.js:3:3 › renders invoice 9 (1ms)
+  ✓  11 [chromium] › invoice.spec.js:3:3 › renders invoice 10 (0ms)
+  ✓  12 [chromium] › invoice.spec.js:3:3 › renders invoice 11 (0ms)
+  ✓  13 [chromium] › invoice.spec.js:3:3 › renders invoice 12 (0ms)
+  ✓  14 [chromium] › invoice.spec.js:3:3 › renders invoice 13 (0ms)
+  ✓  15 [chromium] › invoice.spec.js:3:3 › renders invoice 14 (0ms)
+  ✓  16 [chromium] › invoice.spec.js:3:3 › renders invoice 15 (0ms)
+  ✓  17 [chromium] › invoice.spec.js:3:3 › renders invoice 16 (0ms)
+
+
+  1) [chromium] › invoice.spec.js:3:3 › renders invoice 7 ──────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 7
+
+      1 | const { test, expect } = require("@playwright/test");
+      2 | for (let i = 1; i <= 16; i++)
+    > 3 |   test("renders invoice " + i, () => expect(i).toBe(i===7 && test.info().retry===0 ? 0 : i));
+        |                                                ^
+      4 |
+        at /workspace/invoice.spec.js:3:48
+
+    Error Context: test-results/invoice-renders-invoice-7-chromium/error-context.md
+
+  1 flaky
+    [chromium] › invoice.spec.js:3:3 › renders invoice 7 ───────────────────────────────────────────
+  15 passed (406ms)

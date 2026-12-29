@@ -1,0 +1,31 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+────────────
+ Nextest run ID 00000000-0000-4000-8000-000000000001 with nextest profile: default
+    Starting 25 tests across 1 binary (3 tests skipped)
+        PASS [   0.001s] ( 1/25) billing invoice_12
+        PASS [   0.001s] ( 2/25) billing invoice_17
+        PASS [   0.001s] ( 3/25) billing invoice_11
+        PASS [   0.002s] ( 4/25) billing invoice_10
+        PASS [   0.002s] ( 5/25) billing invoice_15
+        PASS [   0.002s] ( 6/25) billing invoice_14
+        PASS [   0.002s] ( 7/25) billing invoice_1
+        PASS [   0.002s] ( 8/25) billing invoice_13
+        PASS [   0.002s] ( 9/25) billing invoice_18
+        PASS [   0.002s] (10/25) billing invoice_19
+        PASS [   0.002s] (11/25) billing invoice_2
+        PASS [   0.001s] (12/25) billing invoice_21
+        PASS [   0.002s] (13/25) billing invoice_23
+        PASS [   0.004s] (14/25) billing invoice_16
+        PASS [   0.002s] (15/25) billing invoice_22
+        PASS [   0.003s] (16/25) billing invoice_20
+        PASS [   0.002s] (17/25) billing invoice_24
+        PASS [   0.001s] (18/25) billing invoice_4
+        PASS [   0.002s] (19/25) billing invoice_3
+        PASS [   0.002s] (20/25) billing invoice_5
+        PASS [   0.002s] (21/25) billing invoice_25
+        PASS [   0.001s] (22/25) billing invoice_7
+        PASS [   0.001s] (23/25) billing invoice_9
+        PASS [   0.001s] (24/25) billing invoice_8
+        PASS [   0.002s] (25/25) billing invoice_6
+────────────
+     Summary [   0.006s] 25 tests run: 25 passed, 3 skipped

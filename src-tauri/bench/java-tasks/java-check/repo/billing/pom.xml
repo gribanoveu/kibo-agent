@@ -1,0 +1,10 @@
+<?xml version="1.0" ?>
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>example</groupId>
+    <artifactId>orders</artifactId>
+    <version>1</version>
+  </parent>
+  <artifactId>billing</artifactId>
+</project>

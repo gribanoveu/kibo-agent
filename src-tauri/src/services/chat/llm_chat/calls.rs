@@ -1,6 +1,7 @@
 //! Running a round's calls: the preflight, approval, side-by-side reads, the log.
 
 use super::*;
+use crate::services::agents::ai_tools::{command_preview, output_filter};
 
 /// What the model reads instead of a file it already has verbatim, earlier in
 /// this same turn.
@@ -133,11 +134,15 @@ pub(super) fn run_calls(
         let mut error_kind = None;
         let mut changes = Vec::new();
         let denied = matches!(decision, Some(d) if !d.approved);
-        let outcome = match decision {
+        let mut command = None;
+        let mut outcome = match decision {
             Some(d) if !d.approved => Err(denial(d)),
             _ => parse_tool_call(call)
                 .and_then(|parsed| {
                     logged_args = tool_call_log::redact_args(&parsed);
+                    if let crate::domain::chat::tools::ToolCall::RunCommand(request) = &parsed {
+                        command = Some(request.clone());
+                    }
                     // Its hook already asked, and it has already run; what
                     // it read joins the round's in the order it was asked.
                     if let Some(ran) = ran {
@@ -169,6 +174,12 @@ pub(super) fn run_calls(
                     error_kind = Some(loop_guard::error_kind(&e));
                     format!("{TOOL_ERROR_PREFIX}{e}")
                 }),
+        };
+        // Detach the complete streams before the result is cloned for the
+        // window. No hook, transcript or event owns the unbounded capture.
+        let complete = match &mut outcome {
+            Ok(ToolResult::CommandRan(output)) => output.complete.take(),
+            _ => None,
         };
         // What a hook says about a call that ran goes to the model with
         // its result: the call happened, and cannot be refused any more.
@@ -207,9 +218,12 @@ pub(super) fn run_calls(
             Ok(result @ ToolResult::PlanWritten { .. })
                 if matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. }) =>
                 format!("{} If the user requested a plan only, call offer with kind=plan and a short reason before answering, unless already offered.", for_model(result)),
-            Ok(result) if matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. })
-                && crate::services::agents::ai_tools::command_preview::enabled() =>
-                crate::services::agents::ai_tools::command_preview::render(result),
+            Ok(ToolResult::CommandRan(output)) => {
+                let preview = matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. })
+                    && command_preview::enabled();
+                let enabled = turn.features.is_on(crate::domain::ui::features::Feature::CommandCompression);
+                output_filter::for_model(output, command.as_ref(), complete.as_deref(), preview, enabled)
+            }
             Ok(result) => for_model(result),
             // The prompt says nothing about approval: what to do with a
             // refusal arrives with the refusal.

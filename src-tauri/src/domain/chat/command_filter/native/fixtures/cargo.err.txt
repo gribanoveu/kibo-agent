@@ -1,0 +1,4 @@
+   Compiling sample v0.1.0 (/tmp/sample)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.87s
+     Running unittests src/lib.rs (/tmp/target/debug/build/sample/9f55469341dc450b/out/sample-9f55469341dc450b)
+error: test failed, to rerun pass `--lib`

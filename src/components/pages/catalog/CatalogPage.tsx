@@ -4,7 +4,7 @@ import { KafkaIcon } from "../kafka/KafkaIcon";
 import { KubernetesIcon } from "../kube/KubernetesIcon";
 import { MongoIcon } from "../mongo/MongoIcon";
 import { Steps } from "../../ui/Steps";
-import { ArrowRight, AudioLines, BookOpen, Check, GitPullRequest, Keyboard, Loader2, Mic, Plug, Plus, Puzzle, RefreshCw, Search, Sparkles, SquareKanban, SquareSlash, Store, Webhook, X, type Icon } from "../../icons";
+import { ArrowRight, AudioLines, BookOpen, Check, GitPullRequest, Keyboard, Loader2, Mic, Minimize2, Plug, Plus, Puzzle, RefreshCw, Search, Sparkles, SquareKanban, SquareSlash, Store, Webhook, X, type Icon } from "../../icons";
 import { Markdown } from "../../ui/Markdown";
 import { DiffView } from "../../workspace/git/DiffView";
 import { Modal } from "../../ui/Modal";
@@ -54,6 +54,7 @@ const FEATURE_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   kubernetes: KubernetesIcon,
   "voice-input": Mic,
   "layout-correction": Keyboard,
+  "command-compression": Minimize2,
   "pull-requests": GitPullRequest,
 };
 const featureIcon = (id: string) => FEATURE_ICONS[id] ?? Puzzle;

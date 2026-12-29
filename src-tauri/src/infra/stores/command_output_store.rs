@@ -1,5 +1,5 @@
 //! `<app dir>/command-output/`: the whole output of a command whose result
-//! was cut, and of a background process — kept for [`RETENTION_DAYS`].
+//! was cut or compressed, and of a background process — kept for [`RETENTION_DAYS`].
 //!
 //! The model sees the head and the tail of a long log; what it needs is often
 //! in the middle — the first error of a build that failed five hundred lines
@@ -24,20 +24,31 @@ const RETENTION: Duration = Duration::from_secs(RETENTION_DAYS * 24 * 60 * 60);
 /// could not be written. A stream is under a heading only when the other one
 /// said something too — a lone stdout is just the log.
 pub fn save(stdout: &str, stderr: &str) -> Option<PathBuf> {
+    save_for(stdout, stderr, |path| Some(path.to_owned()))
+}
+
+/// A short result only needs a log if the rendered answer including its actual
+/// path is shorter. Return that answer only once the original is safely saved.
+pub fn save_for<T>(stdout: &str, stderr: &str, render: impl FnOnce(&Path) -> Option<T>) -> Option<T> {
     static N: AtomicU32 = AtomicU32::new(0);
     let dir = app_dir::ensure().ok()?.join(DIR);
+    let millis = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis();
+    let path = dir.join(format!("{millis}-{}-{}.log", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let answer = render(&path)?;
     fs::create_dir_all(&dir).ok()?;
     prune(&dir);
 
+    let combined;
     let text = match (stdout.is_empty(), stderr.is_empty()) {
-        (false, false) => format!("--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"),
-        (true, _) => stderr.to_string(),
-        (_, true) => stdout.to_string(),
+        (false, false) => {
+            combined = format!("--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}");
+            combined.as_str()
+        }
+        (true, _) => stderr,
+        (_, true) => stdout,
     };
-    let millis = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis();
-    let path = dir.join(format!("{millis}-{}-{}.log", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     app_dir::write_private(&path, text.as_bytes()).ok()?;
-    Some(path)
+    Some(answer)
 }
 
 /// A file a background process's output is appended to as it arrives: the
@@ -129,6 +140,18 @@ mod tests {
             let lone = save("only\n", "").expect("saved");
             assert_eq!(fs::read_to_string(&lone).unwrap(), "only\n");
             assert_ne!(path, lone, "each save is its own file");
+        });
+    }
+
+    #[test]
+    fn output_filter_answer_is_withheld_if_the_log_cannot_be_written() {
+        with_app_dir("cmd-out-write-error", || {
+            let answer = save_for("original", "", |path| {
+                // A directory at the exact destination makes the final rename fail.
+                fs::create_dir_all(path).unwrap();
+                Some("shorter")
+            });
+            assert!(answer.is_none());
         });
     }
 

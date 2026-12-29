@@ -337,6 +337,8 @@ fn the_russian_access_phrases_are_bundled_where_macos_reads_them() {
         ("models/meeting/", "models/meeting/"),
         ("models/tinyasr/", "models/tinyasr/"),
         ("prototype-libs/", "prototype-libs/"),
+        ("vendor/rtk-filters/LICENSE", "licenses/rtk/LICENSE"),
+        ("vendor/rtk-filters/NOTICE", "licenses/rtk/NOTICE"),
     ];
     for (source, target) in places {
         assert_eq!(resources.get(source).and_then(|v| v.as_str()), Some(target), "{source} is not placed at {target}");

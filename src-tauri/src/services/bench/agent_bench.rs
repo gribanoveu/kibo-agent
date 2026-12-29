@@ -29,6 +29,8 @@
 //!   the provider setting does.
 //! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `variant-1` or `variant-2` (integrated tools);
 //!   `default` with integrated tools is Variant 1, the prompt the app sends.
+//! - `AGENT_BENCH_COMMAND` — OC-25: control, hint, tool, system, flag or flag-hint (integrated + compressed).
+//! - `AGENT_BENCH_OUTPUT` — `default`, `preview` or `compressed` (preview plus command filters).
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
 //! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
 //! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
@@ -90,6 +92,7 @@ use crate::domain::workspace::workspace_index::IndexEventSink;
 use crate::infra::llm::llm_providers::provider_for;
 use crate::infra::llm::local_embeddings::{DEFAULT_IDLE_UNLOAD, LocalEmbeddings, bundled_model_dir};
 use crate::infra::process::process_runner::probe_shell;
+use crate::services::agents::ai_tools::command_experiment::{VARIANT as COMMAND_VARIANT, Variant as CommandVariant};
 use crate::services::agents::ai_tools::tools::compact_descriptions::COMPACT;
 use crate::services::index::code_search;
 use crate::services::index::index_sync::RepoIndexer;
@@ -237,6 +240,8 @@ fn searcher(work: &Path, model: Arc<dyn EmbeddingProvider>) -> CodeSearchFn {
 
 /// Everything one run is judged by.
 struct Run {
+    output_variant: BenchOutput,
+    command_choices: Vec<serde_json::Value>,
     measurements: serde_json::Value,
     survey: serde_json::Value,
     file_change_calls: Option<usize>,
@@ -319,7 +324,9 @@ impl Run {
     fn json(&self) -> serde_json::Value {
         json!({
             "task": self.task,
-            "outputVariant": if preview::ENABLED.get() { "preview" } else { "default" },
+            "outputVariant": self.output_variant,
+            "commandVariant": COMMAND_VARIANT.get(),
+            "commandChoices": self.command_choices,
             "measurements": self.measurements,
             "survey": self.survey,
             "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
@@ -514,7 +521,7 @@ fn rewind_verifies_the_copy_and_detects_shell_writes() {
     assert!(!check_rewind(&original, &work, &[change]));
 }
 
-fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Task, run: usize, limit: Duration, approval: &ApprovalPolicy) -> Run {
+fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Task, run: usize, limit: Duration, approval: &ApprovalPolicy, output_variant: BenchOutput) -> Run {
     let work = workspace(task, run);
     let scope = ToolScope::new(&work).unwrap();
     let search = searcher(&work, Arc::clone(model));
@@ -582,7 +589,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         http: None,
         pull_requests: None,
         deepseek: None,
-        features: Default::default(),
+        features: output_variant.features(),
         fork: false,
         background: None,
         markers: Some(&markers),
@@ -780,6 +787,11 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let repeats = calls.iter().filter(|c| !seen.insert((c.tool.clone(), c.args.to_string()))).count();
 
     Run {
+        output_variant,
+        command_choices: events.iter().filter_map(|e| match &e.event {
+            ChatEventPayload::ToolCall(c) if c.name == "runCommand" => Some(command_choice(e.round, &c.arguments)),
+            _ => None,
+        }).collect(),
         turn_starts,
         measurements: data.results(&events),
         survey,
@@ -872,14 +884,92 @@ fn agent_bench() {
     crate::testing::with_app_dir("agent-bench-history", run_bench);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum BenchOutput {
+    Default,
+    Preview,
+    Compressed,
+}
+
+impl BenchOutput {
+    fn select(value: Option<&str>, integrated: bool) -> Self {
+        match value {
+            None if integrated => Self::Compressed,
+            None | Some("default") => Self::Default,
+            Some("preview") => Self::Preview,
+            Some("compressed") => Self::Compressed,
+            Some(other) => panic!("unknown AGENT_BENCH_OUTPUT: {other}"),
+        }
+    }
+
+    fn features(self) -> crate::domain::ui::features::Features {
+        use crate::domain::ui::features::{Feature, Features};
+        match self {
+            Self::Compressed => Features::only(Feature::CommandCompression),
+            Self::Default | Self::Preview => Features::default(),
+        }
+    }
+}
+
+#[test]
+fn the_compressed_bench_only_adds_command_compression_to_preview() {
+    use crate::domain::ui::features::Feature;
+    assert!(BenchOutput::select(None, false) == BenchOutput::Default);
+    assert!(BenchOutput::select(None, true) == BenchOutput::Compressed);
+    let control = BenchOutput::select(Some("preview"), true);
+    let compressed = BenchOutput::select(Some("compressed"), false);
+    assert!(control == BenchOutput::Preview);
+    assert_eq!(serde_json::to_value(compressed).unwrap(), "compressed");
+    for &feature in Feature::ALL {
+        assert!(!control.features().is_on(feature));
+        assert_eq!(compressed.features().is_on(feature), feature == Feature::CommandCompression);
+    }
+}
+
+// Record the offered spelling before the typed log normalizes it to raw.
+// A pipe marker is a survey hint only. Check trace for quoted text or a
+// deliberate request for the end of a log before counting it as a bypass.
+fn command_choice(round: u32, arguments: &str) -> serde_json::Value {
+    let Ok(args) = serde_json::from_str::<serde_json::Value>(arguments) else {
+        return json!({"round": round, "invalid": true});
+    };
+    let command = args["originalCommand"].as_str().or_else(|| args["command"].as_str()).unwrap_or_default();
+    let pipe = |tool: &str| command.split('|').skip(1).any(|s| s.split_ascii_whitespace().next() == Some(tool));
+    json!({
+        "round": round,
+        "compressOutput": args["compressOutput"].as_bool(),
+        "raw": args["raw"].as_bool(),
+        "pipeTail": pipe("tail"),
+        "pipeHead": pipe("head"),
+        "prepared": args["originalCommand"].is_string(),
+    })
+}
+
+#[test]
+fn command_experiment_distinguishes_flag_use_from_piping_and_omission() {
+    let choice = command_choice(1, r#"{"command":"vitest run 2>&1|tail -40","compressOutput":true}"#);
+    assert_eq!(choice["compressOutput"],true);
+    assert_eq!(choice["pipeTail"],true);
+    let other = command_choice(2, r#"{"command":"tail -20 report.log"}"#);
+    assert!(other["compressOutput"].is_null());
+    assert_eq!(other["pipeTail"],false);
+    let off = command_choice(3, r#"{"command":"vite build | head","compressOutput":false}"#);
+    assert_eq!(off["compressOutput"],false);
+    assert_eq!(off["pipeHead"],true);
+}
+
 fn run_bench() {
     let integrated = var("AGENT_BENCH_TOOLS").as_deref() == Some("integrated");
-    preview::ENABLED.set(match var("AGENT_BENCH_OUTPUT").as_deref() {
-        None => integrated,
-        Some("default") => false,
-        Some("preview") => true,
-        Some(other) => panic!("unknown AGENT_BENCH_OUTPUT: {other}"),
-    });
+    let output = BenchOutput::select(var("AGENT_BENCH_OUTPUT").as_deref(), integrated);
+    let command = CommandVariant::select(var("AGENT_BENCH_COMMAND").as_deref());
+    assert!(command == CommandVariant::Control || (integrated && output == BenchOutput::Compressed),
+        "AGENT_BENCH_COMMAND variants require integrated tools and compressed output");
+    COMMAND_VARIANT.set(command);
+    crate::domain::agents::prompt::BENCH_COMMAND_HINT.set(
+        (command == CommandVariant::System).then_some(crate::services::agents::ai_tools::command_experiment::HINT),
+    );
+    preview::ENABLED.set(output != BenchOutput::Default);
     COMPACT.set(match var("AGENT_BENCH_DESCRIPTIONS").as_deref() {
         None => integrated,
         Some("default") => false,
@@ -930,7 +1020,7 @@ fn run_bench() {
     let mut all: Vec<Run> = Vec::new();
     for task in &tasks {
         for n in 0..runs {
-            let run = run_task(&session, &model, task, n, limit, &approval);
+            let run = run_task(&session, &model, task, n, limit, &approval, output);
             println!(
                 "{:<22} #{n} {:<4} {:<9} rounds {:>2}  calls {:>2}  errors {:>2}  repeats {:>2}  cleared {:>2}{}  tokens {:>7} ({:>3}% cached)/{:<6} {:>5.0}s",
                 run.task,

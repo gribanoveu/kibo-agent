@@ -30,6 +30,7 @@ thiserror = "2"
 html-escape = "0.2.15"
 ignore = "0.4.33"
 regex = "1.13.1"
+toml = "1.2.2"
 globset = "0.4.20"
 similar = "3.2.0"
 git2 = { version = "0.21.0", default-features = false, features = ["vendored-libgit2"] }

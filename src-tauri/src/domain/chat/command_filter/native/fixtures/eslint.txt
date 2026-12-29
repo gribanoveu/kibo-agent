@@ -1,0 +1,8 @@
+
+/workspace/a.js
+  1:7   error    'x' is assigned a value but never used  no-unused-vars
+  1:14  warning  'foo' is not defined                    no-undef
+  1:21  warning  'foo' is not defined                    no-undef
+  1:28  warning  'foo' is not defined                    no-undef
+
+✖ 4 problems (1 error, 3 warnings)

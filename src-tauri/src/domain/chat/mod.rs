@@ -4,6 +4,8 @@ pub mod chat_frozen;
 pub mod chat_record;
 pub mod chat_role;
 pub mod command_exec;
+pub mod command_filter;
+mod command_parser;
 pub mod command_risk;
 pub mod compaction;
 pub mod conversation_mode;

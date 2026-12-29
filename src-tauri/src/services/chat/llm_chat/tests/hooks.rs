@@ -27,7 +27,7 @@ pub(super) fn hooked(
                 stopped: false,
                 truncated: false,
                 duration_ms: 0,
-                full_output: None,
+                full_output: None, complete: None,
             })
         }),
     );
