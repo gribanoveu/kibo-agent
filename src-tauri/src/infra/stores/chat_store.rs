@@ -233,44 +233,69 @@ pub(crate) fn now() -> i64 {
 /// listed. Archived chats are listed too, marked: which of them to show is
 /// the sidebar's filter.
 pub fn list(workspace: &str) -> Result<Vec<ChatSummary>, ChatError> {
-    let conn = open()?;
-    rename_summary_titles(&conn, workspace)?;
+    list_filtered(&open()?, "workspace = :workspace", &[(":workspace", &workspace as &dyn rusqlite::ToSql)])
+}
+
+/// Direct children of `root` only — `<root>/<id>` with nothing but `id` after
+/// the trailing separator (neither `/` nor `\` in `id`, and `id` non-empty).
+/// Prefix equality on `substr`, not `LIKE`, so `%` and `_` in the app
+/// directory's name are matched literally. `length()` and `substr()` both
+/// count characters in SQLite, so non-ASCII roots cut at the right index.
+const FOLDERLESS_WHERE: &str = "substr(workspace, 1, length(:prefix)) = :prefix \
+     AND substr(workspace, length(:prefix) + 1) != '' \
+     AND instr(substr(workspace, length(:prefix) + 1), '/') = 0 \
+     AND instr(substr(workspace, length(:prefix) + 1), '\\') = 0";
+
+/// Folderless chats — those saved directly in `<app_dir>/agent-chats/<id>`
+/// under canonical `root` — in the same sidebar order and schema-version
+/// filter as [`list`]. Archived ones are included, as in a folder's list.
+pub fn list_folderless(root: &Path) -> Result<Vec<ChatSummary>, ChatError> {
+    let prefix = format!("{}{}", root.display(), std::path::MAIN_SEPARATOR);
+    list_filtered(&open()?, FOLDERLESS_WHERE, &[(":prefix", &prefix as &dyn rusqlite::ToSql)])
+}
+
+fn list_filtered(conn: &Connection, where_sql: &str, params: &[(&str, &dyn rusqlite::ToSql)]) -> Result<Vec<ChatSummary>, ChatError> {
+    rename_summary_titles(conn, where_sql, params)?;
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT id, COALESCE(generated_title, title), updated_at, branched_from, archived, role, git_branch, pinned, group_id FROM chats
-             WHERE workspace = ?1 AND schema_version <= ?2
-             ORDER BY pinned DESC, group_id IS NULL, updated_at DESC, id",
-        )
+             WHERE {where_sql} AND schema_version <= :schema_version
+             ORDER BY pinned DESC, group_id IS NULL, updated_at DESC, id"
+        ))
         .map_err(store)?;
-    let rows = stmt
-        .query_map(params![workspace, CHAT_SCHEMA_VERSION], |row| {
-            Ok(ChatSummary {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                updated_at: row.get(2)?,
-                branched_from: row.get(3)?,
-                archived: row.get(4)?,
-                // A role a newer build wrote is no sign, not an error.
-                role: row.get::<_, Option<String>>(5)?.and_then(|role| serde_json::from_value(serde_json::Value::String(role)).ok()),
-                git_branch: row.get(6)?,
-                pinned: row.get(7)?,
-                group: row.get(8)?,
-            })
-        })
-        .map_err(store)?;
+    let mut bindings = params.to_vec();
+    bindings.push((":schema_version", &CHAT_SCHEMA_VERSION as &dyn rusqlite::ToSql));
+    let rows = stmt.query_map(&bindings[..], summary_row).map_err(store)?;
     rows.collect::<Result<_, _>>().map_err(store)
 }
 
+fn summary_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSummary> {
+    Ok(ChatSummary {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        updated_at: row.get(2)?,
+        branched_from: row.get(3)?,
+        archived: row.get(4)?,
+        // A role a newer build wrote is no sign, not an error.
+        role: row.get::<_, Option<String>>(5)?.and_then(|role| serde_json::from_value(serde_json::Value::String(role)).ok()),
+        git_branch: row.get(6)?,
+        pinned: row.get(7)?,
+        group: row.get(8)?,
+    })
+}
+
 /// Chats an older build named after their compaction summary get their name
-/// back from their own transcript. Only those rows are read, and none match
-/// once they have been renamed. A body that does not parse keeps the name it
-/// has.
-fn rename_summary_titles(conn: &Connection, workspace: &str) -> Result<(), ChatError> {
+/// back from their own transcript. Only those rows are read (among the rows
+/// `where_sql` selects from this module's own constants), and none match once
+/// they have been renamed. A body that does not parse keeps the name it has.
+fn rename_summary_titles(conn: &Connection, where_sql: &str, params: &[(&str, &dyn rusqlite::ToSql)]) -> Result<(), ChatError> {
     let mut stmt = conn
-        .prepare("SELECT id, body FROM chats WHERE workspace = ?1 AND instr(title, ?2) = 1")
+        .prepare(&format!("SELECT id, body FROM chats WHERE {where_sql} AND instr(title, :summary_prefix) = 1"))
         .map_err(store)?;
+    let mut bindings = params.to_vec();
+    bindings.push((":summary_prefix", &SUMMARY_PREFIX as &dyn rusqlite::ToSql));
     let stale = stmt
-        .query_map(params![workspace, SUMMARY_PREFIX], |row| {
+        .query_map(&bindings[..], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })
         .map_err(store)?
@@ -1083,6 +1108,98 @@ mod tests {
             assert_eq!(list("/repo").unwrap()[0].title, "why is a token dropped?");
             assert_eq!(titled("one"), "why is a token dropped?");
             assert_eq!(titled("two"), SUMMARY_PREFIX);
+        });
+    }
+
+    #[test]
+    fn folderless_list_returns_only_direct_session_children_in_sidebar_order() {
+        with_app_dir("chat-store-folderless-list", || {
+            let root = crate::infra::stores::agent_chat_dir::root_dir().unwrap();
+            let prefix = format!("{}{}", root.display(), std::path::MAIN_SEPARATOR);
+            let child = |id: &str| format!("{prefix}{id}");
+
+            for (id, ws) in [
+                ("s1", child("s1")),
+                ("pin1", child("pin1")),
+                ("grp1", child("grp1")),
+                ("new1", child("new1")),
+                // Inserted after tie-b so only `, id` orders tie-a before tie-b.
+                ("tie-b", child("tie-b")),
+                ("tie-a", child("tie-a")),
+                ("arch1", child("arch1")),
+                ("x", child("x")),
+                // Not a chat directly in a session folder:
+                ("root-row", root.display().to_string()),
+                ("trailing-sep", format!("{prefix}")),
+                ("sibling-flat", format!("{}-flat", root.display())),
+                ("nested", format!("{prefix}nest/inner")),
+                ("ab", format!("{prefix}a/b")),
+                ("backslash", format!("{prefix}nest\\win")),
+                ("sibling", format!("{}-other/sib", root.display())),
+                ("future1", child("future1")),
+            ] {
+                save_one(id, &ws, "hi");
+            }
+            save_one("project", "/repo/project", "hi");
+            save_plain("chat-mode", ChatRole::Assistant, None, &[LlmMessage::user("hi")], &blocks("hi")).unwrap();
+
+            let group = create_group(GroupList::Projects, "theme").unwrap();
+            set_group("grp1", Some(&group.id)).unwrap();
+            set_pinned("pin1", true).unwrap();
+            set_archived("arch1", true).unwrap();
+            open()
+                .unwrap()
+                .execute(
+                    "UPDATE chats SET updated_at = CASE id
+                       WHEN 'pin1' THEN 10 WHEN 'grp1' THEN 400 WHEN 's1' THEN 500
+                       WHEN 'new1' THEN 300 WHEN 'tie-a' THEN 300 WHEN 'tie-b' THEN 300 WHEN 'arch1' THEN 200 ELSE 200 END
+                     WHERE id IN ('pin1', 'grp1', 's1', 'new1', 'tie-a', 'tie-b', 'arch1', 'x')",
+                    [],
+                )
+                .unwrap();
+            open()
+                .unwrap()
+                .execute("UPDATE chats SET schema_version = ?1 WHERE id = 'future1'", params![CHAT_SCHEMA_VERSION + 1])
+                .unwrap();
+
+            let listed = list_folderless(&root).unwrap();
+            let ids: Vec<&str> = listed.iter().map(|c| c.id.as_str()).collect();
+            assert_eq!(ids, ["pin1", "grp1", "s1", "new1", "tie-a", "tie-b", "arch1", "x"]);
+            assert!(listed[0].pinned);
+            assert_eq!(listed[1].group.as_deref(), Some(group.id.as_str()));
+            assert!(listed.iter().any(|c| c.id == "arch1" && c.archived), "archived session chats are listed, marked");
+            assert_eq!(list(&root.display().to_string()).unwrap().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["root-row"]);
+        });
+    }
+
+    #[test]
+    fn folderless_list_matches_percent_literally_and_renames_only_session_summaries() {
+        with_app_dir("chat-store-folderless-pct", || {
+            let root = std::path::Path::new("base").join("a%_b");
+            let root_str = root.display().to_string();
+            let sep = std::path::MAIN_SEPARATOR;
+            let prefix = format!("{root_str}{sep}");
+            // A path LIKE would match through `%` and `_` in `a%_b`.
+            let decoy_prefix = format!("{}{}aQb{}", root.parent().unwrap().display(), sep, sep);
+
+            save_one("hit", &format!("{prefix}hit"), "hi");
+            save_one("decoy", &format!("{decoy_prefix}decoy"), "hi");
+            save("sum1", &format!("{prefix}sum1"), &compacted(), &blocks("why is a token dropped?"), &[], None, None, None).unwrap();
+            save("sum-deep", &format!("{prefix}nest/sum2"), &compacted(), &blocks("why is a token dropped?"), &[], None, None, None).unwrap();
+            for id in ["sum1", "sum-deep"] {
+                open().unwrap().execute("UPDATE chats SET title = ?1 WHERE id = ?2", params![SUMMARY_PREFIX, id]).unwrap();
+            }
+            let titled = |id: &str| -> String {
+                open().unwrap().query_row("SELECT title FROM chats WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+            };
+
+            let listed = list_folderless(&root).unwrap();
+            let mut ids: Vec<&str> = listed.iter().map(|c| c.id.as_str()).collect();
+            ids.sort_unstable();
+            assert_eq!(ids, ["hit", "sum1"]);
+            assert_eq!(listed.iter().find(|c| c.id == "sum1").unwrap().title, "why is a token dropped?");
+            assert_eq!(titled("sum1"), "why is a token dropped?");
+            assert_eq!(titled("sum-deep"), SUMMARY_PREFIX, "summary rename did not touch a nested path");
         });
     }
 
