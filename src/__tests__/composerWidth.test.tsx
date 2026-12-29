@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 // Both message boxes fit their text by measuring it (scrollHeight), and the
@@ -16,13 +16,16 @@ mock.module("@tauri-apps/api/core", () => ({
   transformCallback: (callback: unknown) => callback,
 }));
 mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }) }));
-// The balance chip beside the model listens for features being switched.
+// The model panel's provider meter listens for features being switched.
 mock.module("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
-const { Composer } = await import("../components/Composer");
-const { PlainChat } = await import("../components/PlainChat");
+const { Composer } = await import("../components/chat/composer/Composer");
+const { PlainChat } = await import("../components/chat/PlainChat");
 const { emptyTurn } = await import("../lib/chatTurnReducer");
 
 // What observes what, to fire a width change by hand.

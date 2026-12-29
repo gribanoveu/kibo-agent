@@ -1,0 +1,21 @@
+stderr | Invoice4.test.js > billing > shows total
+Warning: React act(...)
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  Invoice4.test.js > billing > shows total
+AssertionError: expected 14 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 14
+
+ ❯ Invoice4.test.js:1:91
+      1| test("billing > shows total", () => { console.warn("Warning: React act…
+       |                                                                                           ^
+      2|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯

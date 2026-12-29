@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, render, renderHook, screen } from "@testing-library/react";
-import type { HooksView } from "../lib/agentHooks";
+import type { HooksView } from "../lib/config/agentHooks";
 
 // The hooks file is the user's: the tab re-reads it and lists each command
 // with what it runs on, and a hook that will not run says why rather than
@@ -33,7 +33,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useHooks } = await import("../hooks/useHooks");
+const { useHooks } = await import("../hooks/config/useHooks");
 const { HooksList } = await import("../components/panes");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 

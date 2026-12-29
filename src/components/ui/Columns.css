@@ -1,0 +1,59 @@
+/* The IDE layout: the file takes what the tree and the chat leave, and the
+   chat is as wide as it was dragged. Its minimum stays `.main`'s (App.css). */
+.window.ide .main {
+  flex: 0 1 var(--chat-width, 480px);
+}
+/* The chat sits at the right edge. Let its sheets cover the editor too,
+   above the resize handles, while leaving the file tree or rules visible. */
+.window.ide .main:has(> .page-sheet) {
+  z-index: 7;
+}
+.window.ide .main > .page-sheet {
+  width: min(760px, max(100%, 100vw - var(--aside-width, 300px) - 2 * var(--gutter)));
+}
+.window.ide.aside-hidden .main > .page-sheet {
+  width: min(760px, 100vw - 2 * var(--gutter));
+}
+/* The glass mask only covers the chat, not the editor behind the sheet. */
+[data-glass] .window.ide .main > .page-sheet {
+  background: var(--glass-solid);
+}
+/* Recent chats stay available in the title bar.
+   Hidden, not unmounted — the sidebar holds the shortcuts dialog (⌘/). */
+.window.ide .sidebar { display: contents; }
+.window.ide .sidebar .sidebar-top,
+.window.ide .sidebar .sidebar-bottom {
+  display: none;
+}
+/* The file takes the middle. Its minimum is set, not taken from what it
+   holds: that would be every open tab's width, and a row of tabs would push
+   the chat out of the window. With a file, the viewer's own minimum
+   (FileViewer.css); without, none. */
+.ide-middle {
+  flex: 1 5 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.ide-middle.has-file {
+  min-width: 440px;
+}
+.ide-middle > .file-viewer {
+  flex: 1;
+  min-height: 0;
+}
+/* The middle with no file open: it keeps the chat on the right. */
+.ide-empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--bg-panel);
+  border-radius: var(--radius-panel);
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  text-align: center;
+}

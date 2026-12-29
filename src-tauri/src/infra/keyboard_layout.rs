@@ -1,6 +1,6 @@
 //! Selecting an installed keyboard layout, without listening to or injecting keys.
 
-use crate::domain::keyboard_layout::KeyboardLayout;
+use crate::domain::ui::keyboard_layout::KeyboardLayout;
 
 pub const SUPPORTED: bool = cfg!(any(target_os = "macos", windows));
 

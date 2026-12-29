@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use tauri::{Listener, Manager};
 
-use crate::infra::prototype_store;
+use crate::infra::prototype::prototype_store;
 
 const VAR: &str = "KIBO_PROTOTYPE_PROBE";
 /// The chat id the probe's page is served under.

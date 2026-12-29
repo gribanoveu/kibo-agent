@@ -16,7 +16,7 @@ import {
   writeHook,
   writeMcpServer,
 } from "../lib/configEntries";
-import { HookForm } from "../components/ConfigEntryForm";
+import { HookForm } from "../components/config/ConfigEntryForm";
 
 // One server or one hook, edited through a form and written back into the
 // same file: its order and the keys the form has no field for survive.

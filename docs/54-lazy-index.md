@@ -22,7 +22,7 @@
 
 | Что | Сколько | Когда платится сейчас |
 |---|---|---|
-| Модель (`infra/local_embeddings.rs`) | ~320 МБ в памяти, из них ~250 МБ — дерево токенизатора; загрузка 0.35 с | При первом `embed` после выгрузки: синк любой открытой папки нашёл изменённый кусок, или поиск по смыслу. Выгружается через 10 минут без `embed` |
+| Модель (`infra/llm/local_embeddings.rs`) | ~320 МБ в памяти, из них ~250 МБ — дерево токенизатора; загрузка 0.35 с | При первом `embed` после выгрузки: синк любой открытой папки нашёл изменённый кусок, или поиск по смыслу. Выгружается через 10 минут без `embed` |
 | Вектора папки (`EmbeddingIndex`) | ~0.4 КБ на кусок: у kibo 10 570 кусков, около 4 МБ | При открытии папки (`EmbeddingIndex::load`) |
 | Наблюдение (`FileWatcher`) | FSEvents на macOS дёшев. На Linux inotify ставит watch на каждый каталог и упирается в `max_user_watches` | Всё время, пока папка открыта |
 | Синк по словам (`repo_index::sync`) | Индекс kibo с нуля строится за 1.3 с, вместе с векторами за 1.9 с (release) | На каждую пачку сохранений в любой открытой папке. При запуске — первый синк всех папок (`open_index_behind`) |
@@ -33,19 +33,19 @@
 
 **Что переиспользуется:**
 
-- `services/workspace_index.rs` — `WorkspaceIndex` с картой `open` (папка → индексатор и
+- `services/index/workspace_index.rs` — `WorkspaceIndex` с картой `open` (папка → индексатор и
   наблюдатель). Методы `open`/`close`/`searcher`/`indexer` остаются, меняется только то,
   когда они вызываются.
-- `services/index_sync.rs` — `RepoIndexer::sync`: «один синк за раз, просьба во время синка —
+- `services/index/index_sync.rs` — `RepoIndexer::sync`: «один синк за раз, просьба во время синка —
   ещё один круг», события через `IndexEventSink`. Синк уже разделён на два прохода,
   по словам (`repo_index::sync`) и по смыслу (`embeddings.sync`). Первый можно запустить
   без второго.
 - `RepoIndexer::search_meaning` уже возвращает пустой ответ и не трогает модель, когда
   ничего не эмбеддировано. `code_search` переживает chunk id, которого больше нет в
   хранилище (`load_chunk` → `Option`).
-- `CodeSearchFn` (`domain/tools/args.rs`) — замыкание, которое ход получает в
-  `commands/chat.rs::searcher_of`. Его же клонируют помощники
-  (`services/llm_chat/helpers.rs`) и rerank (`llm_chat/calls.rs`). Пока замыкание живо,
+- `CodeSearchFn` (`domain/chat/tools/args.rs`) — замыкание, которое ход получает в
+  `commands/chat/chat.rs::searcher_of`. Его же клонируют помощники
+  (`services/chat/llm_chat/helpers.rs`) и rerank (`llm_chat/calls.rs`). Пока замыкание живо,
   в папке кто-то может искать.
 - `IdleCell` в `local_embeddings.rs` — выгрузка модели по простою, уже с возвратом памяти
   аллокатору.
@@ -115,7 +115,7 @@ id сравнены с HF:
 `Int8Model` держит `TokenizerImpl<CompactUnigram, …>` вместо `Tokenizer`. Нормализация,
 пре-токенизация и добавленные токены остаются в `tokenizers`: они точные и уже
 собираются, своя копия 34 замен и Precompiled была бы второй реализацией, которая
-может разойтись. Своё — только модель (`infra/compact_unigram.rs`). Векторы не меняются,
+может разойтись. Своё — только модель (`infra/llm/compact_unigram.rs`). Векторы не меняются,
 поэтому индекс пересобирать не нужно и `LOCAL_MODEL_ID` остаётся прежним.
 
 Отвергнуто: `kitoken` (другие токены — пересборка индексов и расхождение с Python),
@@ -206,16 +206,16 @@ catches up when the agent works here» вместо счётчика векто�
 
 ## Слои
 
-- ~~`services/index_sync.rs` — `RepoIndexer::sync` с выбором прохода: только по словам
+- ~~`services/index/index_sync.rs` — `RepoIndexer::sync` с выбором прохода: только по словам
   (с уборкой векторов ушедших кусков) или полный.~~ Не делается: ленивых эмбеддингов нет.
-- ~~`services/embedding_index.rs` — уборка ушедших кусков отдельно от эмбеддинга.~~ Не делается.
-- `services/workspace_index.rs` — открыта папка или нет, guard в `searcher`
+- ~~`services/index/embedding_index.rs` — уборка ушедших кусков отдельно от эмбеддинга.~~ Не делается.
+- `services/index/workspace_index.rs` — открыта папка или нет, guard в `searcher`
   (~~`warm`/`cool`, синк по словам или полный~~ — синк всегда полный).
-- `commands/workspace.rs` — `activate` открывает новую и закрывает прежнюю, если её не держит
-  поисковик; `workspaces_restore` без `open_index_behind`; `commands/chat.rs::searcher_of`
+- `commands/workspace/workspace.rs` — `activate` открывает новую и закрывает прежнюю, если её не держит
+  поисковик; `workspaces_restore` без `open_index_behind`; `commands/chat/chat.rs::searcher_of`
   передаёт sink событий индекса.
-- `infra/compact_unigram.rs` — модель Unigram на плоской trie для `TokenizerImpl`.
-- `infra/local_embeddings.rs` — `TokenizerImpl<CompactUnigram, …>` вместо `Tokenizer`, `DEFAULT_IDLE_UNLOAD`.
+- `infra/llm/compact_unigram.rs` — модель Unigram на плоской trie для `TokenizerImpl`.
+- `infra/llm/local_embeddings.rs` — `TokenizerImpl<CompactUnigram, …>` вместо `Tokenizer`, `DEFAULT_IDLE_UNLOAD`.
 - ~~Фронт: `src/lib/indexStatus.ts` (`describeIndex`) — текст бейджа.~~ Не делается (решение 7).
 - Новых команд, событий и каналов нет.
 
@@ -239,7 +239,7 @@ LZ-1 от этого замера не зависит и может идти п�
 дубли строк в словаре — побеждает последний id; при равных путях Viterbi выбирает то же,
 что HF. Цифры памяти и загрузки — в шапку `local_embeddings.rs`.
 
-**LZ-1 — сделано 2026-11-18.** `infra/compact_unigram.rs`; `Int8Model` на
+**LZ-1 — сделано 2026-11-18.** `infra/llm/compact_unigram.rs`; `Int8Model` на
 `CompactTokenizer`. id совпадают с HF на маленьком словаре с краями, на моделях напрямую
 (слитая цепочка `[UNK]`, которая сама — строка словаря) и на всём тексте репозитория
 (`local_embeddings -- --ignored`, 10 тестов, `parity.json` сходится). Модель: +100 МБ

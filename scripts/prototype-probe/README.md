@@ -2,7 +2,7 @@
 
 What a page in the Preview panel's iframe can reach, and whether the role's templates
 work there — `docs/31-prototype-role.md`, P-0 and P-3. `index.html` and `deck.html` are
-the two templates of the role's prompt (`PROTOTYPE_PROMPT` in `domain/chat_role.rs`),
+the two templates of the role's prompt (`PROTOTYPE_PROMPT` in `domain/chat/chat_role.rs`),
 each with a probe script added before `</body>`; change them with the prompt.
 The page is served by the app's own `artifact://`, with its real headers, from a chat
 folder of its own (`p0-probe`); its checks go to the window (`parent.js`) and back to

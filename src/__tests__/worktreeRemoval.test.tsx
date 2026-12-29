@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { WorktreeCheck } from "../lib/git";
+import type { WorktreeCheck } from "../lib/workspace/git";
 
 // Removing the open worktree: shown first, then the window goes back to the
 // main folder, and only then is the worktree deleted with its chats. Work
@@ -15,13 +15,16 @@ const clean: WorktreeCheck = {
   chats: 2,
 };
 let check: WorktreeCheck = clean;
+let removeFails = false;
 const calls: { command: string; args: unknown }[] = [];
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args: unknown) => {
     calls.push({ command, args });
     if (command === "git_worktree_check") return Promise.resolve(check);
-    if (command === "git_worktree_remove") return Promise.resolve({ branchKept: null, chatsRemoved: 2 });
+    if (command === "git_worktree_remove") {
+      return removeFails ? Promise.reject(new Error("worktree.dirty")) : Promise.resolve({ branchKept: null, chatsRemoved: 2 });
+    }
     return Promise.resolve(null);
   },
   transformCallback: (callback: unknown) => callback,
@@ -32,12 +35,13 @@ afterAll(() => {
 });
 afterEach(() => {
   check = clean;
+  removeFails = false;
   calls.length = 0;
 });
 
-const { useWorktreeRemoval, describeRemoval } = await import("../hooks/useWorktreeRemoval");
-const { WorktreeRemoveDialog } = await import("../components/WorktreeRemoveDialog");
-const { FolderTab } = await import("../components/FolderTab");
+const { releaseWorktree, useWorktreeRemoval, describeRemoval } = await import("../hooks/workspace/useWorktreeRemoval");
+const { WorktreeRemoveDialog } = await import("../components/workspace/git/WorktreeRemoveDialog");
+const { FolderTab } = await import("../components/workspace/folder/FolderTab");
 
 const WORKTREE = "/home/.kibo/worktrees/kibo/main-0925-2214";
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -75,12 +79,133 @@ describe("removing a worktree from the list", () => {
     expect(log).toEqual([]);
   });
 
+  /// The dialog's Remove closes the folder and lets its chats go first: while
+  /// that runs the question stays up, and a second press or a dismissal does
+  /// nothing.
+  test("while the worktree is let go, the question cannot be dismissed or confirmed twice", async () => {
+    let release!: (ok: boolean) => void;
+    const log: string[] = [];
+    const hook = renderHook(() =>
+      useWorktreeRemoval({
+        notify: (message) => log.push(`notify ${message}`),
+        refreshRecent: () => log.push("refresh"),
+        beforeRemove: (path) => {
+          log.push(`before ${path}`);
+          return new Promise<boolean>((resolve) => { release = resolve; });
+        },
+      }),
+    );
+    await act(() => hook.result.current.ask(WORKTREE));
+    let first!: Promise<void>;
+    act(() => {
+      first = hook.result.current.confirm();
+    });
+    expect(hook.result.current.removing).toBe(true);
+    act(() => hook.result.current.close());
+    expect(hook.result.current.asked).not.toBeNull();
+    act(() => {
+      void hook.result.current.confirm();
+    });
+    await act(async () => {
+      release(true);
+      await first;
+    });
+    expect(calls.map((call) => call.command)).toEqual(["git_worktree_check", "git_worktree_remove"]);
+    expect(hook.result.current.asked).toBeNull();
+    expect(hook.result.current.removing).toBe(false);
+    expect(log).toEqual([`before ${WORKTREE}`, "notify Worktree removed with its 2 chats", "refresh"]);
+  });
+
+  test("a chat that cannot be let go refuses the removal, and nothing is deleted", async () => {
+    const hook = renderHook(() => 
+      useWorktreeRemoval({ notify: () => {}, refreshRecent: () => {}, beforeRemove: async () => false }),
+    );
+    await act(() => hook.result.current.ask(WORKTREE));
+    await act(() => hook.result.current.confirm());
+    expect(calls.map((call) => call.command)).toEqual(["git_worktree_check"]);
+    expect(hook.result.current.asked).not.toBeNull();
+    expect(hook.result.current.removing).toBe(false);
+  });
+
+  test("what was kept for the chats goes only once the worktree is gone", async () => {
+    const log: string[] = [];
+    const hook = renderHook(() =>
+      useWorktreeRemoval({
+        notify: (message) => log.push(`notify ${message}`),
+        refreshRecent: () => {},
+        beforeRemove: async () => true,
+        afterRemove: (path) => log.push(`after ${path}`),
+      }),
+    );
+    await act(() => hook.result.current.ask(WORKTREE));
+    await act(() => hook.result.current.confirm());
+    expect(log).toEqual([`notify Worktree removed with its 2 chats`, `after ${WORKTREE}`]);
+
+    log.length = 0;
+    removeFails = true;
+    await act(() => hook.result.current.ask(WORKTREE));
+    await act(() => hook.result.current.confirm());
+    expect(log).toEqual(["notify worktree.dirty"], "a refused removal keeps the drafts");
+    expect(hook.result.current.asked).toBeNull();
+  });
+
   test("the toast says what went with it and what stayed", () => {
     expect(describeRemoval({ branchKept: null, chatsRemoved: 0 })).toBe("Worktree removed");
     expect(describeRemoval({ branchKept: null, chatsRemoved: 1 })).toBe("Worktree removed with its chat");
     expect(describeRemoval({ branchKept: "kibo/x", chatsRemoved: 3 })).toBe(
       "Worktree removed with its 3 chats — branch kibo/x kept",
     );
+  });
+});
+
+describe("letting go of a worktree before it is deleted", () => {
+  const steps: string[] = [];
+  const release = (over: Partial<Parameters<typeof releaseWorktree>[0]> = {}) =>
+    releaseWorktree({
+      chats: ["c1", "c2"],
+      busy: () => false,
+      discard: async (id) => {
+        steps.push(`discard ${id}`);
+        return true;
+      },
+      close: async () => {
+        steps.push("close");
+        return true;
+      },
+      ...over,
+    });
+
+  test("lets every chat go, then closes the folder", async () => {
+    steps.length = 0;
+    expect(await release()).toBe("ok");
+    expect(steps).toEqual(["discard c1", "discard c2", "close"]);
+  });
+
+  test("a chat working now refuses before any chat is let go or the folder closes", async () => {
+    steps.length = 0;
+    expect(await release({ busy: (id) => id === "c2" })).toBe("chat");
+    expect(steps).toEqual([]);
+  });
+
+  test("a chat that cannot be let go stops the removal there", async () => {
+    steps.length = 0;
+    const outcome = await release({
+      discard: async (id) => {
+        steps.push(`discard ${id}`);
+        return id !== "c2";
+      },
+    });
+    expect(outcome).toBe("chat");
+    expect(steps).toEqual(["discard c1", "discard c2"]);
+  });
+
+  test("a folder that stays open is told apart from a chat that refused", async () => {
+    steps.length = 0;
+    expect(await release({ close: async () => {
+      steps.push("close");
+      return false;
+    } })).toBe("close");
+    expect(steps).toEqual(["discard c1", "discard c2", "close"]);
   });
 });
 
@@ -155,11 +280,11 @@ describe("the folder menu", () => {
     expect(asked).toEqual([WORKTREE]);
   });
 
-  test("the open worktree's button is there but unavailable, and says to switch first", () => {
+  test("the open worktree is offered too — its folder closes on confirm", () => {
     const asked = menu(WORKTREE);
-    const button = screen.getByRole("button", { name: /switch to another folder to remove it/ });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
+    const button = screen.getByRole("button", { name: "Remove this worktree…" });
+    expect(button.getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(button);
-    expect(asked).toEqual([]);
+    expect(asked).toEqual([WORKTREE]);
   });
 });

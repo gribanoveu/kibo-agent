@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { McpAnswer, McpField, McpQuestion } from "../lib/mcp";
+import type { McpAnswer, McpField, McpQuestion } from "../lib/config/mcp";
 import type { Block } from "../lib/chatTurnReducer";
 
 const opened: string[] = [];
 mock.module("@tauri-apps/plugin-opener", () => ({ openUrl: async (url: string) => void opened.push(url) }));
 
-const { McpQuestionCard, formValues } = await import("../components/McpQuestionCard");
+const { McpQuestionCard, formValues } = await import("../components/chat/cards/McpQuestionCard");
 
 const field = (name: string, kind: McpField["kind"], extra: Partial<McpField> = {}): McpField => ({
   name,

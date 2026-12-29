@@ -1,10 +1,10 @@
 import { describe, expect, test, mock } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { DEFAULT_ALERTS, type AlertPrefs } from "../lib/attention";
-import { SettingsDialog } from "../components/SettingsDialog";
+import { DEFAULT_ALERTS, type AlertPrefs } from "../lib/window/attention";
+import { SettingsDialog } from "../components/settings/SettingsDialog";
 
 const played: string[] = [];
-mock.module("../lib/sounds", () => ({
+mock.module("../lib/ui/sounds", () => ({
   playSound: async (sound: string) => {
     played.push(sound);
   },
@@ -33,6 +33,7 @@ const setup = (alerts: AlertPrefs, open = true) => {
       onDebugLogging={() => {}}
       replyLanguage="auto"
       onReplyLanguage={() => {}}
+      onAgentPrompt={() => {}}
       turnLimits={{ rounds: 60, budget: 250, parallel: 3 }}
       onTurnLimits={() => {}}
       theme={{ mode: "system", light: "linen", dark: "basalt" }}

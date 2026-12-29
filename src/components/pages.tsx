@@ -1,15 +1,17 @@
 import type { ComponentType, ReactNode } from "react";
-import { AudioLines, Database, FolderOpen, Globe, LayoutGrid, SquareKanban, Store } from "lucide-react";
-import { ArtifactsPage } from "./ArtifactsPage";
-import { BoardPage } from "./BoardPage";
-import { CatalogPage } from "./CatalogPage";
-import { HttpPage } from "./HttpPage";
-import { KubePage } from "./KubePage";
-import { KubernetesIcon } from "./KubernetesIcon";
-import { MeetingsPage } from "./MeetingsPage";
-import { MongoPage } from "./MongoPage";
+import { AudioLines, FolderOpen, Globe, LayoutGrid, Radio, SquareKanban, Store } from "./icons";
+import { ArtifactsPage } from "./pages/artifacts/ArtifactsPage";
+import { BoardPage } from "./pages/board/BoardPage";
+import { CatalogPage } from "./pages/catalog/CatalogPage";
+import { HttpPage } from "./pages/http/HttpPage";
+import { KubePage } from "./pages/kube/KubePage";
+import { KubernetesIcon } from "./pages/kube/KubernetesIcon";
+import { MeetingsPage } from "./pages/meetings/MeetingsPage";
+import { KafkaPage } from "./pages/kafka/KafkaPage";
+import { MongoPage } from "./pages/mongo/MongoPage";
+import { MongoIcon } from "./pages/mongo/MongoIcon";
 import type { AsideTab } from "../types";
-import type { MessageKey } from "../lib/i18n";
+import type { MessageKey } from "../lib/ui/i18n";
 import "./pages.css";
 
 /** What a page gets from the window. */
@@ -29,8 +31,9 @@ export type PageContext = {
   chats: readonly { id: string }[];
 };
 
-/** A folding menu in the sidebar: several pages of one group stand under its
-    head; a lone page of the group on screen is drawn as a plain row. */
+/** A menu in the sidebar: several pages of one group stand under one head
+    that opens them, instead of a row each — a lone page of the group on
+    screen stays a plain row. */
 export const PAGE_GROUPS = {
   tools: { label: "ui.page.tools", title: "ui.page.tools.title", icon: LayoutGrid },
 } as const satisfies Record<string, { label: MessageKey; title: MessageKey; icon: typeof Store }>;
@@ -46,10 +49,10 @@ export type PageDef = {
   /** The panes' column stays beside the page (MCP, Skills…), in either mode;
       without it the page takes everything right of the sidebar. */
   dock: boolean;
-  /** The feature it belongs to (`lib/features.ts`): listed only while that is on. */
+  /** The feature it belongs to (`lib/pages/catalog/features.ts`): listed only while that is on. */
   feature?: string;
-  /** The sidebar menu it folds under (`PAGE_GROUPS`), with the other pages of
-      the same group beside it; alone on screen it stays a plain row. */
+  /** The sidebar menu it folds under (`PAGE_GROUPS`) when more than one page
+      of the group is listed; alone on screen it stays a plain row. */
   group?: PageGroup;
   /** Stays mounted once opened, hidden while away, so the work on it survives a visit elsewhere.
       Pages with subscriptions must suspend them while hidden. */
@@ -68,9 +71,10 @@ export const PAGES = [
   { id: "board", label: "ui.page.board", title: "ui.page.board.title", icon: SquareKanban, dock: false, feature: "board", Component: BoardPage },
   { id: "meetings", label: "ui.page.meetings", title: "ui.page.meetings.title", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
   { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", group: "tools", Component: HttpPage },
-  { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: Database, dock: false, feature: "mongodb", group: "tools", keep: true, Component: MongoPage },
+  { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: MongoIcon, dock: false, feature: "mongodb", group: "tools", keep: true, Component: MongoPage },
+  { id: "kafka", label: "ui.page.kafka", title: "ui.page.kafka.title", icon: Radio, dock: false, feature: "kafka", group: "tools", Component: KafkaPage },
   { id: "kubernetes", label: "ui.page.kubernetes", title: "ui.page.kubernetes.title", icon: KubernetesIcon, dock: false, feature: "kubernetes", group: "tools", keep: true, Component: KubePage },
-  { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, group: "tools", Component: ArtifactsPage },
+  { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, Component: ArtifactsPage },
 ] as const satisfies readonly PageDef[];
 
 export type PageId = (typeof PAGES)[number]["id"];

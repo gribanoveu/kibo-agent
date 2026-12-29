@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { useSteadyValue } from "../hooks/useSteadyValue";
+import { useSteadyValue } from "../hooks/ui/useSteadyValue";
 
 // The folded line of a run shows each step for a moment: quick calls must not
 // flicker past, and the line must still end on the latest one.

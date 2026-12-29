@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, fireEvent, act, cleanup, within } from "@testing-library/react";
-import { ProviderSettings } from "../components/ProviderSettings";
-import type { LlmSettings, ProviderConfig } from "../lib/settings";
-import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS } from "../lib/builtinProviders";
+import { ProviderSettings } from "../components/settings/providers/ProviderSettings";
+import type { LlmSettings, ProviderConfig } from "../lib/settings/settings";
+import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS } from "../lib/settings/builtinProviders";
 
 // The form's one real rule: an untouched key field must leave the stored key
 // alone. Everything else here is about not editing a provider that is no
@@ -389,6 +389,33 @@ describe("the known providers", () => {
       fireEvent.click(screen.getByText("Save"));
     });
     expect(saved[0]?.provider.requestHeaders).toEqual({ "User-Agent": "Kibo-Agent/$appVersion" });
+  });
+
+  test("AlfaGen's window is 400k by default, and another card goes back to the app's default", async () => {
+    const { saved } = form();
+    add();
+    search("alfa");
+    fireEvent.click(screen.getByRole("radio", { name: /^AlfaGen/ }));
+    expect(field("Context window").value).toBe("400000");
+
+    search("openai");
+    fireEvent.click(screen.getByRole("radio", { name: /^OpenAI api\.openai\.com/ }));
+    expect(field("Context window").value).toBe("260000");
+
+    search("alfa");
+    fireEvent.click(screen.getByRole("radio", { name: /^AlfaGen/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByText("Save"));
+    });
+    expect(saved[0]?.provider.contextLimit).toBe(400_000);
+  });
+
+  test("a stored AlfaGen provider that never set a window opens with 400k", () => {
+    form({
+      providers: [{ id: "alfagen", baseUrl: "https://alfagen.moscow.alfaintra.net/evc-api", hasApiKey: true }],
+      activeProviderId: "alfagen",
+    });
+    expect(field("Context window").value).toBe("400000");
   });
 
   /// A certificate is the signature of one host. Left behind on the next pick,

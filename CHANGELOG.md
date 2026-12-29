@@ -2,7 +2,116 @@
 
 ## Unreleased
 
+- 2026-12-29 The tab bar stays aligned when switching between a chat and the Catalog or another page, and restores the scroll position when returning from a wider page.
+- 2026-12-29 The model panel now refreshes the provider's quota or balance every time it is opened, even mid-turn, so a quota window that reset between turns shows current figures without polling on a timer.
+- 2026-12-29 Switching models mid-turn no longer leaves the previous provider's quota or balance error under the new model, and a balance/quota read that is already on its way when a turn starts is kept instead of thrown away.
+- 2026-12-29 The model and thinking panel is simpler and easier to scan: the thinking level is picked with a compact ‹ level › stepper on its own row, coloured by level instead of an animated slider; OpenCode Go's quotas sit under one «Quota remaining» heading with how long until each window resets beside its name and no repeated clock or label; and a divider separates quota and index statuses from the model settings.
+- 2026-12-29 Agent mode can run without a project folder: each such chat works in its own session folder under `agent-chats/` and is listed in a «No folder» section below open projects, with Ask/Auto approvals, file changes, background commands and Rewind of its own folder, «Open working folder» in Finder, and its folder removed when the chat is deleted — while open projects stay open and unmixed with it.
+- 2026-12-29 Kibo preserves exit codes and full logs for supported builds and tests piped to tail on Linux and macOS, and flags incomplete results from head.
+- 2026-12-28 The agent shortens Bun, npm, pnpm and Yarn Classic reports while keeping package versions, dependency nesting and warnings.
+- 2026-12-28 The agent shortens Git branch, worktree, stash and tree listings and removes repeated paths from git show HEAD while keeping all patch context.
+- 2026-12-28 The agent shortens find, ls, tree and wc listings while keeping file names, sizes, hierarchy and counts.
+- 2026-12-28 The agent groups numbered grep and rg matches by file, including searches piped to a single head command.
+- 2026-12-28 The agent shortens Cargo, Clippy, nextest and Tauri build reports while keeping compiler diagnostics, retries and bundle paths.
+- 2026-12-28 The agent shortens Prettier checks, Vite and Next.js build tables and Playwright test reports while keeping paths, sizes, failures and retries.
+- 2026-12-28 Review the original and prepared Vitest or ESLint command before approval. Kibo can use compact Vitest progress and group repeated ESLint diagnostics. Use raw: true to keep the original invocation.
+- 2026-12-28 The agent shortens Vitest and Jest reports by skipping passing files while keeping failures, console warnings and totals.
+- 2026-12-28 The agent keeps module names and retry results in Java build reports, groups repeated javac and Checkstyle diagnostics, and preserves Spring Boot exception chains.
+- 2026-12-28 MongoDB: an open collection's title and tab name can be selected and copied.
+- 2026-12-28 File viewer: text in a file's Preview tab (rendered Markdown or AsciiDoc) can be selected and copied.
+- 2026-12-28 Kafka: topic names in the topic list and in an open topic's heading can be selected and copied.
+- 2026-12-28 Open projects mark a worktree with the worktree icon, and the project menu removes it — Delete worktree beside Close project; the folder is checked as it stands and closes only on confirm, so its chat tabs and the chat on screen stay until then.
+- 2026-12-28 Voice input is faster and lighter: dictation now runs on tinyasr with live streaming, picks Russian or English automatically, and spells developer terms (Kafka, pull request, …) from a built-in list. Meetings keep GigaAM.
+- 2026-12-27 Command output compression now supports Maven and Gradle builds, Spring Boot through their wrappers, and trailing `2>&1` for Bun, Cargo, TypeScript, Maven and Gradle.
+- 2026-12-27 The agent can send shorter command results to the model while keeping the full log. Turn off command output compression in the Catalog or skip it for a single call with `raw: true`.
+- 2026-12-27 Kibo Agent has an icon in the macOS menu bar beside the battery and Wi-Fi: a click opens Open and Quit in the interface language, the star in the icon turns orange while a turn runs in Chat or Agent, a red dot blinks in its place while a meeting is recorded (recording wins over a turn), the menu starts a recording and, while one runs, shows its length with a Microphone on/off item (green microphone, red crossed-out one when muted) and Stop recording, and closing the window hides it there instead of quitting — Quit in the menu is what ends the app.
+- 2026-12-27 The app's icons are now LunIcons (outline style) instead of Lucide.
+- 2026-12-27 The app has a new icon: the desktop window and installers, the Android launcher and the iOS app icon set all show it.
+
+## v0.21.0 — 2026-12-26
+
+- 2026-12-26 Board is on for everyone and no longer has a card in the Catalog: its cards and the model's `board` tool come with the app.
+- 2026-12-26 AlfaGen's context window defaults to 400 000 tokens instead of the app's 260 000, in Settings and for a provider that never set one.
+- 2026-12-26 Bitbucket, DeepSeek API and OpenCode Go are on for everyone: their cards are gone from the Catalog, and the features no longer depend on a choice there. DeepSeek's two search tools are offered to the model only while a DeepSeek provider with a key is set up. Bitbucket servers are managed in Settings → Bitbucket.
+- 2026-12-26 Chat mode shows the chat history right in the sidebar — the same search, filter, chat folders and chat list the history dialog had, always in view — while Agent mode keeps its projects in the sidebar and the history dialog behind the title bar's button.
+- 2026-12-25 The feature pages keep less in the window: the API page holds a response body only while its tab is open and the history only while its sheet is open (both are read afresh from the sealed store on reopen); a Kafka live read faster than the window can show drops the oldest records past a cap and says how many went; Mongo keeps the last ten pages of a find, and going back past them reads afresh.
+- 2026-12-25 Closing a chat tab — or the tenth tab pushing an older one out — frees that chat's memory in the window: an idle chat is read afresh when opened again, while a running turn, a turn waiting on an approval card, an unsent draft and messages queued for the next turn keep their session.
+- 2026-12-25 Long command output no longer piles up in the window: the live stream shows the head of each stream (the settled result keeps head and tail, the whole stays in the file), and reopening an old chat trims the output its record kept whole — several long chats in tabs cost a fraction of the memory they did.
+- 2026-12-25 Full access stays with the chat it was turned on in when you switch to another chat tab and back, and a mode picked in the composer reaches the turn that is already running: its next decision follows the new mode, and the transcript says so, instead of waiting for the next turn or the answer to an approval card.
+- 2026-12-25 The Markdown viewer shows the document's own pictures: a relative image path (plain, reference-style or a raw `<img>`) loads from the document's folder, including subfolders and dot-folders; pictures outside it and outside images stay refused.
+- 2026-12-24 A failure anywhere in the app is now recorded instead of lost: a render that throws keeps a card naming the error, the log's path and a Reload button where the window used to be empty, and an uncaught error, an unhandled rejection, a backend panic (with its file, line and thread) and an internal failure of a command each land as a row in `~/.kibo/logs.db` — the newest 2000 rows, every one with its time and an empty `sent_at` for a future API upload.
+- 2026-12-24 The context ring's panel keeps the window as one bar with its total and no longer lists what the tokens are spent on part by part — that breakdown, and the session's totals, read in Overview.
+- 2026-12-24 The prompt's model panel now shows what the chosen provider says about its limit — OpenCode Go's allowance as a row a window (5 hours, week, month), each showing what is left of it with the reset in its tooltip, and DeepSeek's balance as one row — read with the provider's own key after each answer and before the first message too (Catalog features OpenCode Go and DeepSeek API). The context ring's panel keeps the context window alone.
+- 2026-12-24 Connecting an MCP server no longer resets the provider's prompt cache mid-chat: the "MCP servers" section keeps naming the servers the chat began with, with their own instructions, and a server connected, switched off or saying something else since reaches the model as a note in the history. Its tools work in the current chat as before — the section is what stays put.
+- 2026-12-24 Moving a chat to a worktree no longer resets the provider's prompt cache: the system prompt keeps the folder, the project instructions, the memory and the skills catalog the chat began with, and the new place reaches the model as a note in the history — the way changed instructions already do. The snapshot is kept in the chat's own row, so a restart does not retake it, and the context meter measures the prompt the chat will actually send.
+- 2026-12-23 Providers now see this app name itself in User-Agent as Kibo-Agent/<version> when no header is configured, and every provider request carries its chat's id in `x-opencode-session` — what OpenCode Go asks of a client.
+- 2026-12-23 Prototype pages and decks start from a style guide: fifteen built-in guides — seven genres (landing, dashboard, ecommerce, mobile-app, onboarding, pitch-deck, report-deck) and eight looks (editorial, brutalist, luxury, playful, industrial, retro-futuristic, minimal, maximalist) — listed in the prompt and read on demand with the new `styleGuide` tool; your own guides live in `~/.kibo/runbooks/prototype/` and replace a built-in one by name, and the Catalog installs guides with the `prototype` role. A look guide fixes the palette in oklch, the type pair and the hero composition so two briefs no longer land on one template, and when none of the eight fits, the model settles a direction of its own.
+- 2026-12-23 Prototype pages can draw charts with Chart.js — `Line`, `Bar`, `Pie`, `Doughnut`, `Radar`, `Scatter` from `react-chartjs-2` over a bundled `chart.js` already registered, no setup line; a chart's colours and gridlines come from the page's own tokens.
+- 2026-12-23 Prototype pages can animate with Motion for React — imported from `motion/react-sync`, so `AnimatePresence`, `layout`/`layoutId`, `drag`, springs and scroll effects work in every frame and travel into "Save as"; CSS remains the way for entrances and hovers.
+- 2026-12-23 Prototype pages pick from ten bundled fonts — Playfair Display, Fraunces, Manrope, Onest, Bricolage Grotesque, Unbounded, Rubik, Oswald, JetBrains Mono and Caveat — each a `font-<name>` utility in every frame, cyrillic included for eight of them; "Save as" carries only the families the page names.
+- 2026-12-23 A certificate fetched from a server says only that the connection is not trusted yet and whether this is the server's root; the Self-signed badge sits under the issuer instead of beside the name.
+- 2026-12-23 Prototype pages, screens and slides come out designed rather than templated: a direction picked before code, ten bundled fonts with system stacks behind them that give each project its own voice, one accent, cardless layouts by default, accessible contrast and states, and CSS motion that respects reduced-motion.
+- 2026-12-23 A new chat starts with the approval mode Auto; a chat left in Ask keeps it.
+- 2026-12-23 Installing an MCP server with a config file from the Catalog now writes that file into the app directory (`~/.kibo`, next to `mcp.json`), and puts its full path in the server's `env` — one config for every folder, and no folder has to be open to install.
+- 2026-12-23 Claude Code's skills folder is off by default in Settings → Skills; turn it on to read the skills in `~/.claude/skills`.
+- 2026-12-22 Settings → Agent offers two system prompts, with Variant 1 selected by default. The selection applies when starting or resuming an Agent turn.
+- 2026-12-22 Agent now uses the original two-part instructions adapted for fileEdit, parallel reads and on-demand planning tools.
+- 2026-12-22 Agent guidance again treats tests as early evidence and asks the agent to report disagreements between tests and implementation.
+- 2026-12-21 MongoDB: Copy connection string works in the app window again — the string is read when the connection's menu opens, so the clipboard write lands inside the click before WKWebView drops the user gesture.
+- 2026-12-21 MongoDB: a new document starts from an empty editor, and its new _id shows in a field above it with copy and regenerate buttons.
+- 2026-12-21 Agent now calls the file tool fileEdit. Older fileChange calls still work. Agent guidance includes concrete search examples and when to offer a next-step button after a plan, diagnosis or code change.
+- 2026-12-21 Agent carries requirements across follow-ups, checks evidence before widening a search and looks for regression tests when fixing bugs. Progress updates focus on substantial work.
+- 2026-12-21 The new-chat + moved from the tab strip to the title bar in both Agent and Chat modes; the leading buttons read panel switch, history, new chat.
+- 2026-12-21 Every open project in the projects rail gets a + beside its menu that starts a new chat in it.
+- 2026-12-21 Chat history and the sidebar's width switch sit in the title bar beside the traffic lights; the History row is gone from the sidebar.
+- 2026-12-20 Agent uses a smaller tool catalog, groups file changes under fileChange and gives progress updates. Broad grep results show more distinct files and trim surrounding context before matching lines.
+- 2026-12-20 Improve suggestions for failed edits that start with punctuation and guide the agent toward file changes that chat rewind can undo.
+- 2026-12-20 Search code literally with grep and filter listFiles by workspace-relative globs. Shallow listings now suggest the next depth.
+- 2026-12-19 Preview declarations and line ranges on large source files to keep agent conversations smaller. Explicit ranges and full text remain available.
+
+## v0.20.0 — 2026-12-20
+
+- 2026-12-19 The sidebar's width switch moved from the title bar to the sidebar's foot, beside the Kibo Agent menu.
+- 2026-12-19 The open project in the sidebar's project list is marked by an accent bar at its left instead of a filled row.
+- 2026-12-19 Chat tabs show the chat icon before the title and switch it to the turn's state — running, waiting for approval, finished in the background — so the spinner no longer covers the close button.
+- 2026-12-19 Hide the chat tabs and the new chat button in the title bar while the prototype preview is expanded over the chat.
+- 2026-12-18 Show setup when the application data directory is empty, even if a previous setup was finished or skipped in the same window.
+- 2026-12-18 Switch between chats and tools in the title bar, find conversations in History, and manage projects from the expandable sidebar. IDE mode uses the full title bar and keeps the composer at the bottom.
+- 2026-12-18 Star Kafka topics per connection to show them first in the topic list and search results.
+
 - 2026-12-17 Usage shows where the tokens go: each tool's error share, the thinking share of the output, each model's cache share and absolute tokens (the top eight spenders), a tokens-by-folder card, the helpers' share and rounds per prompt, and the peak hours decoded with the three busiest hours and the most active weekday; every active day carries the app version so error growth reads against releases, and the whole section is built from one serializable report a future server sync can send as is
+
+- 2026-12-16 In Prototype, you can lay out web pages, mobile screens and slides on a canvas, view long web pages at their measured height, double-click to open frames, browse slide thumbnails and present from any slide with floating controls, point to elements directly from the overview, send comments across versions and read agent replies on pins and save one frame or the whole project as a single HTML file.
+
+- 2026-12-14 A Kafka topic's messages show each record's value in the list itself, one clipped line of it, and a click on a row unfolds its key, headers and whole value right under that row instead of a panel below the table
+- 2026-12-14 The Kafka page keeps its one list of topics, chosen from the bar; consumer groups are gone from the page, the commands and the app
+- 2026-12-14 A Kafka topic's message table keeps to its pane: the number columns fixed and right-aligned, the value taking the rest of the width, a time short enough for one line with the whole of it in a tooltip, and offsets no longer dressed as links
+- 2026-12-14 A Kafka topic's messages are read from every partition at once: the row of partition buttons is gone, and a topic with more partitions than one answer spans says so in a line
+- 2026-12-14 How many messages a Kafka read carries is a menu instead of three chips, shut while a live read follows its own window
+- 2026-12-14 The offset box is gone from a Kafka topic's messages: the window is the last N of every partition, and Read asks for it again
+- 2026-12-14 A Kafka topic opens on its messages: the Partitions and Configs tabs are gone, their partition counts standing in the head
+- 2026-12-14 A Kafka connection's name stands in the bar alone: the page body no longer repeats it as a heading, and only its tags keep a line there
+- 2026-12-14 Editing a Kafka connection is the bar's own icon button, as the HTTP page's environment settings are — a settings mark beside the name instead of a labelled button
+- 2026-12-14 A Kafka connection is added from its menu, as an environment is on the HTTP page: New connection is the menu's own last row, and each row's settings mark edits that connection
+- 2026-12-14 A dropdown's last row is divided off by a straight strip: the row's rounded corners no longer bend the line above it into a curve
+- 2026-12-14 The Kafka connection form says the agent's line shorter, and no longer explains what Test asks — the button itself does
+- 2026-12-14 No agent pill stands beside a Kafka connection's name: the form's switch is where being open to the agent is set
+- 2026-12-14 Live mode is a choice of the message window's own menu: picking it empties the list, and only what arrives while it is on is shown until the topic closes; Read is a refresh beside the topic's name, and the line about the count running out is gone
+- 2026-12-14 Live mode starts in the development build too: the hook's "the tab is gone" flag is cleared when the mode is asked for, not only when the topic mounts — `StrictMode`'s double mount and a hot update that re-renders without mounting both left it set, and the start stopped the read it had just begun
+- 2026-12-14 An empty list of a Kafka topic's messages is the app's own empty screen — an icon and a line, which for a live mode says it is waiting for what arrives
+- 2026-12-14 Live mode keeps the last 50 messages on screen, and the standard window reads Last 50 or Last 100 — the 20 choice is gone and the first read is 50
+- 2026-12-14 The agent can send a Kafka record: `kafkaProduce` writes one UTF-8 text record into a topic of a connection opened to it, through the approval card (its own Always allow); a connection marked read-only refuses before the broker is asked, topic creation or deletion is refused as an argument the tool does not know, the record's value stays out of the call log, and the Kafka page re-reads on `kafka:changed` when the model sent one
+- 2026-12-14 Kafka agent tool can wait for a message in the background: `op: wait` starts a wait on a topic (or one key) and returns at once, the chat is woken when it ends — a record arrived, or the time ran out, which is an answer and not an error — and `op: waited` reads the result, or waits for it up to 600 s
+- 2026-12-14 An opened Kafka record slides in as a side sheet, as a voice in the Meetings feature does: every fact under its own name — value kind, time, key, headers — and the whole value under its label with Copy, in a monospaced block the sheet's own scroll carries; sending a record opens the same kind of sheet
+- 2026-12-13 The Kafka page reads in the window's language: every text of the page is in the catalog, with a count's forms — a topic's partitions and records — and a failure arrives as a code the window translates, a broker's own words kept as the value they are. The Catalog card's name, line and description come from the catalog by the feature's id too, as every other feature's do
+- 2026-12-13 The Kafka feature sits where the tool surface and the window's texts have moved since it was written: its tool lives in `domain/tools/` with the rest and its commands answer with `UiError` carrying `KafkaError`'s own codes, while the plan is `docs/83-kafka.md` — the number `54` belongs to another document now
+- 2026-11-12 The agent reads a Kafka cluster from a chat: the `kafka` tool finds a topic by part of its name, shows its receipt — partitions, replicas, in-sync copies, watermarks, key configs — reads a window of its messages (JSON, raw protobuf, text or hex; JSON values redacted field by field as MongoDB documents are) and scans the log for a key; only connections marked open to it, by the name the user gave
+- 2026-11-11 Kafka: an edited connection asks the cluster again, a refresh asks the broker once, and a failed save says why where you pressed Save
+- 2026-11-11 Follow a Kafka topic live: the messages that arrive land in the table as they happen, without a consumer group
+- 2026-11-11 Refresh a Kafka cluster's topic list by hand, so a topic made a moment ago appears now instead of at the end of the cache's two minutes
+- 2026-11-11 Send a message to a Kafka topic from its page: a key, headers and a text value, at a partition of your choice or wherever the producer puts it, with the partition and offset it landed at
+- 2026-11-10 A Kafka topic's messages are read from its page: pick the partitions, the last 20, 50 or 100, or any offset — then open one to see its key, headers and value as JSON, text or a raw protobuf dump by field number, with a word when a big value was cut
+- 2026-11-10 A Kafka page: connections to a cluster, sealed on this computer like the API keys, with the topics it holds — partitions, replicas, in-sync copies, watermarks and the configs that matter — found by part of a name; open it from the Catalog, where it is off until chosen
 
 ## v0.19.0 — 2026-12-17
 

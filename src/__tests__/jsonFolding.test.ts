@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
 import { ensureSyntaxTree, foldable, StreamLanguage } from "@codemirror/language";
 import { json } from "@codemirror/legacy-modes/mode/javascript";
-import { jsonFolding } from "../components/CodeEditor";
+import { jsonFolding } from "../components/workspace/files/CodeEditor";
 
 const lines = [
   "{", //                                   1: the whole object

@@ -4,8 +4,8 @@
 // has no field for (`disabled`, Claude Code's extra keys) is carried over
 // untouched.
 
-import { t } from "./i18n";
-import type { McpExposure } from "./mcp";
+import { t } from "./ui/i18n";
+import type { McpExposure } from "./config/mcp";
 import { isObject, jsonError, parseFile, parseLoose, snippetServers, stringify, type Json } from "./configSnippets";
 
 export type Written = { text: string } | { error: string };
@@ -80,7 +80,7 @@ export function previousEntry(text: string, edited: string | null, typed: string
   return isObject(servers) && typed && own(servers, typed) ? typed : null;
 }
 
-/** The server's part of a tool name, as `domain::mcp::server_key` forms it: `mcp__<key>__<tool>`. */
+/** The server's part of a tool name, as `domain::agents::mcp::server_key` forms it: `mcp__<key>__<tool>`. */
 export function serverKey(name: string): string {
   return Array.from(name, (c) => (/[A-Za-z0-9-]/.test(c) ? c.toLowerCase() : "_")).join("");
 }

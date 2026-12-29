@@ -1,6 +1,6 @@
 [package]
 name = "kibo-agent"
-version = "0.19.0"
+version = "0.21.0"
 # GPL because `domain::command_risk` builds on sh-guard's rules (GPL-3.0-only).
 license = "GPL-3.0-only"
 description = "A Tauri App"
@@ -14,7 +14,8 @@ edition = "2021"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "kibo_agent_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Desktop only (macOS/Windows): binaries and tests link the rlib; staticlib is for iOS and cdylib for Android.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -22,13 +23,15 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 # macos-private-api: required for the transparent (rounded-corner) window.
 # Note: it makes the bundle ineligible for the Mac App Store.
-tauri = { version = "2", features = ["macos-private-api"] }
+tauri = { version = "2", features = ["macos-private-api", "protocol-asset", "tray-icon"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
+html-escape = "0.2.15"
 ignore = "0.4.33"
 regex = "1.13.1"
+toml = "1.2.2"
 globset = "0.4.20"
 similar = "3.2.0"
 git2 = { version = "0.21.0", default-features = false, features = ["vendored-libgit2"] }
@@ -67,6 +70,9 @@ tree-sitter-javascript = "0.25"
 tree-sitter-python = "0.25"
 tree-sitter-go = "0.25"
 tree-sitter-java = "0.23"
+# JSX translation for the Prototype canvas (`docs/81-prototype-canvas.md`, decision 6).
+# Only the parts `infra::jsx_modules` uses; the parser is always built.
+oxc = { version = "0.158", features = ["transformer", "codegen", "semantic"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 # The tokenizer of the bundled embedding model (`infra::local_embeddings`).
 # Without `esaxx_fast`, which upstream had to leave out on purpose: through
@@ -105,6 +111,10 @@ percent-encoding = "2.3"
 # (`meeting_sidecar`) — a native crash there costs one recording, not the window.
 # The crate's build.rs downloads sherpa's prebuilt static library.
 sherpa-onnx = "2.0.3"
+# tinyasr for dictation (docs/93-tinyasr-dictation.md): pure Rust, no prebuilt
+# download. Pinned to a git rev — crates.io 0.1.0 predates the verified API
+# (Models::load_file, the one-language Session); move to a release when one ships.
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "39021c5372df3d311c9968583c60331e03ab097b" }
 symphonia = { version = "0.6.1", features = ["all"] }
 # The eigen-decomposition of spectral clustering (`domain::meeting::spectral`).
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
@@ -117,6 +127,9 @@ fs4 = { version = "1.1.0", default-features = false }
 # (`sync`) since every call here runs on `spawn_blocking`. Its TLS is rustls on
 # ring, as `kube`'s is; `mongodb+srv://` needs its DNS resolver (a default).
 mongodb = { version = "3.9.1", features = ["sync"] }
+# The Kafka page (`docs/80-kafka.md`): a pure-Rust client, its TLS on ring as
+# `mongodb`'s and `kube`'s are; `rdkafka` would need a C toolchain.
+krafka = { version = "0.29.0", default-features = false, features = ["ring"] }
 rquickjs = "0.14"
 x509-parser = "0.18.1"
 sys-locale = "0.3.2"

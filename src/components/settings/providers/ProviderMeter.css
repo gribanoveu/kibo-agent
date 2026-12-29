@@ -1,0 +1,69 @@
+/* The provider's limit inside the model panel (`ProviderMeter.tsx`): rows in the
+   panel's own manner — an icon, the name, the figure at the right — as the folder's
+   index stands beside them, and no bars: the panel answers what the next message
+   goes out with. */
+
+.provider-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+.provider-meter-row > svg {
+  flex: none;
+  color: var(--text-faint);
+}
+.provider-meter-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The quota group's heading carries the one clock icon and says the figures are
+   what is left; its window rows sit indented under the heading's words. */
+.provider-meter-group-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px 2px;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+.provider-meter-group-head > svg {
+  flex: none;
+  color: var(--text-faint);
+}
+.provider-meter-group .provider-meter-row {
+  padding-left: 32px;
+}
+/* The countdown sits after the window's name, separated by a dot: the right side
+   stays the share left alone. */
+.provider-meter-reset {
+  margin-left: 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+.provider-meter-reset::before {
+  content: "·";
+  margin-right: 6px;
+}
+/* The name's own gap would double the global inline margin. */
+.provider-meter-name .info-tip {
+  margin-left: 6px;
+}
+/* A window the server calls rate-limited, and an account that no longer covers
+   a request: the same red the ring goes at its fullest. */
+.provider-meter-value {
+  flex: none;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.provider-meter-value.spent {
+  color: var(--red);
+}

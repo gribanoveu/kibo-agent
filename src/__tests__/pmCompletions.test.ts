@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pmCompletions, pmVariableAt } from "../lib/pmCompletions";
+import { pmCompletions, pmVariableAt } from "../lib/pages/http/pmCompletions";
 
 const names = (before: string, listen: "prerequest" | "test" = "test") => pmCompletions(before, listen)?.members.map((m) => m.name) ?? null;
 

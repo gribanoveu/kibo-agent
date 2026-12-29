@@ -1,5 +1,5 @@
 import type { AsideTab } from "../types";
-import type { MessageKey } from "./i18n";
+import type { MessageKey } from "./ui/i18n";
 
 /**
  * A key and its modifiers. `code` is the physical key (`KeyB`, `Digit1`), not
@@ -16,6 +16,7 @@ export type ShortcutGroup =
   | "ui.shortcut.group.chat"
   | "ui.shortcut.group.files"
   | "ui.shortcut.group.markdown"
+  | "ui.shortcut.group.screens"
   | "ui.shortcut.group.artifacts"
   | "ui.shortcut.group.board"
   | "ui.shortcut.group.board_card"
@@ -44,7 +45,7 @@ const PANE_SHORTCUTS: Record<AsideTab, Shortcut> = {
  */
 export const SHORTCUTS = {
   newChat: { label: "ui.shortcut.newChat", group: "ui.shortcut.group.general", combos: [{ code: "KeyN", mod: true }] },
-  sidebar: { label: "ui.shortcut.sidebar", group: "ui.shortcut.group.general", combos: [{ code: "KeyB", mod: true }] },
+  sidebar: { label: "ui.shortcut.sidebar", group: "ui.shortcut.group.general", combos: [{ code: "KeyK", mod: true }, { code: "KeyB", mod: true }] },
   settings: { label: "ui.shortcut.settings", group: "ui.shortcut.group.general", combos: [{ code: "Comma", mod: true }] },
   shortcuts: { label: "ui.shortcut.shortcuts", group: "ui.shortcut.group.general", combos: [{ code: "Slash", mod: true }] },
   close: { label: "ui.shortcut.close", group: "ui.shortcut.group.general", combos: [{ code: "Escape" }] },
@@ -76,6 +77,9 @@ export const SHORTCUTS = {
   textLarger: { label: "ui.shortcut.textLarger", group: "ui.shortcut.group.markdown", combos: [{ code: "Equal", mod: true }] },
   textSmaller: { label: "ui.shortcut.textSmaller", group: "ui.shortcut.group.markdown", combos: [{ code: "Minus", mod: true }] },
   textReset: { label: "ui.shortcut.textReset", group: "ui.shortcut.group.markdown", combos: [{ code: "Digit0", mod: true }] },
+  canvasPan: { label: "ui.proto.canvas.pan", group: "ui.shortcut.group.screens", combos: [{ code: "Space" }] },
+  slidePrev: { label: "ui.proto.slide.prev", group: "ui.shortcut.group.artifacts", combos: [{ code: "ArrowLeft" }] },
+  slideNext: { label: "ui.proto.slide.next", group: "ui.shortcut.group.artifacts", combos: [{ code: "ArrowRight" }, { code: "Space" }] },
   cardDrag: { label: "ui.shortcut.cardDrag", group: "ui.shortcut.group.board", combos: [{ code: "Space" }, { code: "Enter" }] },
   // Up, down, left, right — the board's keyboard drag takes them in this order.
   cardDragMove: { label: "ui.shortcut.cardDragMove", group: "ui.shortcut.group.board", combos: [{ code: "ArrowUp" }, { code: "ArrowDown" }, { code: "ArrowLeft" }, { code: "ArrowRight" }] },

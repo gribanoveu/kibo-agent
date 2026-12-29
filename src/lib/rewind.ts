@@ -1,6 +1,6 @@
-import { t, type PluralBase } from "./i18n";
+import { t, type PluralBase } from "./ui/i18n";
 import type { Block } from "./chatTurnReducer";
-import type { FileChange, FileRewind } from "./chat";
+import type { FileChange, FileRewind } from "./chat/chat";
 
 // Tools whose effect on files is recorded, or that have none. Anything else
 // that ran — a command, the terminal, an MCP server's tool — may have written
@@ -33,6 +33,8 @@ const ACCOUNTED = new Set([
   "board",
   // MongoDB, read.
   "mongo",
+  // Kafka, read: no group is made and nothing is committed.
+  "kafka",
   // An HTTP environment and a saved request, read; nothing sent.
   "httpEnvironment",
   "httpReadRequest",
@@ -42,6 +44,8 @@ const ACCOUNTED = new Set([
   "pullRequestStatus",
   // A version kept beside a Prototype chat's folder: history, which stays.
   "present",
+  // A guide's text, read: the Prototype chat's folder is untouched.
+  "styleGuide",
   "skill",
   "writePlan",
   // A button under the answer.

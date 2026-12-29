@@ -12,27 +12,27 @@
 
 ## Что уже есть
 
-- **Механизм перевода (LC-1…LC-12d, сделано).** `domain::ui_text::UiText` — `code()` и
-  `params()`; `domain::ui_error::UiError` — `{code, params, message}` на границе; фронт
+- **Механизм перевода (LC-1…LC-12d, сделано).** `domain::ui::ui_text::UiText` — `code()` и
+  `params()`; `domain::ui::ui_error::UiError` — `{code, params, message}` на границе; фронт
   переводит код через `errorText` (`src/lib/i18n.ts`). Каждое перечисление с `UiText` имеет
-  `#[cfg(test)] ui_samples()` — по образцу на вариант; списки в `domain/ui_text.rs::all_codes`
+  `#[cfg(test)] ui_samples()` — по образцу на вариант; списки в `domain/ui/ui_text.rs::all_codes`
   и в `architecture.rs::every_ui_text_variant_has_a_sample` держат полноту, а тест
-  `domain::ui_text` сверяет текст каталога с `Display` и набор `{параметров}` с `params()`.
-- **`HttpError` (`domain/http_client.rs`) — 39 вариантов, `UiText` нет.** Это единственный тип
-  ошибки, который видит страница: `services::http_client`, `infra::http_env_store`,
-  `http_collections`, `http_certs`, `http_cookies` и `domain::http_client::parse_curl` отдают
-  его, а `commands/http.rs` (32 команды после мержа) заворачивает в `UiError::raw` — то есть
+  `domain::ui::ui_text` сверяет текст каталога с `Display` и набор `{параметров}` с `params()`.
+- **`HttpError` (`domain/pages/http_client.rs`) — 39 вариантов, `UiText` нет.** Это единственный тип
+  ошибки, который видит страница: `services::pages::http_client`, `infra::http::http_env_store`,
+  `http_collections`, `http_certs`, `http_cookies` и `domain::pages::http_client::parse_curl` отдают
+  его, а `commands/pages/http.rs` (32 команды после мержа) заворачивает в `UiError::raw` — то есть
   окно получает английский `Display` без кода.
 - **Две причины внутри варианта — `&'static str`:** `VariableRefused { name, why }` (4 причины
-  в `services/http_client.rs`) и `BadExchange { exchange, why }` (5 причин в `domain/http_draft.rs`
-  и `services/http_draft.rs`). Вложенного перевода в приложении нет: `mongo::Shape` — не
+  в `services/pages/http_client.rs`) и `BadExchange { exchange, why }` (5 причин в `domain/pages/http_draft.rs`
+  и `services/pages/http_draft.rs`). Вложенного перевода в приложении нет: `mongo::Shape` — не
   параметр, а самостоятельный код (`mongo.shape.*`).
-- **`Outcome::Failed { error: String }`** (`infra/http_client.rs`): отказ самого стенда —
+- **`Outcome::Failed { error: String }`** (`infra/http/http_client.rs`): отказ самого стенда —
   таймаут, тело больше 10 МБ, TLS, адрес, редиректы, слова `ureq`/ОС. Это не `HttpError`:
   отправка отвечает успехом, и окно рисует `outcome.error` (`HttpPage.tsx`). Те же строки
   лежат в сохранённых ответах и истории под мастер-ключом.
 - **Строки скриптов** — `HttpError::Script(String)` и `ScriptReport.error`/`TestResult.error`
-  (`domain/http_scripts.rs`): слова QuickJS и песочницы («a script ran out of time»).
+  (`domain/pages/http_scripts.rs`): слова QuickJS и песочницы («a script ran out of time»).
 - **Страница HTTP** — `src/components/HttpPage.tsx` (2437 строк) и соседние `Http*.tsx`:
   ~230 литералов в JSX, `title`, `placeholder`, `label`; `src/hooks/useHttpClient.ts` в двух
   местах кладёт в состояние `String(e)` вместо `errorText(e)`.
@@ -83,7 +83,7 @@ QuickJS, `ureq`, сервера или парсера. Он остаётся в 
 
 ### 4. Отказы стенда — второй этап, без миграции
 
-`Outcome::Failed { error: String }` заменяется на код с параметрами (`domain::http_client`
+`Outcome::Failed { error: String }` заменяется на код с параметрами (`domain::pages::http_client`
 получает `StandFailure` с `UiText`, поле — `UiError`), потому что таймаут, размер тела,
 адрес и число редиректов — наши слова, а не стенда: `http.stand.*`.
 
@@ -110,12 +110,12 @@ QuickJS, `ureq`, сервера или парсера. Он остаётся в 
 
 ## Слои
 
-- `domain/http_client.rs` — `UiText for HttpError`, разбиение двух вариантов, `ui_samples()`;
+- `domain/pages/http_client.rs` — `UiText for HttpError`, разбиение двух вариантов, `ui_samples()`;
   новые варианты в местах, где причины были строками.
-- `domain/http_client.rs` (этап HT-2) — `StandFailure` с `UiText`, `Outcome::Failed` в
+- `domain/pages/http_client.rs` (этап HT-2) — `StandFailure` с `UiText`, `Outcome::Failed` в
   `UiError`-форме, чтение старых сохранённых ответов.
-- `commands/http.rs` — `?` вместо `map_err(UiError::raw)`; ни одной строки не собирается.
-- `domain/ui_text.rs` — `HttpError::ui_samples()` (и `StandFailure` в HT-2) в `all_codes`.
+- `commands/pages/http.rs` — `?` вместо `map_err(UiError::raw)`; ни одной строки не собирается.
+- `domain/ui/ui_text.rs` — `HttpError::ui_samples()` (и `StandFailure` в HT-2) в `all_codes`.
 - `src/architecture.rs` — строки в `every_ui_text_variant_has_a_sample`.
 - `src/locales/{en,ru}.json` — `http.*` на HT-1/HT-2, `ui.http.*` на HT-3.
 - Фронт: `src/hooks/useHttpClient.ts` (`errorText`), `src/components/HttpPage.tsx` и соседние
@@ -130,7 +130,7 @@ QuickJS, `ureq`, сервера или парсера. Он остаётся в 
 две вложенные причины, плюс девять); разбиение `VariableRefused` и `BadExchange` во всех
 местах постройки; `ui_samples()`; списки в `ui_text.rs` и `architecture.rs`; `http.*` в
 `en.json` и `ru.json` (английский текст — `Display` как есть, кроме трёх сообщений со скобками
-из решения 2); `commands/http.rs` — `?`; `useHttpClient` — `errorText`. Тесты: тест каталога
+из решения 2); `commands/pages/http.rs` — `?`; `useHttpClient` — `errorText`. Тесты: тест каталога
 на все 46 кодов (рендер каждого равен `Display`), существующие тесты страницы на английских
 текстах ошибок; новый — что `http_send` отдаёт `{code, params}` с кодом `http.*`, а не `raw`.
 46 кодов, как и планировалось: 39 вариантов минус две вложенные причины плюс девять

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { tabsThatFit } from "../lib/tabFit";
+import { tabsThatFit } from "../lib/pages/http/tabFit";
 
 // Ширины табов запроса, как они выходят в карточке на русском.
 const widths = [80, 95, 95, 55, 65, 75, 34];

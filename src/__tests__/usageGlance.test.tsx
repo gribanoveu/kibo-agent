@@ -15,7 +15,7 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 
-const { UsageGlance } = await import("../components/UsageGlance");
+const { UsageGlance } = await import("../components/usage/UsageGlance");
 
 beforeEach(() => {
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};

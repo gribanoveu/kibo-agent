@@ -1,0 +1,270 @@
+/* Sections on the left, one subject at a time on the right. The height is
+   fixed so switching sections does not make the dialog jump. */
+.settings {
+  display: grid;
+  grid-template-columns: 168px 1fr;
+  height: min(520px, calc(100vh - 140px));
+  margin: -14px -16px -16px;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 8px;
+  border-right: 1px solid var(--border-soft);
+  background: var(--bg-panel-soft);
+}
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+.settings-nav-item svg {
+  color: var(--text-faint);
+  flex: none;
+}
+.settings-nav-item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.settings-nav-item.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.settings-nav-item.active svg {
+  color: var(--accent);
+}
+
+.settings-pane {
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 24px 24px;
+}
+.settings-pane > * {
+  max-width: 560px;
+}
+.settings-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* A field is a row: its name on the left, the control on the right. */
+.settings .modal-field {
+  display: grid;
+  grid-template-columns: 132px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+.settings .modal-field label {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  /* A row, so a long name wraps inside itself and the info icon stays beside
+     it instead of orphaning on a line of its own. */
+  display: flex;
+  align-items: center;
+}
+.settings .info-tip {
+  flex: none;
+}
+/* A hint belongs to the field above it, so it starts under the control. */
+.settings-hint {
+  margin: -6px 0 14px 144px;
+}
+.settings-pane > .settings-hint {
+  max-width: 416px;
+}
+
+.settings-error {
+  color: var(--red);
+}
+
+/* The palettes for each side, as cards across the pane rather than in a
+   field's control column: each card is the app's own elements, scaled down. */
+.theme-group {
+  margin: 4px 0 16px;
+}
+.theme-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-dim);
+}
+.theme-group-badge {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+}
+.theme-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.theme-card .theme-preview {
+  border-radius: var(--radius-md);
+  outline: 1px solid var(--border);
+  transition: outline-color 120ms ease;
+}
+.theme-card:hover .theme-preview {
+  outline-color: var(--text-faint);
+}
+.theme-card.active .theme-preview {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.theme-card:hover,
+.theme-card.active {
+  color: var(--text);
+}
+.theme-card-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 2px;
+  font-size: var(--fs-sm);
+}
+.theme-card-name svg {
+  color: var(--accent);
+}
+
+/* Drawn at full size and zoomed down, so the elements keep their real
+   proportions — padding, radii, line height — instead of approximations. */
+.theme-preview {
+  display: block;
+  overflow: hidden;
+  background: var(--bg-panel);
+  color: var(--text);
+}
+.theme-preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px 16px;
+  zoom: 0.62;
+  font-size: var(--fs-md);
+  line-height: 1.55;
+}
+.theme-preview-ask {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 7px 11px;
+}
+.theme-preview-diff {
+  display: block;
+  padding: 4px 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-bubble);
+  border: 1px solid var(--border-soft);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+.theme-preview-diff .diff-row {
+  grid-template-columns: 2.5ch 1fr;
+}
+.theme-preview-diff .diff-sign {
+  text-align: center;
+}
+/* The diff's own marks take their colour from the highlighter; here there is
+   none, and a mark's default text is black. */
+.theme-preview-diff mark {
+  color: inherit;
+}
+.theme-preview-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Notifications: one row per moment, one column per way of being told. */
+.alert-table {
+  border-collapse: collapse;
+  margin-bottom: 10px;
+  font-size: var(--fs-sm);
+}
+.alert-table th,
+.alert-table td {
+  padding: 6px 14px 6px 0;
+  text-align: center;
+}
+.alert-table thead th {
+  font-weight: 500;
+  color: var(--text-faint);
+}
+/* The switch columns keep their width whatever the header says, so the two
+   columns of switches line up as columns and not as words. */
+.alert-table thead th:not(:first-child),
+.alert-table td {
+  width: 96px;
+}
+.alert-table tbody th {
+  width: 180px;
+  font-weight: 400;
+  text-align: left;
+  color: var(--text-dim);
+}
+.alert-none {
+  color: var(--text-faint);
+}
+
+/* A group below the pane's own title — updates, kept under Notifications —
+   set apart by a rule rather than left to read as one more row of it. */
+.settings-subtitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 20px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* A switch row, as the Catalog's: its name takes the row and wraps in place,
+   the switch sits at the right edge — no label column to squeeze into. */
+.settings-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  cursor: pointer;
+}

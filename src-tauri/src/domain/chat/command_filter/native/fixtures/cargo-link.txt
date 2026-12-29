@@ -1,0 +1,84 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling stable_deref_trait v1.2.1
+   Compiling writeable v0.6.4
+   Compiling utf_types v1.0.0
+   Compiling litemap v0.8.3
+   Compiling icu_properties_data v2.4.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling memchr v2.8.3
+   Compiling smallvec v1.15.2
+   Compiling serde_core v1.0.229
+   Compiling utf8_iter v1.1.0
+   Compiling zmij v1.0.23
+   Compiling regex-syntax v0.8.12
+   Compiling percent-encoding v2.3.2
+   Compiling serde_json v1.0.154
+   Compiling thiserror v2.0.21
+   Compiling form_urlencoded v1.2.3
+   Compiling invoice v0.1.0 (/workspace/demo)
+   Compiling itoa v1.0.19
+   Compiling aho-corasick v1.1.5
+   Compiling syn v3.0.10
+   Compiling regex-automata v0.4.19
+   Compiling synstructure v0.14.0
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling thiserror-impl v2.0.21
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.4
+   Compiling zerotrie v0.2.5
+   Compiling zerovec v0.11.9
+   Compiling regex v1.13.2
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.4.0
+   Compiling icu_locale_core v2.4.0
+   Compiling icu_provider v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling url v2.5.9
+error: linking with `cc` failed: exit status: 1
+  |
+  = note:  "cc" "<object files>" "-lmissing_kibo_library"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: /usr/bin/ld: cannot find -lmissing_kibo_library: No such file or directory
+          collect2: error: ld returned 1 exit status
+
+
+error: could not compile `invoice` (bin "invoice") due to 1 previous error
+warning: unused dependency `regex`
+ --> Cargo.toml:6:1
+  |
+6 | regex="1"
+  | ^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `regex`
+warning: unused dependency `serde_json`
+ --> Cargo.toml:7:1
+  |
+7 | serde_json="1"
+  | ^^^^^^^^^^^^^^
+  |
+help: consider removing the dependency on `serde_json`
+warning: unused dependency `thiserror`
+ --> Cargo.toml:8:1
+  |
+8 | thiserror="2"
+  | ^^^^^^^^^^^^^
+  |
+help: consider removing the dependency on `thiserror`
+warning: unused dependency `url`
+ --> Cargo.toml:9:1
+  |
+9 | url="2"
+  | ^^^^^^^
+  |
+help: consider removing the dependency on `url`
+warning: `invoice` (manifest) generated 4 warnings

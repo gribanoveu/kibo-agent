@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import type { ChangeTotals } from "../lib/git";
+import type { ChangeTotals } from "../lib/workspace/git";
 
 // The folder tab's count of lines added and removed since the last commit:
 // read when the folder opens and on the backend's change events for it.
@@ -34,7 +34,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useChangeTotals } = await import("../hooks/useChangeTotals");
+const { useChangeTotals } = await import("../hooks/workspace/useChangeTotals");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {

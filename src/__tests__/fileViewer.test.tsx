@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { FileTarget, FileView, WorkingChanges } from "../lib/git";
+import type { FileTarget, FileView, WorkingChanges } from "../lib/workspace/git";
 
 // The viewer beside the chat: one file, its changes or the whole of it, read
 // again when the folder changes.
@@ -41,7 +41,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { FileViewer } = await import("../components/FileViewer");
+const { FileViewer } = await import("../components/workspace/files/FileViewer");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 const ten = Array.from({ length: 10 }, (_, i) => `${i + 1}`).join("\n") + "\n";
@@ -204,7 +204,7 @@ describe("FileViewer", () => {
   /// Chromium's scrollIntoView returns a promise; returned from the effect,
   /// React took it for the cleanup and threw on the next tab.
   test("showing another tab scrolls it into view and keeps working", async () => {
-    const scroll = HTMLElement.prototype.scrollIntoView;
+    const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
     const scrolled: string[] = [];
     HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
       scrolled.push(this.title);
@@ -230,7 +230,12 @@ describe("FileViewer", () => {
       expect(scrolled).toEqual(["a.rs", "b.rs"]);
       expect(screen.getByRole("tab", { name: "b.rs" }).getAttribute("aria-selected")).toBe("true");
     } finally {
-      HTMLElement.prototype.scrollIntoView = scroll;
+      // The method lives on Element.prototype, not here: assigning it back
+      // would leave an own property on HTMLElement.prototype that shadows a
+      // later Element.prototype mock (fileEditing's scrollIntoView, in macOS'
+      // file order). Put back only what was own; otherwise remove the mock.
+      if (own) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", own);
+      else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
     }
   });
 

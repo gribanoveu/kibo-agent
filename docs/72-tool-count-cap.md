@@ -13,12 +13,12 @@
 
 ## Что уже есть
 
-- **Кто решает, что объявлено.** `services/llm_chat/offer.rs::tool_definitions_for` — набор
+- **Кто решает, что объявлено.** `services/chat/llm_chat/offer.rs::tool_definitions_for` — набор
   на запрос: встроенные, у которых `loads_up_front`, плюс `McpTools::definitions()` (серверные
   `Direct`), плюс — если `up_front` — ожидающие: встроенные не `loads_up_front` и все
   `Deferred`-серверы (`McpTools::deferred_definitions`). Когда `up_front` ложен, вместо них
   объявляются `toolSearch` и `callTool`, а найденное приходит схемой в результате поиска.
-- **Порог.** `domain/compaction.rs::declares_up_front(waiting, context_limit)` — сумма оценок
+- **Порог.** `domain/chat/compaction.rs::declares_up_front(waiting, context_limit)` — сумма оценок
   ожидающих схем против `share_of_window(context_limit, UP_FRONT_SHARE_PERCENT)`. Доля — 10%,
   окно по умолчанию `settings::DEFAULT_CONTEXT_LIMIT` = 260 000. Всё или ничего: частичное
   раскрытие оставило бы произвольное подмножество за поиском (решение 9).
@@ -32,7 +32,7 @@
   Claude Code объявляет отложенные сразу, пока их схемы влезают в `auto:N`% окна; Codex
   откладывает MCP-инструменты при **≥100 инструментах**. Число 100 в этом плане — их порог.
 - **Что не ограничено ничем:** число инструментов одного сервера. `McpTools::new`
-  (`domain/mcp.rs`) обходит все инструменты, которые сервер отдал `tools/list`, и единственная
+  (`domain/agents/mcp.rs`) обходит все инструменты, которые сервер отдал `tools/list`, и единственная
   причина не объявить — `Exposure::Direct`/`Deferred`/`Hidden` из настроек сервера. Новый сервер
   в мастере (`components/McpInstall.tsx`) начинает с `deferred`.
 
@@ -48,7 +48,7 @@
    Встроенные (22–31) плюс сервер на 40–60 инструментов = набор, на котором модели уже
    путаются, и до режима поиска дело не доходит.
 2. **Похожие имена и имена, которые нельзя собрать по смыслу.** MCP-инструмент зовётся
-   `mcp__<сервер>__<инструмент>` (`domain/mcp.rs::tool_wire_name`), а имя длиннее 64 символов
+   `mcp__<сервер>__<инструмент>` (`domain/agents/mcp.rs::tool_wire_name`), а имя длиннее 64 символов
    обрезается и получает хэш — модель не может восстановить такое имя из описания. Чем больше
    в списке инструментов с общим словом (`search`, `list`, `get`), тем выше шанс позвать
    соседний.
@@ -132,7 +132,7 @@
   которого провайдер не видел (`docs/69-tool-call-wrapper.md`, решения 2, 4 и 9).
 - Схемы большого сервера не считаются в доле окна и в сотне: они за поиском в любом случае, и
   иначе один большой сервер выгонял бы за поиск весь остальной набор.
-- Вкладка сервера читает те же записи, по которым строится запрос (`services/mcp_servers.rs::
+- Вкладка сервера читает те же записи, по которым строится запрос (`services/agents/mcp_servers.rs::
   tool_infos` → `McpTools::exposure`), а не считает своё правило. Чего она сказать не может —
   объявлен ли ожидающий набор именно в этом разговоре: это знает только ход, его окно и история.
   Поэтому `Deferred` в вкладке значит «ждёт поиска, если окно не вместит набор», и большего она
@@ -173,26 +173,26 @@ web и всеми фичами (`the_reserve_covers_the_widest_set_of_the_apps_o
 
 ### 6. Границу держат тесты обеих сторон
 
-`domain/compaction.rs` — ровно 100 объявляется, 101 нет, при любом окне; «ничего не ждёт» —
-объявляется всегда. `domain/mcp.rs` — сервер на 11 инструментов за поиском, на 10 объявлен;
+`domain/chat/compaction.rs` — ровно 100 объявляется, 101 нет, при любом окне; «ничего не ждёт» —
+объявляется всегда. `domain/agents/mcp.rs` — сервер на 11 инструментов за поиском, на 10 объявлен;
 именованный инструмент из большого сервера объявлен; скрытый сервер остаётся скрытым.
-`services/llm_chat/tests/mcp.rs` — большой сервер рядом с малым: малый объявлен, большой нет,
+`services/chat/llm_chat/tests/mcp.rs` — большой сервер рядом с малым: малый объявлен, большой нет,
 `toolSearch`+`callTool` в `tools`, промпт называет «11 tools found with toolSearch»; большой
-сервер не выгоняет остальных за поиск своей долей окна. `services/mcp_servers.rs` — вкладка
+сервер не выгоняет остальных за поиск своей долей окна. `services/agents/mcp_servers.rs` — вкладка
 показывает то же. Мутации на каждое правило — в отчёте этапов.
 
 ## Слои
 
-- `domain/compaction.rs` — `MAX_DECLARED_TOOLS`, третье условие `declares_up_front`, его тест.
-- `domain/mcp.rs` — `MAX_TOOLS_PER_SERVER`, `exposure_on`, `offered_count`, `named_exposure`,
+- `domain/chat/compaction.rs` — `MAX_DECLARED_TOOLS`, третье условие `declares_up_front`, его тест.
+- `domain/agents/mcp.rs` — `MAX_TOOLS_PER_SERVER`, `exposure_on`, `offered_count`, `named_exposure`,
   бюджет серверов `DECLARED_RESERVE`, признак `search_only` у записи и `has_search_only`,
   `direct_count`, `exposure(server, tool)` для вкладки, счётчик таких инструментов в
   `ServerNote.search_only`; `definitions_with_deferred`/`deferred_definitions` его уважают.
-- `services/llm_chat/offer.rs` — `declared_otherwise`, `searches` (поиск предлагается и при
+- `services/chat/llm_chat/offer.rs` — `declared_otherwise`, `searches` (поиск предлагается и при
   объявленном наборе, если есть большой сервер), промпт называет поиск у такого сервера;
   `round.rs::offers_search` отвечает на тот же вопрос для подсказки про неизвестное имя.
-- `services/context_compaction.rs` — кадр метра по тому же `up_front` и `search_only`.
-- `services/mcp_servers.rs` — `tool_infos` читает записи `McpTools` того же пула.
+- `services/chat/context_compaction.rs` — кадр метра по тому же `up_front` и `search_only`.
+- `services/agents/mcp_servers.rs` — `tool_infos` читает записи `McpTools` того же пула.
 - Фронт, команды, события, настройки — не трогаются: число выводится из того, что уже есть,
   и пометка «via search» у инструмента во вкладке (`panes.tsx`) приходит из бэкенда.
 
@@ -251,7 +251,7 @@ web и всеми фичами (`the_reserve_covers_the_widest_set_of_the_apps_o
   ответа. Если TC-3 покажет, что серверы на 12–25 инструментов (filesystem, playwright) страдают
   от десяти, это одно число в одном месте.
 - **Понизить долю окна** — если замер покажет, что ошибки начинаются заметно раньше сотни.
-- **Счётчик инструментов в маркере запроса** (`domain/request_marker.rs`) — чтобы ошибки
+- **Счётчик инструментов в маркере запроса** (`domain/llm/request_marker.rs`) — чтобы ошибки
   коррелировать с размером набора по журналу, а не только на бенче.
 
 ## Открытые вопросы

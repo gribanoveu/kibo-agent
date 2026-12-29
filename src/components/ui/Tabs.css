@@ -1,0 +1,44 @@
+/* A panel's views in one segmented strip: Files, Changes. */
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin: 0 2px 8px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--bg-bubble);
+  border: 1px solid var(--border-soft);
+}
+.tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+/* The chosen one does not answer a hover: its own fill is the darker of the
+   two, and a lighter one over it reads as the choice being lost. */
+.tab:hover:not(.active):not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.tab.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.tab:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.tab-count {
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}

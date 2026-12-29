@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Kibo Agent",
-  "version": "0.19.0",
+  "version": "0.21.0",
   "identifier": "com.kibo.agent",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -36,6 +36,13 @@
         "frame-src": "artifact: http://artifact.localhost",
         "base-uri": "'self'",
         "form-action": "'none'"
+      },
+      "assetProtocol": {
+        "enable": true,
+        "scope": {
+          "allow": [],
+          "requireLiteralLeadingDot": false
+        }
       }
     },
     "macOSPrivateApi": true
@@ -62,7 +69,10 @@
     "resources": {
       "models/potion-multilingual-128M-int8-ru-en": "models/potion-multilingual-128M-int8-ru-en",
       "models/meeting/": "models/meeting/",
+      "models/tinyasr/": "models/tinyasr/",
       "prototype-libs/": "prototype-libs/",
+      "vendor/rtk-filters/LICENSE": "licenses/rtk/LICENSE",
+      "vendor/rtk-filters/NOTICE": "licenses/rtk/NOTICE",
       "infoplist/ru.lproj/InfoPlist.strings": "ru.lproj/InfoPlist.strings"
     },
     "macOS": {

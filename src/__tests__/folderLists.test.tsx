@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
-import { act, renderHook } from "@testing-library/react";
-import type { ChatGroup, ChatSummary } from "../lib/savedChats";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ChatGroup, ChatSummary } from "../lib/chat/savedChats";
 
 // F-8.6: the sidebar lists every open folder's chats and chat folders, each
 // read from its own folder, and a chat is known by the folder it is listed in.
@@ -9,8 +9,10 @@ const chat = (id: string): ChatSummary => ({ id, title: id, updatedAt: 1, archiv
 let chats: Record<string, ChatSummary[]> = {};
 let groups: Record<string, ChatGroup[]> = {};
 let failing: string | null = null;
+let folderlessRows: ChatSummary[] = [];
 /** While set, a list read now answers only once it settles — with what it read now. */
 let hold: Promise<void> | null = null;
+let holdFolderless: Promise<void> | null = null;
 let asked: { command: string; args: Record<string, unknown> }[] = [];
 
 mock.module("@tauri-apps/api/core", () => ({
@@ -21,6 +23,10 @@ mock.module("@tauri-apps/api/core", () => ({
     if (command === "chat_list") {
       const read = chats[scope] ?? [];
       return (hold ?? Promise.resolve()).then(() => read);
+    }
+    if (command === "chat_list_folderless") {
+      const read = folderlessRows;
+      return (holdFolderless ?? Promise.resolve()).then(() => read);
     }
     if (command === "chat_group_list") return Promise.resolve(groups[scope] ?? []);
     if (command === "chat_group_create") {
@@ -40,11 +46,13 @@ afterEach(() => {
   chats = {};
   groups = {};
   failing = null;
+  folderlessRows = [];
+  holdFolderless = null;
   asked = [];
 });
 
-const { useChatHistory } = await import("../hooks/useChatHistory");
-const { useChatGroups } = await import("../hooks/useChatGroups");
+const { useChatHistory } = await import("../hooks/chat/useChatHistory");
+const { useChatGroups } = await import("../hooks/chat/useChatGroups");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 describe("useChatHistory", () => {
@@ -109,6 +117,47 @@ describe("useChatHistory", () => {
     rerender({ open: ["/a"] });
     await settle();
     expect(Object.keys(result.current.byFolder)).toEqual(["/a"]);
+  });
+
+  test("folderless chats come from chat_list_folderless without a path, stay out of byFolder/chats and have folderOf null beside an open project", async () => {
+    chats = { "/repo": [chat("p1")] };
+    folderlessRows = [chat("fl1"), chat("fl2")];
+    const { result } = renderHook(() => useChatHistory(["/repo"], "/repo"));
+    await waitFor(() => expect(result.current.folderlessIds).toEqual(["fl1", "fl2"]));
+
+    expect(asked.find((c) => c.command === "chat_list_folderless")?.args).toEqual({});
+    expect(result.current.byFolder).toEqual({ "/repo": [chat("p1")] });
+    expect(result.current.chats.map((c) => c.id)).toEqual(["p1"]);
+    expect(result.current.folderOf("fl1")).toBeNull();
+    expect(result.current.folderOf("p1")).toBe("/repo");
+    // No folder path — and never Chat mode's empty/NO_FOLDER workspace — is used to list them.
+    const listWorkspaces = asked.filter((c) => c.command === "chat_list").map((c) => c.args.workspace);
+    expect(listWorkspaces).toEqual(["/repo"]);
+  });
+
+  test("an older folderless read never lands over a newer refresh", async () => {
+    let releaseOld!: () => void;
+    const gate = new Promise<void>((resolve) => (releaseOld = resolve));
+    folderlessRows = [chat("fl-old")];
+    holdFolderless = gate;
+
+    const { result } = renderHook(() => useChatHistory([], null));
+    await waitFor(() => expect(asked.filter((c) => c.command === "chat_list_folderless")).toHaveLength(1));
+
+    // The second read is not held and brings a newer list, which lands first.
+    holdFolderless = null;
+    folderlessRows = [chat("fl-new")];
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.folderlessIds).toEqual(["fl-new"]));
+
+    // The held older read lands last and must be dropped.
+    await act(async () => {
+      releaseOld();
+      await gate;
+    });
+    await settle();
+    expect(result.current.folderlessIds).toEqual(["fl-new"]);
+    expect(result.current.folderlessChats.map((c) => c.id)).toEqual(["fl-new"]);
   });
 });
 

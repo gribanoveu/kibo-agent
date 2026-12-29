@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { jsonError, mergeHooks, mergeMcp } from "../lib/configSnippets";
-import { ConfigFileEditor } from "../components/ConfigFileEditor";
+import { ConfigFileEditor } from "../components/config/ConfigFileEditor";
 import { IS_MAC } from "../lib/shortcuts";
 
 const MOD = IS_MAC ? { metaKey: true } : { ctrlKey: true };

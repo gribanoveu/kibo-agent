@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::domain::settings::AppDirError;
+use crate::domain::ui::settings::AppDirError;
 
 /// The app directory. Not created — see [`ensure`].
 #[cfg(not(test))]

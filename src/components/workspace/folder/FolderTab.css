@@ -1,0 +1,91 @@
+/* The left of the line under the composer. */
+.folder-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* The folder and the branch give way first, down to their icons. */
+.folder-tab .dropdown-wrap {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.folder-tab .chip {
+  max-width: 100%;
+  color: var(--text-faint);
+}
+.folder-tab .chip:hover,
+.folder-tab .chip.open {
+  color: var(--text);
+}
+.folder-tab .chip-label {
+  display: flex;
+  max-width: 240px;
+}
+.folder-tab-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.folder-tab-name svg {
+  flex: none;
+}
+/* Open in a worktree: said on the folder itself, where it is read before sending. */
+.folder-tab-name.in-worktree > svg {
+  color: var(--accent);
+}
+.folder-tab-tag {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+  color: var(--accent);
+}
+.folder-tab-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* No folder yet: the one thing to do before sending, so it reads as an action. */
+.folder-tab.no-folder .chip {
+  color: var(--accent);
+}
+.folder-tab-branch {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+.folder-tab-branch svg {
+  flex: none;
+}
+/* Started without a project folder: opens the session directory in the file manager. */
+.folder-tab-reveal {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  font: inherit;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.folder-tab-reveal:hover {
+  color: var(--text);
+}
+.folder-tab-branch span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

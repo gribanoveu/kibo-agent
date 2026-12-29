@@ -1,8 +1,8 @@
-import { t, type MessageKey, type PluralBase } from "./i18n";
-import type { ApprovalMode, ChatUsage, Checkpoint, ContextUsage, FileChange, MissCause, Outcome, PendingToolCall, TurnEvent } from "./chat";
-import type { ImagePart } from "./images";
-import type { McpAnswer, McpQuestion } from "./mcp";
-import type { ProcessInfo } from "./processes";
+import { t, type MessageKey, type PluralBase } from "./ui/i18n";
+import type { ApprovalMode, ChatUsage, Checkpoint, ContextUsage, FileChange, MissCause, Outcome, PendingToolCall, TurnEvent } from "./chat/chat";
+import type { ImagePart } from "./chat/images";
+import type { McpAnswer, McpQuestion } from "./config/mcp";
+import type { ProcessInfo } from "./agents/processes";
 
 // The transcript, assembled from one ordered stream of events.
 //
@@ -13,6 +13,14 @@ import type { ProcessInfo } from "./processes";
 // of tool items with an expandable detail, and an approval card.
 
 export type ToolStatus = "running" | "done" | "failed";
+
+export type CanvasComment = {
+  frame: string;
+  selector: string;
+  version?: number;
+  comment: string;
+  number: number;
+};
 
 export type Block =
   | {
@@ -29,6 +37,9 @@ export type Block =
       /** The element of a Prototype chat's page it is about — its selector,
           shown on the bubble; the model was sent its HTML too (`sent`). */
       element?: string;
+      canvasComments?: CanvasComment[];
+      /** Linked only on successful completion, never to intermediate tool narration. */
+      canvasReplyId?: string;
       /** How long the agent worked on this message, in ms — its own time,
           not the time spent waiting on an approval. Saved with the chat. */
       workedMs?: number;
@@ -45,6 +56,8 @@ export type Block =
       started on its own, in the window's transcript (`beginAdopted`) and in
       the record the backend saves when no window took the turn. */
   | { kind: "processEnded"; id: string; process: ProcessInfo }
+  /** A Kafka wait ended — the same card, under the same notice. */
+  | { kind: "waitEnded"; id: string; wait: WaitEndedView }
   /** A Prototype chat's folder put back to version `from`, now kept as `version`;
       `before` is the version the folder was kept as first, when it had changed. */
   | { kind: "restored"; id: string; from: number; version: number; before: number | null }
@@ -153,8 +166,25 @@ export function liveSpeed(state: TurnState, now: number): number | null {
  */
 export const WOKEN = "ui.chat.woken";
 
+/** How a Kafka wait ended. Mirrors `domain::pages::kafka::WaitOutcome`. */
+export type WaitOutcomeView =
+  | { kind: "arrived"; partition: number; offset: number; key: string | null }
+  | { kind: "timedOut" }
+  | { kind: "failed"; reason: string };
+
+/** A Kafka wait that ended. Mirrors `domain::pages::kafka::WaitEnded`. */
+export type WaitEndedView = {
+  chat: string;
+  id: string;
+  topic: string;
+  key: string | null;
+  seconds: number;
+  starting: [number, number][];
+  outcome: WaitOutcomeView;
+};
+
 /** What finished, as the backend names it in the offer of a turn. */
-export type WokenSubject = "helpers" | "processes" | "both" | "moved";
+export type WokenSubject = "helpers" | "processes" | "waits" | "both" | "moved";
 
 /** What a turn nobody asked for says it was woken by. */
 export type WokenNotice = {
@@ -162,6 +192,8 @@ export type WokenNotice = {
   count: number;
   /** The processes that ended: a card of each goes under the notice. */
   processes?: ProcessInfo[];
+  /** The Kafka waits that ended: a card of each goes under the notice too. */
+  waits?: WaitEndedView[];
 };
 
 /**
@@ -172,6 +204,8 @@ export function wokenCode(subject: WokenSubject): MessageKey | PluralBase {
   switch (subject) {
     case "processes":
       return "ui.chat.wokenProcess";
+    case "waits":
+      return "ui.chat.wokenWait";
     case "both":
       return "ui.chat.wokenMixed";
     case "moved":
@@ -182,12 +216,12 @@ export function wokenCode(subject: WokenSubject): MessageKey | PluralBase {
 }
 
 /** What opens a turn: the user's question, or the notice of one nobody asked for. */
-function opensTurn(block: Block): boolean {
+export function opensTurn(block: Block): boolean {
   return block.kind === "user" || (block.kind === "notice" && WOKEN_NOTICES.includes(block.code as MessageKey | PluralBase));
 }
 
 /** Every notice a turn nobody asked for may open with. */
-const WOKEN_NOTICES: (MessageKey | PluralBase)[] = [WOKEN, "ui.chat.wokenProcess", "ui.chat.wokenMixed", "ui.chat.wokenWorktree"];
+const WOKEN_NOTICES: (MessageKey | PluralBase)[] = [WOKEN, "ui.chat.wokenProcess", "ui.chat.wokenWait", "ui.chat.wokenMixed", "ui.chat.wokenWorktree"];
 
 /**
  * Stops the clock: the time since `runningSince` is added to the message that
@@ -245,9 +279,14 @@ export function beginAdopted(state: TurnState, notice: WokenNotice = { subject: 
   );
   // What the turn was told about, under the line that says why it spoke.
   const from = opened.blocks.length;
+  const waits = notice.waits ?? [];
   return {
     ...opened,
-    blocks: [...opened.blocks, ...processes.map((process, at) => ({ kind: "processEnded" as const, id: `ended:${from + at}`, process }))],
+    blocks: [
+      ...opened.blocks,
+      ...processes.map((process, at) => ({ kind: "processEnded" as const, id: `ended:${from + at}`, process })),
+      ...waits.map((wait, at) => ({ kind: "waitEnded" as const, id: `waited:${from + processes.length + at}`, wait })),
+    ],
   };
 }
 
@@ -293,6 +332,7 @@ export function appendUserMessage(
   sent?: string,
   images: ImagePart[] = [],
   element?: string,
+  canvasComments?: CanvasComment[],
 ): TurnState {
   return {
     ...state,
@@ -316,6 +356,7 @@ export function appendUserMessage(
         ...(sent !== undefined && sent !== text && { sent }),
         ...(images.length > 0 && { images }),
         ...(element && { element }),
+        ...(canvasComments?.length && { canvasComments }),
       },
     ],
   };
@@ -364,12 +405,24 @@ function hookNotice({ event, message, blocked }: { event: string; message: strin
   }
 }
 
+/** Old records kept a command's whole live output; the stream now caps it.
+    A reopened flood costs what a fresh one does: a head and a tail. The
+    settled result is the authoritative text anyway — this is what a command
+    moved to the background, and a helper's steps, are read from. */
+const OUTPUT_HEAD = 10_000;
+const OUTPUT_TAIL = 20_000;
+
+function fitOutput(block: Block): Block {
+  if (block.kind !== "tool" || block.output.length <= OUTPUT_HEAD + OUTPUT_TAIL) return block;
+  return { ...block, output: `${block.output.slice(0, OUTPUT_HEAD)}\n…\n${block.output.slice(-OUTPUT_TAIL)}` };
+}
+
 /** A conversation reopened from disk: its transcript, and nothing in flight.
     A card left in the record is not in flight either — the question was the
     old window's, and it is drawn again only with a checkpoint to answer it
     (`PausedCard`). */
 export function restoredTurn(blocks: Block[]): TurnState {
-  return { ...emptyTurn(), blocks: blocks.filter((block) => block.kind !== "approval"), status: "done" };
+  return { ...emptyTurn(), blocks: blocks.filter((block) => block.kind !== "approval").map(fitOutput), status: "done" };
 }
 
 /**
@@ -450,7 +503,21 @@ export function acceptOutcome(state: TurnState, outcome: Outcome, now = Date.now
     retrying: null,
   };
   const rounds = outcome.value.limitReached;
-  return rounds ? appendNotice(ended, { code: "ui.chat.stopped_at_limit", count: rounds }) : ended;
+  if (rounds) return appendNotice(ended, { code: "ui.chat.stopped_at_limit", count: rounds });
+  if (outcome.status !== "done" || !outcome.value.text) return ended;
+  const start = ended.blocks.map(opensTurn).lastIndexOf(true);
+  const user = ended.blocks[start];
+  if (user?.kind === "user" && user.canvasComments?.length) {
+    for (let i = ended.blocks.length - 1; i > start; i--) {
+      const block = ended.blocks[i];
+      if (block.kind === "tool") break;
+      if (block.kind === "message") {
+        if (block.text === outcome.value.text) return replace(ended, user, { ...user, canvasReplyId: block.id });
+        break;
+      }
+    }
+  }
+  return ended;
 }
 
 /** Removes the pause once it has been answered, so the card does not linger. */

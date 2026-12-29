@@ -5,7 +5,7 @@ down to Russian and English**. It is the only embedding model: nothing is sent t
 remote service to be indexed. Files live in
 `src-tauri/models/potion-multilingual-128M-int8-ru-en/`, are packaged with the app through
 `bundle.resources` in `tauri.conf.json`, and are loaded by
-`src-tauri/src/infra/local_embeddings.rs`.
+`src-tauri/src/infra/llm/local_embeddings.rs`.
 
 `model.safetensors` and `tokenizer.json` are Git LFS objects — `git lfs pull` after a
 clone. Without it the tests fail and say so (`EmbeddingError::LfsPointer`), rather than
@@ -71,7 +71,7 @@ After regenerating, confirm:
 3. Installer size and `cargo build --release` link time.
 
 If the new weights move vectors, change `LOCAL_MODEL_ID` in
-`src-tauri/src/domain/embeddings.rs`: old vectors then sit under a name nothing asks
+`src-tauri/src/domain/workspace/embeddings.rs`: old vectors then sit under a name nothing asks
 for and are rebuilt, rather than compared against new ones.
 
 ## Proposed, not done: keep only the tokens real text uses

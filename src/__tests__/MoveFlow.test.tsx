@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 
 // The app side of the flow "move a chat into a folder made for it": real
 // hooks, real Sidebar, invoke mocked at the IPC boundary the way the backend
@@ -19,6 +19,8 @@ mock.module("@tauri-apps/api/core", () => ({
     switch (command) {
       case "chat_list":
         return Promise.resolve(chats.map((c) => ({ ...c })));
+      case "chat_list_folderless":
+        return Promise.resolve([]);
       case "chat_group_list":
         return Promise.resolve(groups.map((g) => ({ ...g })));
       case "chat_group_create": {
@@ -41,12 +43,15 @@ mock.module("@tauri-apps/api/app", () => ({ getVersion: async () => "9.9.9-1" })
 
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { Sidebar } from "../components/Sidebar";
+import { Sidebar } from "../components/window/Sidebar";
 import { PAGES } from "../components/pages";
-import { useChatHistory } from "../hooks/useChatHistory";
-import { useChatGroups } from "../hooks/useChatGroups";
+import { useChatHistory } from "../hooks/chat/useChatHistory";
+import { useChatGroups } from "../hooks/chat/useChatGroups";
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 /** App.tsx's wiring, minus the rest of the app. */
 function Harness({ agentMode }: { agentMode: boolean }) {
@@ -55,7 +60,7 @@ function Harness({ agentMode }: { agentMode: boolean }) {
   const chatGroups = useChatGroups(agentMode ? "projects" : "chat");
   const [, setToast] = useState<string | null>(null);
   return (
-    <Sidebar
+    <Sidebar historyOpen onHistory={() => {}}
       mode="agent"
       onMode={() => {}}
       pages={PAGES}

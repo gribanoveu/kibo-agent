@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 import { render } from "@testing-library/react";
 import { emptyTurn } from "../lib/chatTurnReducer";
 
@@ -16,8 +16,11 @@ mock.module("@tauri-apps/api/window", () => ({
 mock.module("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
-const { PlainChat } = await import("../components/PlainChat");
+const { PlainChat } = await import("../components/chat/PlainChat");
 
 type Chat = Parameters<typeof PlainChat>[0]["chat"];
 type Kube = Parameters<typeof PlainChat>[0]["kube"];
@@ -69,8 +72,9 @@ describe("the context ring in Chat mode", () => {
     screenWith(true);
     const meter = document.querySelector(".plain-meter");
     expect(meter).toBeTruthy();
-    // With the other numbers of the turn — the model, the balance — as in the
-    // agent's box (Composer.tsx), not among the controls that write and send.
+    // With the other numbers of the turn — the model, and in its panel the
+    // provider's limit — as in the agent's box (Composer.tsx), not among the
+    // controls that write and send.
     expect(meter?.parentElement?.className).toContain("plain-tab");
     expect(document.querySelector(".plain-composer-bar .plain-meter")).toBeNull();
   });

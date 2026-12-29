@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { FolderListing, TreeEntry } from "../lib/fileTree";
+import type { FolderListing, TreeEntry } from "../lib/workspace/fileTree";
 
 // The Files tab's folder tree: one folder read at a time as it is unfolded,
 // git's marks on each entry, and every unfolded folder read again when the
@@ -45,7 +45,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { FilesPanel } = await import("../components/FilesPanel");
+const { FilesPanel } = await import("../components/workspace/files/FilesPanel");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {

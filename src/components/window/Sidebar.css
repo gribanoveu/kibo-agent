@@ -1,0 +1,991 @@
+/* Keep the project rail independent of the width of the history dialog. */
+.sidebar {
+  flex: 0 0 228px;
+  min-width: 0;
+  position: relative;
+  background: var(--bg-box);
+  border-right: var(--gutter) solid var(--border-soft);
+  border-radius: var(--radius-panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sidebar-top {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+  /* The mode switch starts at the top of the expanded sidebar: the bar above
+     is the title's, and the tray needs no air between them. */
+  padding: 0 10px 10px;
+  overflow-x: clip;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.sidebar-top > * {
+  flex: none;
+}
+.window.compact-sidebar .sidebar {
+  flex-basis: 58px;
+}
+.window.compact-sidebar .sidebar-top {
+  align-items: center;
+  padding: 0 4px 10px;
+  scrollbar-width: none;
+}
+
+/* The chats' search: the mode's list, narrowed as it is typed. */
+.sidebar-search {
+  flex: 0 0 100%;
+  /* The field's own content — its input's intrinsic width — is wider than a
+     narrow rail, and as a flex item's automatic minimum that would hold the
+     field past the panel's edge instead of letting it follow the 100%. */
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control);
+  padding: 0 10px;
+  background: var(--bg-field);
+  border-radius: var(--radius-md);
+  color: var(--text-box-hint);
+  border: 1px solid var(--border-field);
+}
+.sidebar-search:focus-within {
+  border-color: var(--border-box-focus);
+  background: var(--bg-panel);
+}
+.sidebar-search svg {
+  flex: none;
+}
+/* The field's own content: the magnifier and the input answer a click
+   anywhere on them, as a field did when the whole of it was a label. */
+.sidebar-search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: text;
+}
+.sidebar-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-md);
+}
+
+/* The modes: one segment each, on a tray; on the rail, a column of icons. */
+.mode-switch {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-panel-soft);
+  border-radius: var(--radius-md);
+}
+/* The pages: a list, drawn as the chats below are. */
+.sidebar-pages {
+  flex-direction: column;
+  padding: 0;
+  background: none;
+}
+.window.compact-sidebar .mode-switch {
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  background: none;
+}
+/* The folded rail keeps the tray as a vertical switch: the same raised segment
+   on the same tray as the open one, turned upright. Without the tray the raised
+   segment read as a lone floating chip on the sidebar, not as one of a choice. */
+.window.compact-sidebar .mode-switch:not(.sidebar-pages) {
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-panel-soft);
+  border-radius: var(--radius-md);
+}
+/* At icon size the chosen mode says itself in the accent, not in a half tint. */
+.window.compact-sidebar .mode-switch:not(.sidebar-pages) .mode-opt.active svg {
+  color: var(--accent);
+}
+.mode-opt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: var(--control);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mode-opt:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+/* A tint of the accent, not the grey of the open chat below: the two
+   selections in the sidebar read as different kinds. */
+.mode-opt.active,
+.mode-opt.active:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.mode-opt.active svg {
+  color: var(--accent);
+}
+.mode-opt svg {
+  flex: none;
+}
+/* A mode is where the work happens: the one in use stands up off its tray. */
+.mode-switch:not(.sidebar-pages) .mode-opt {
+  flex: 1;
+  justify-content: center;
+  height: var(--control-sm);
+  /* Narrow rail: the two share the panel, and a label too long for its half is
+     cut at the frame rather than pushing the pair past the edge. */
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-box-hint);
+}
+/* A segment the pointer is over pays its way without pinching the pill: the
+   one in use is already saying what it is. */
+.mode-switch:not(.sidebar-pages) .mode-opt:not(.active):hover {
+  background: color-mix(in srgb, var(--bg-panel) 55%, transparent);
+  color: var(--text);
+}
+.mode-switch:not(.sidebar-pages) .mode-opt.active {
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-raised);
+  color: var(--text);
+}
+/* The icon sits with the accent rather than in it: enough to belong to the
+   chosen mode, grey enough not to shout beside the word. */
+.mode-switch:not(.sidebar-pages) .mode-opt.active svg {
+  color: color-mix(in srgb, var(--accent) 50%, var(--text-dim));
+}
+.sidebar-pages .mode-opt {
+  height: var(--control);
+}
+.sidebar-pages .mode-opt svg {
+  color: var(--text-box-hint);
+}
+.sidebar-pages .mode-opt.active svg {
+  color: var(--accent);
+}
+/* A group of pages under one head that opens them: the head is a Dropdown
+   row (Dropdown.css). */
+.sidebar-pages-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sidebar-pages-group > .dropdown-wrap {
+  width: 100%;
+}
+/* On the rail the head stays — one square icon that opens the same menu
+   beside it, as tall as the rows around it — rather than a row per page;
+   its tooltip names the pages, as the rail's other rows do. */
+.window.compact-sidebar .sidebar-pages-group > .dropdown-wrap {
+  width: auto;
+}
+.window.compact-sidebar .sidebar-pages .chip.row {
+  width: var(--control);
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+.window.compact-sidebar .sidebar-pages .chip.row .chip-chev {
+  display: none;
+}
+.mode-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  color: var(--text-dim);
+}
+.sidebar-pages-head {
+  flex: none;
+  box-sizing: border-box;
+  /* The heading alone parts the pages from the modes: a rule as well would
+     cut the block in two. */
+  margin-top: 10px;
+  padding: 0 8px 2px;
+  color: var(--text-box-hint);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+/* On the rail, with no words to show, the heading is a line between the two groups. */
+.window.compact-sidebar .sidebar-pages-head {
+  flex: none;
+  width: 28px;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border-soft);
+  overflow: hidden;
+}
+.window.compact-sidebar .mode-switch .mode-opt {
+  flex: none;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  justify-content: center;
+}
+.window.compact-sidebar .mode-label {
+  display: none;
+}
+
+/* The chats take what height is left and scroll in it, so the account row
+   and the first-steps card under them never leave the window. */
+.group {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 0 10px;
+  margin-top: 10px;
+  overflow-x: clip;
+  overflow-y: auto;
+}
+
+.chat {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: var(--control);
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  font-size: var(--fs-md);
+  font-family: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: var(--text-dim);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.chat svg {
+  flex: none;
+}
+.chat > svg:not(.chat-activity) {
+  color: var(--text-box-hint);
+}
+.chat span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.chat.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.chat > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+.chat .chat-activity {
+  color: var(--text-faint);
+}
+/* The pin is a filing mark like the archive icon, standing at the row's
+   right edge — the title flexes, the pin stays put. */
+.chat .chat-pin {
+  margin-left: auto;
+  color: var(--text-faint);
+}
+.chat .chat-activity-running {
+  color: var(--accent);
+  animation: chat-activity-spin 0.9s linear infinite;
+}
+.chat .chat-activity-awaiting {
+  color: var(--accent);
+}
+@keyframes chat-activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat .chat-activity-running {
+    animation: none;
+  }
+}
+
+/* The filter at the field's right end: it narrows the same list the typing
+   does, and takes the field's height rather than its own padding. */
+.sidebar-search .chip {
+  padding: 2px 4px;
+  margin-right: -4px;
+}
+/* Stays under the list's top while its day scrolls, until the next day pushes
+   it out: the list is the scroller, so the day sticks to its very top. */
+.chat-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-top: 6px;
+  padding: 4px 8px;
+  background: var(--bg-box);
+  color: var(--text-box-hint);
+  font-size: var(--fs-2xs);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  font-weight: 500;
+}
+
+/* A row is the chat and its ⋮, which shows on hover or while its menu is open. */
+.chat-row {
+  position: relative;
+}
+.chat-row > .chat-menu-wrap {
+  /* As tall as the row, centring the button whatever the font size makes it.
+     The chat's top margin collapses through the row, so the row is the chat. */
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  opacity: 0;
+}
+/* Shown on hover, to the keyboard, and while its menu is open — not for the
+   focus a click leaves on the chat (WebView2 focuses a clicked button), which
+   kept it over the title. The title leaves it room whenever it shows. */
+.chat-row:hover > .chat-menu-wrap,
+.chat-row:has(:focus-visible) > .chat-menu-wrap,
+.chat-row > .chat-menu-wrap:has(.chat-menu) {
+  opacity: 1;
+}
+.chat-row:hover > .chat,
+.chat-row:has(:focus-visible) > .chat,
+.chat-row:has(.chat-menu) > .chat {
+  padding-right: 34px;
+}
+.chat-row .chat-menu-button {
+  width: 24px;
+  height: 24px;
+}
+/* Narrower than the header's: it opens inside the sidebar. */
+.chat-row .chat-menu {
+  min-width: 150px;
+}
+.chat-row.archived > .chat:not(:hover):not(.active) {
+  color: var(--text-faint);
+}
+
+/* The sets stand above the places, and a hairline with a breath either side is
+   where one kind of thing ends and the other begins. The line belongs to the
+   sets: a search that leaves none draws neither. */
+.chat-folders {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+/* The sets of chats the user works in are what the screen is for, and they say
+   so by what is in them: their chats are read at full strength, where the
+   places below stay the list's secondary colour. No surface and no card — a set
+   is a stretch of the list, not a box laid over it, and the space between two
+   of them is the whole of the separation. */
+.chat-folder + .chat-folder {
+  margin-top: 8px;
+}
+/* The head is a row of the block, not a day sticking over the list. */
+.chat-folder .chat-day {
+  position: static;
+  margin-top: 0;
+  background: none;
+}
+/* A chat inside a set is the day's work, not a place's archive. */
+.chat-folder .chat {
+  color: var(--text);
+}
+
+/* A chat folder is an item of the list, not a label over it: a row in the
+   list's own type — normal case, a glyph of its own, the count at its end in
+   the secondary colour — while the caps stay for the group labels (Chats,
+   Projects) and the days. In Apple's sidebars and in Linear's the header is
+   the whole of the separation. */
+.chat-folder-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 0;
+}
+/* The same ⋮ the chat rows wear: same size, same right edge, the dots land
+   on the same line down the column. */
+.chat-folder-head .chat-menu-button {
+  width: 24px;
+  height: 24px;
+}
+.chat-folder-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  height: var(--control);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  /* The item's own type, not the day's caps: a folder holds chats. */
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+  /* A button centres its text by default; a row of the list starts at its edge,
+     as a chat's does. */
+  text-align: left;
+  cursor: pointer;
+}
+.chat-folder-toggle:hover {
+  background: var(--bg-hover);
+}
+.chat-folder-toggle svg {
+  flex: none;
+  color: var(--text-faint);
+}
+/* The collapse chevron stands at the row's end, past the name. */
+.chat-folder-toggle .chat-folder-chev {
+  transition: transform 0.15s ease;
+}
+.chat-folder-toggle .chat-folder-chev.chat-folder-open {
+  transform: rotate(90deg);
+}
+.chat-folder-name {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The stack that says a set, where a place's head below has none. */
+.chat-folder-icon {
+  flex: none;
+  color: var(--text-faint);
+}
+.chat-folder-empty {
+  padding: 4px 12px 6px;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+
+.chat-workspace-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.chat-workspace-new:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+/* The open folders under the sets: the rule above them is where the day's work
+   ends and the places begin, and their chats stay the list's secondary colour. */
+.chat-folders + .chat-section {
+  margin-top: 8px;
+}
+
+/* An open folder's section (F-8.6): its name, a new chat in it, its ⋮. */
+.chat-section + .chat-section {
+  margin-top: 10px;
+}
+.chat-folder:has(.chat-folder-toggle[aria-expanded="false"]) + .chat-folder,
+.chat-section:has(.chat-workspace-toggle[aria-expanded="false"]) + .chat-section {
+  margin-top: 4px;
+}
+.chat-workspace-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--control);
+  padding: 0 4px 0 4px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.chat-workspace-head.active {
+  color: var(--text);
+}
+.chat-workspace-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.chat-workspace-toggle:hover {
+  color: var(--text);
+}
+.chat-workspace-chev {
+  flex: none;
+  color: var(--text-faint);
+  transition: transform 0.15s ease;
+}
+.chat-workspace-chev.chat-workspace-open {
+  transform: rotate(90deg);
+}
+.chat-workspace-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.chat-workspace-of {
+  color: var(--text-box-hint);
+}
+.chat-workspace-head .chat-menu-button {
+  width: 24px;
+  height: 24px;
+}
+
+/* The folder-name field and the refusal, kept in the dialog. */
+.sidebar-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.sidebar-field input {
+  height: var(--control);
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-box);
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-family: inherit;
+}
+.sidebar-field-error {
+  margin: 8px 0 0;
+  color: var(--red);
+  font-size: var(--fs-sm);
+}
+
+.sidebar-delete-text {
+  margin: 0;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+/* As many columns as fit, three at most; a group is never split across two. */
+.sidebar-shortcut-groups {
+  columns: 3 240px;
+  column-gap: 28px;
+}
+.sidebar-shortcuts {
+  break-inside: avoid;
+  margin-bottom: 16px;
+}
+.sidebar-shortcuts:last-child {
+  margin-bottom: 0;
+}
+.sidebar-shortcuts h3 {
+  margin: 0 0 4px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-faint);
+}
+.sidebar-shortcuts dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-md);
+}
+.sidebar-shortcuts dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.sidebar-shortcuts dl > div:last-child {
+  border-bottom: 0;
+}
+.sidebar-shortcuts dt {
+  color: var(--text-dim);
+}
+.sidebar-shortcuts dd {
+  margin: 0;
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+.sidebar-shortcuts .combo {
+  display: flex;
+  gap: 4px;
+}
+.sidebar-shortcuts kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-bubble);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1;
+  color: var(--text);
+}
+
+.sidebar-bottom {
+  flex: none;
+  margin-top: auto;
+  padding: 4px 10px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.window.compact-sidebar .sidebar-bottom {
+  flex-direction: column;
+  padding: 4px 0;
+}
+
+.user-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.window.compact-sidebar .user-wrap {
+  flex: none;
+  width: auto;
+}
+.user {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: var(--control);
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-md);
+}
+.user-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+.user:hover,
+.user.open {
+  background: var(--bg-hover);
+}
+.user .meta {
+  flex: 1;
+  text-align: left;
+}
+/* Collapsed rail: the avatar button becomes a square icon like the ones above it. */
+.window.compact-sidebar .user {
+  width: var(--control);
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+}
+.window.compact-sidebar .user .meta,
+.window.compact-sidebar .user .chev {
+  display: none;
+}
+.user .chev {
+  color: var(--text-faint);
+  transition: transform 0.15s;
+}
+.user.open .chev {
+  transform: rotate(90deg);
+}
+
+.user-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  background: var(--bg-menu);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  box-shadow: var(--shadow-popover);
+  z-index: 20;
+}
+.window.compact-sidebar .user-menu {
+  left: calc(100% + 8px);
+  right: auto;
+  bottom: 0;
+  width: 196px;
+}
+.user-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+}
+.user-menu-item:hover {
+  background: var(--bg-menu-hover);
+  color: var(--text);
+}
+.user-menu-item .ico {
+  width: 16px;
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+  flex: none;
+}
+.user-menu-item:hover .ico {
+  color: var(--text-dim);
+}
+/* A release the strip is not showing here — Chat mode, a page: the dot says
+   About is where to go (`docs/71-auto-update.md`, decision 6). */
+.user-menu-dot {
+  flex: none;
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+
+/* The version and the icon that asks GitHub again share one line: About's only
+   other accent is the footer's step, so asking is a glyph (`docs/71-auto-update.md`). */
+.sidebar-about-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.sidebar-about-version {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.sidebar-about-check {
+  /* Against the row's right edge, opposite the version it asks about. */
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.sidebar-about-check:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.sidebar-about-check:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* A check in the air turns the glyph, so the press answers at once. */
+.sidebar-about-check.checking svg {
+  animation: sidebar-about-spin 900ms linear infinite;
+}
+
+@keyframes sidebar-about-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sidebar-about-note {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-dim);
+}
+
+/* The update, in About: what was released, its announcement as a list, and one
+   row of actions (`docs/71-auto-update.md`). */
+.sidebar-about-update {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.sidebar-about-update-title {
+  margin: 0 0 10px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* The released version, as the way to its page: no frame, the heading's own type. */
+.sidebar-about-title-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-about-title-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sidebar-about-notes {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 14px;
+  padding-left: 18px;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.sidebar-about-notes li::marker {
+  color: var(--text-faint);
+}
+
+/* The release's opener, in bold: brighter than the line that explains it. */
+.sidebar-about-notes strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sidebar-about-progress {
+  display: flex;
+  flex: 1 1 120px;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+
+.sidebar-about-progress-bar {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* Chat mode's history: the sidebar's own list, under the modes and pages,
+   taking the height left — the search stays on top, only the chats scroll. */
+.sidebar-history {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px;
+}
+.sidebar-history .sidebar-search {
+  flex: none;
+}
+.sidebar-history .group {
+  padding: 0;
+}
+/* The folded rail has no room for a list: the title bar's history button opens
+   it over the chat there. */
+.window.compact-sidebar .sidebar-history {
+  display: none;
+}
+/* Row menus are portalled to the body at 30. Confirmation dialogs sit above both. */
+.history-layer .modal-backdrop {
+  z-index: 25;
+}
+.history-layer .modal {
+  width: min(540px, 100%);
+}
+.history-layer .modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: min(62vh, 550px);
+  padding: 12px;
+}
+.history-layer .sidebar-search {
+  flex: none;
+}
+.history-layer .group {
+  padding: 0;
+}
+.history-scope {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--bg-active);
+  border: none;
+  border-radius: var(--radius-sm);
+  margin-bottom: 8px;
+  padding: 4px 8px;
+}

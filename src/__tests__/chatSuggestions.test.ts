@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { greetingsAt, pickSuggestions } from "../lib/chatSuggestions";
+import { greetingsAt, pickSuggestions } from "../lib/chat/chatSuggestions";
 
 // The empty chat's greeting: one of the hour's, picked without repeats.
 

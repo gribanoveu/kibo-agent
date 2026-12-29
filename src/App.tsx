@@ -1,102 +1,103 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Sidebar } from "./components/Sidebar";
-import { ChatPanel } from "./components/ChatPanel";
-import { UpdateNotice } from "./components/UpdateNotice";
-import { AgentSheet } from "./components/AgentSheet";
-import { PlanSheet } from "./components/PlanSheet";
-import { RuleSheet } from "./components/RuleSheet";
-import { SkillSheet } from "./components/SkillSheet";
-import { Composer } from "./components/Composer";
-import { UsageGlance } from "./components/UsageGlance";
-import { ProviderBalance } from "./components/ProviderBalance";
-import { PlainChat } from "./components/PlainChat";
-import { StartBackdrop } from "./components/StartBackdrop";
-import { FolderTab } from "./components/FolderTab";
-import { AsidePanel } from "./components/AsidePanel";
-import { PrototypePreview } from "./components/PrototypePreview";
-import { FileViewer } from "./components/FileViewer";
+import { Activity, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Sidebar } from "./components/window/Sidebar";
+import { ChatPanel } from "./components/chat/thread/ChatPanel";
+import { UpdateNotice } from "./components/window/UpdateNotice";
+import { AgentSheet } from "./components/agents/AgentSheet";
+import { PlanSheet } from "./components/chat/plan/PlanSheet";
+import { RuleSheet } from "./components/config/RuleSheet";
+import { SkillSheet } from "./components/config/SkillSheet";
+import { Composer } from "./components/chat/composer/Composer";
+import { UsageGlance } from "./components/usage/UsageGlance";
+import { PlainChat } from "./components/chat/PlainChat";
+import { StartBackdrop } from "./components/onboarding/StartBackdrop";
+import { FolderTab } from "./components/workspace/folder/FolderTab";
+import { AsidePanel } from "./components/window/AsidePanel";
+import { PrototypePreview } from "./components/pages/artifacts/PrototypePreview";
+import { FileViewer } from "./components/workspace/files/FileViewer";
 import { PANES, type PaneContext } from "./components/panes";
-import { Modal } from "./components/Modal";
-import { type SettingsSection } from "./components/Settings";
-import { SettingsDialog } from "./components/SettingsDialog";
-import { ToolLog } from "./components/ToolLog";
-import { McpConfigDialog } from "./components/McpConfigDialog";
-import { HooksConfigDialog } from "./components/HooksConfigDialog";
-import { PanelResizeHandle } from "./components/PanelResizeHandle";
-import { Columns } from "./components/Columns";
+import { Modal } from "./components/ui/Modal";
+import { type SettingsSection } from "./components/settings/Settings";
+import { SettingsDialog } from "./components/settings/SettingsDialog";
+import { ToolLog } from "./components/chat/cards/ToolLog";
+import { McpConfigDialog } from "./components/config/McpConfigDialog";
+import { HooksConfigDialog } from "./components/config/HooksConfigDialog";
+import { PanelResizeHandle } from "./components/ui/PanelResizeHandle";
+import { Columns } from "./components/ui/Columns";
 import { pagesShown, type PageDef } from "./components/pages";
-import { useFeatures } from "./hooks/useFeatures";
-import { usePages } from "./hooks/usePages";
-import { useDocks } from "./hooks/useDocks";
-import { useConfigDialogs } from "./hooks/useConfigDialogs";
-import { useSidebarActions } from "./hooks/useSidebarActions";
-import { useChatRouting } from "./hooks/useChatRouting";
-import { useComposerCommands } from "./hooks/useComposerCommands";
-import { ChatSwitcher } from "./components/ChatSwitcher";
-import { Toast } from "./components/Toast";
-import { PanelLeft, SquarePen } from "lucide-react";
-import { Titlebar } from "./components/Titlebar";
+import { useFeatures } from "./hooks/pages/catalog/useFeatures";
+import { usePages } from "./hooks/pages/usePages";
+import { useDocks } from "./hooks/window/useDocks";
+import { useConfigDialogs } from "./hooks/config/useConfigDialogs";
+import { useSidebarActions } from "./hooks/chat/useSidebarActions";
+import { useChatRouting } from "./hooks/chat/useChatRouting";
+import { useComposerCommands } from "./hooks/chat/useComposerCommands";
+import { ChatSwitcher } from "./components/chat/ChatSwitcher";
+import { Toast } from "./components/ui/Toast";
+import { History, PanelLeft, Plus } from "./components/icons";
+import { Titlebar } from "./components/window/Titlebar";
 import { shortcutText } from "./lib/shortcuts";
-import { useAgentTurn } from "./hooks/useAgentTurn";
-import { usePlainChat } from "./hooks/usePlainChat";
-import { usePrototypePreview } from "./hooks/usePrototypePreview";
-import { useChatHistory } from "./hooks/useChatHistory";
-import { useChatGroups } from "./hooks/useChatGroups";
-import { modelChoices, useLlmSettings } from "./hooks/useLlmSettings";
-import { useUiLanguage } from "./hooks/useUiLanguage";
-import { useKubeconfigs } from "./hooks/useKubeconfigs";
-import { useWorkspace } from "./hooks/useWorkspace";
-import { useOnboarding } from "./hooks/useOnboarding";
-import { Onboarding } from "./components/Onboarding";
-import { Tour } from "./components/Tour";
-import { useIndexStatus } from "./hooks/useIndexStatus";
-import { useAppUpdate } from "./hooks/useAppUpdate";
-import { useMcp } from "./hooks/useMcp";
-import { useHooks } from "./hooks/useHooks";
-import { useSkills } from "./hooks/useSkills";
-import { useToolLog } from "./hooks/useToolLog";
-import { t, useT } from "./lib/i18n";
-import { usePanelSizes } from "./hooks/usePanelSizes";
-import { sideOf, useTheme } from "./hooks/useTheme";
-import { useChatFontSize } from "./hooks/useChatFontSize";
-import { useGitBranch, useWorktreeOf } from "./hooks/useGitBranch";
-import { useChangeTotals } from "./hooks/useChangeTotals";
-import { useToast } from "./hooks/useToast";
-import { nativeFrame, windowsFrame } from "./lib/window";
-import { useBackendSetting } from "./hooks/useBackendSetting";
-import { useApprovalMemory } from "./hooks/useApprovalMemory";
-import { useFolderConversation } from "./hooks/useFolderConversation";
-import { chatDraftKey, forgetChatDraft } from "./hooks/useChatDraft";
-import { useTurnAlerts } from "./hooks/useTurnAlerts";
-import { useRunningProcesses } from "./hooks/useProcesses";
-import { DEFAULT_ALERTS, isAlertPrefs } from "./lib/attention";
-import { isBoolean, useStoredState } from "./hooks/useStoredState";
+import { useAgentTurn } from "./hooks/chat/useAgentTurn";
+import { usePlainChat } from "./hooks/chat/usePlainChat";
+import { usePrototypePreview } from "./hooks/pages/artifacts/usePrototypePreview";
+import { useChatHistory } from "./hooks/chat/useChatHistory";
+import { useChatGroups } from "./hooks/chat/useChatGroups";
+import { modelChoices, useLlmSettings } from "./hooks/settings/useLlmSettings";
+import { useUiLanguage } from "./hooks/settings/useUiLanguage";
+import { useKubeconfigs } from "./hooks/pages/kube/useKubeconfigs";
+import { useWorkspace } from "./hooks/workspace/useWorkspace";
+import { useOnboarding } from "./hooks/onboarding/useOnboarding";
+import { Onboarding } from "./components/onboarding/Onboarding";
+import { Tour } from "./components/onboarding/Tour";
+import { useIndexStatus } from "./hooks/workspace/useIndexStatus";
+import { useAppUpdate } from "./hooks/window/useAppUpdate";
+import { useMcp } from "./hooks/config/useMcp";
+import { useHooks } from "./hooks/config/useHooks";
+import { useSkills } from "./hooks/config/useSkills";
+import { useToolLog } from "./hooks/chat/useToolLog";
+import { errorText, t, useT } from "./lib/ui/i18n";
+import { usePanelSizes } from "./hooks/window/usePanelSizes";
+import { sideOf, useTheme } from "./hooks/settings/useTheme";
+import { useChatFontSize } from "./hooks/settings/useChatFontSize";
+import { useGitBranch, useWorktreeOf } from "./hooks/workspace/useGitBranch";
+import { useChangeTotals } from "./hooks/workspace/useChangeTotals";
+import { useToast } from "./hooks/ui/useToast";
+import { nativeFrame, windowsFrame } from "./lib/window/window";
+import { useBackendSetting } from "./hooks/settings/useBackendSetting";
+import { useApprovalMemory } from "./hooks/chat/useApprovalMemory";
+import { useFolderConversation } from "./hooks/chat/useFolderConversation";
+import { chatDraftKey, forgetChatDraft } from "./hooks/chat/useChatDraft";
+import { forgetKeptPictures } from "./hooks/chat/useAttachments";
+import { useTurnAlerts } from "./hooks/chat/useTurnAlerts";
+import { useRunningProcesses } from "./hooks/agents/useProcesses";
+import { DEFAULT_ALERTS, isAlertPrefs } from "./lib/window/attention";
+import { isBoolean, useStoredState } from "./hooks/ui/useStoredState";
 import { removeHook, removeMcpServer } from "./lib/configEntries";
-import { togglePane, toggleTerminal } from "./lib/docks";
-import { useShortcuts } from "./hooks/useShortcuts";
-import { type ApprovalMode, type ConversationMode, getConversationMode, type PendingToolCall, previewCalls, setConversationMode } from "./lib/chat";
-import type { ImagePart } from "./lib/images";
-import { type ChatSummary } from "./lib/savedChats";
-import { DEFAULT_TURN_LIMITS, policyProvider } from "./lib/settings";
+import { togglePane, toggleTerminal } from "./lib/window/docks";
+import { useShortcuts } from "./hooks/ui/useShortcuts";
+import { type ApprovalMode, type ConversationMode, getConversationMode, type PendingToolCall, previewCalls, setConversationMode } from "./lib/chat/chat";
+import type { ImagePart } from "./lib/chat/images";
+import { type ChatSummary, revealFolderlessChat } from "./lib/chat/savedChats";
+import { isFolderlessView } from "./lib/chat/folderless";
+import { DEFAULT_TURN_LIMITS, policyProvider } from "./lib/settings/settings";
 import type { TurnState } from "./lib/chatTurnReducer";
 import { isAppMode, type AppMode } from "./types";
-import { turnsIn, useFolderSwitch } from "./hooks/useFolderSwitch";
-import { fileLink, useOpenFiles } from "./hooks/useOpenFiles";
-import type { RuleListItem, SkillListItem } from "./lib/skills";
-import { FolderSwitchDialog } from "./components/FolderSwitchDialog";
-import { FolderTrustDialog } from "./components/FolderTrustDialog";
-import { useFolderTrust } from "./hooks/useFolderTrust";
-import { useBranchPicker } from "./hooks/useBranchPicker";
-import { BranchConflictDialog } from "./components/BranchConflictDialog";
-import { useWorktreeRemoval } from "./hooks/useWorktreeRemoval";
-import { usePullRequest } from "./hooks/usePullRequest";
-import { WorktreeRemoveDialog } from "./components/WorktreeRemoveDialog";
-import { RewindDialog } from "./components/RewindDialog";
-import { useRewind } from "./hooks/useRewind";
-import { useCommandFiles } from "./hooks/useCommandFiles";
-import { useMcpPrompts } from "./hooks/useMcpPrompts";
+import { turnsIn, useFolderSwitch } from "./hooks/workspace/useFolderSwitch";
+import { fileLink, useOpenFiles } from "./hooks/workspace/useOpenFiles";
+import type { RuleListItem, SkillListItem } from "./lib/config/skills";
+import { FolderSwitchDialog } from "./components/workspace/folder/FolderSwitchDialog";
+import { FolderTrustDialog } from "./components/workspace/folder/FolderTrustDialog";
+import { useFolderTrust } from "./hooks/workspace/useFolderTrust";
+import { useBranchPicker } from "./hooks/workspace/useBranchPicker";
+import { BranchConflictDialog } from "./components/workspace/git/BranchConflictDialog";
+import { releaseWorktree, useWorktreeRemoval } from "./hooks/workspace/useWorktreeRemoval";
+import { usePullRequest } from "./hooks/workspace/usePullRequest";
+import { WorktreeRemoveDialog } from "./components/workspace/git/WorktreeRemoveDialog";
+import { RewindDialog } from "./components/chat/RewindDialog";
+import { useRewind } from "./hooks/chat/useRewind";
+import { useCommandFiles } from "./hooks/chat/useCommandFiles";
+import { useMcpPrompts } from "./hooks/chat/useMcpPrompts";
 import "./App.css";
-import type { AgentFocus } from "./lib/describeTool";
+import type { AgentFocus } from "./lib/chat/describeTool";
 
 /** The open chat's name. A chat's first turn ends before it is saved and named: its first message is its name. */
 function chatName(chats: ChatSummary[], id: string | null, turn: TurnState): string | null {
@@ -111,18 +112,23 @@ export default function App() {
   const agentMode = mode === "agent";
   // Files left, the file in the middle, the chat right: for reading and writing documents.
   const [ideLayout, setIdeLayout] = useStoredState("atlas-ide-layout", false, isBoolean);
-  const ide = agentMode && ideLayout;
+  // The tour points at the sidebar. Temporarily show it even when a
+  // previous launch left the IDE layout selected.
+  const [tourOpen, setTourOpen] = useState(false);
+  const ide = agentMode && ideLayout && !tourOpen;
   // A sidebar page in the chat's place; picking a mode or a chat leaves it.
   const features = useFeatures();
   const pages = pagesShown(features.isOn);
-  const { onPage, pageItem, keptPages, openPage, leavePage } = usePages(ide, pages);
+  const pageTabs = usePages(ide, pages);
+  const { onPage, pageItem, openPages, openPage, leavePage } = pageTabs;
   // Before Chat mode: a new chat starts at the kubeconfig picked last.
   const kube = useKubeconfigs();
   const llm = useLlmSettings();
   const uiLanguage = useUiLanguage();
   // The first-run screen: up when the settings say no provider is saved, and
   // never asked twice in one launch (docs/66-onboarding.md).
-  const onboarding = useOnboarding(llm.settings);
+  const toast = useToast();
+  const onboarding = useOnboarding(llm.settings, toast.show);
   // The first run hands the window over as the agent's: a chat mode left from
   // an earlier launch has no panel menu, folder or Overview, and the wizard
   // talks about the window the agent works in. Switched under the screen, so
@@ -130,20 +136,20 @@ export default function App() {
   useEffect(() => {
     if (onboarding.open) setMode("agent");
   }, [onboarding.open, setMode]);
-  // The window itself shown a step at a time, once, when the first run offers it.
-  const [tourOpen, setTourOpen] = useState(false);
   // Each provider's own model pin, auto resolved: the cache-miss hint compares
   // the model a turn actually sends, not the chip's display label.
   const providerModels = Object.fromEntries((llm.settings?.providers ?? []).map((p) => [p.id, p.model ?? llm.served[p.id]?.[0] ?? null]));
   // The global choice goes to the chat hooks: its pair is what a new chat's
   // first save stamps.
   const plain = usePlainChat(kube.active?.name ?? null, llm.models.current, !agentMode && !onPage, providerModels, features.isOn);
-  const prototypePreview = usePrototypePreview(plain.chatId, plain.role === "prototype" ? plain.turn.blocks : null, plain.turn.status === "running");
+  const prototypePreview = usePrototypePreview(plain.chatId, plain.role === "prototype" ? plain.turn.blocks : null,
+    plain.turn.status === "running" || plain.turn.status === "awaitingApproval");
   // Held here, not in the Changes pane: closing the pane, or moving it to the
   // other dock, would otherwise throw away a message half written. A different
   // folder is a different repository, and starts empty.
   const [commitMessage, setCommitMessage] = useState("");
   // The title bar's room for the chat's header, once it is on screen.
+  const [chatColumn, setChatColumn] = useState<HTMLElement | null>(null);
   const [headSlot, setHeadSlot] = useState<HTMLDivElement | null>(null);
   // Which background process a chat row asked the Terminal tab to show — `null`
   // for the list. The row and the tab are in different subtrees, so it passes through here.
@@ -189,7 +195,6 @@ export default function App() {
   // so these hold only what the chips read back.
   const conversation = useBackendSetting(setConversationMode, "agent" as ConversationMode, getConversationMode);
   useT();
-  const toast = useToast();
   const workspace = useWorkspace();
   const index = useIndexStatus(workspace.path);
   useEffect(() => setCommitMessage(""), [workspace.path]);
@@ -211,9 +216,9 @@ export default function App() {
   const previewShown = !agentMode && !onPage && prototypePreview.open && plain.chatId !== null;
   const viewerOpen = (agentMode && !onPage && viewer.active !== null) || previewShown;
   // The layout: what fits the window, what is shown, and the panes' own keys.
-  const { rail, tab, topHidden, bottomShown, planSheet, dockShown, docks, setDocks, openTab, toggleIde, toggleSidebar, shown, setCollapsed, hideAside, closeBottom } = useDocks({
+  const { compactSidebar, toggleCompact, historyOpen, tab, topHidden, bottomShown, planSheet, closePlan, dockShown, docks, setDocks, openTab, toggleIde, toggleHistory, shown, setHistoryOpen, hideAside, closeBottom } = useDocks({
     agentMode,
-    ideLayout,
+    ideLayout: ideLayout && !tourOpen,
     setIdeLayout,
     page: onPage,
     panes: PANES,
@@ -230,8 +235,10 @@ export default function App() {
   // Queued messages that will not be sent after all go back to the box.
   const agent = useAgentTurn({
     choice: llm.models.current,
+    agentPrompt: llm.settings?.agentPrompt,
     providerModels,
     folder: workspace.path,
+    folderlessIds: history.folderlessIds,
     onSaved: history.refresh,
     onGiveBack: giveBack,
     spentShown: agentMode && shown("overview"),
@@ -242,20 +249,28 @@ export default function App() {
   const models = modelChoices(llm.settings, llm.served, agentMode ? agent.chatModel : plain.chatModel);
   // Counted in the chat beside the turn's clock: they outlive the turn.
   const runningProcesses = useRunningProcesses(agent.chatId);
-  const approval = useApprovalMemory(agent.chatId, workspace.path, () =>
-    toast.show(t("ui.chat.auto_on")),
-  );
-  const branch = useGitBranch(workspace.path, agent.turn.status);
   const worktreeOf = useWorktreeOf(workspace.path);
-  const changeTotals = useChangeTotals(workspace.path);
-  // The branch's pull request, read once for the whole window (BB-8).
-  const pr = usePullRequest(features.isOn("pull-requests"), workspace.path);
   // A turn keeps its own folder while the window moves (F-8.7): only closing
   // that folder, or switching its branch, waits for it.
   const turnsInFolder = turnsIn(agent.chatActivity, history.folderOf);
   const folderSwitch = useFolderSwitch(turnsInFolder);
   // Getting a chat on screen and a message out of the box.
-  const { pendingChat, pendingChatOpened, selectChat, newChat, newChatIn, send, pickOffer, implement, exportOpenChat, compactNow } = useChatRouting({
+  const {
+    pendingChat,
+    pendingChatOpened,
+    selectChat,
+    newChat,
+    newChatIn,
+    newFolderlessChat,
+    folderlessDraft,
+    pickFolderlessDraft,
+    clearFolderlessDraft,
+    send,
+    pickOffer,
+    implement,
+    exportOpenChat,
+    compactNow,
+  } = useChatRouting({
     agentMode,
     agent,
     plain,
@@ -274,6 +289,21 @@ export default function App() {
     // Declared below; the closure runs on a press, long after this render.
     askWorktreeRemoval: (path) => worktreeRemoval.ask(path),
   });
+  // A folderless chat keeps its own session directory even while a project
+  // folder stays open behind it in `workspace.path`.
+  const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
+  const currentFolderless = isFolderlessView(agent.folderless, folderlessDraft, unstarted, workspace.path);
+  const shownWorkspacePath = currentFolderless ? null : workspace.path;
+  // Full access belongs to the chat it was turned on in, so a fresh chat
+  // names itself by its session key, the id it is saved under.
+  const approval = useApprovalMemory(agent.sessionKey, shownWorkspacePath, () =>
+    toast.show(t("ui.chat.auto_on")),
+    currentFolderless,
+  );
+  const branch = useGitBranch(shownWorkspacePath, agent.turn.status);
+  const changeTotals = useChangeTotals(shownWorkspacePath);
+  // The branch's pull request, read once for the whole window (BB-8).
+  const pr = usePullRequest(features.isOn("pull-requests"), shownWorkspacePath);
   // An archived chat is not where the user left off, even when it was touched last.
   useFolderConversation(
     workspace.path,
@@ -289,7 +319,7 @@ export default function App() {
   const updates = useAppUpdate();
   const [aboutSignal, setAboutSignal] = useState(0);
   // Every chat's, the ones left working in another chat or folder too.
-  const everyChat = Object.values(history.byFolder).flat();
+  const everyChat = [...Object.values(history.byFolder).flat(), ...history.folderlessChats];
   useTurnAlerts({
     turns: Object.fromEntries(
       Object.entries(agent.turns).map(([key, one]) => [
@@ -308,24 +338,33 @@ export default function App() {
   }, [agent.turn.status, plain.turn.status, llm.reload]);
   // Servers start with an Agent or Analyst turn and may stop during one.
   // Settings shows both in "Where your data goes".
-  const mcp = useMcp(shown("mcp") || shown("overview") || mcpEditing || settingsOpen, workspace.path, agent.turn.status);
+  const mcp = useMcp(shown("mcp") || shown("overview") || mcpEditing || settingsOpen, shownWorkspacePath, agent.turn.status, currentFolderless);
   const hooks = useHooks(shown("hooks") || hooksEditing || settingsOpen);
   // Settings has its own copy: which skills folders are read. The Skills
   // pane reads the same list for itself while it is open.
   const skillSources = useSkills(settingsOpen, workspace.path);
-  const commandFiles = useCommandFiles(workspace.path);
+  const commandFiles = useCommandFiles(shownWorkspacePath);
   // The folder's own commands are listed only once it is trusted.
-  const trust = useFolderTrust(workspace.path, commandFiles.reload);
-  const serverPrompts = useMcpPrompts(workspace.path, agent.turn.status);
+  const trust = useFolderTrust(shownWorkspacePath, commandFiles.reload);
+  const serverPrompts = useMcpPrompts(shownWorkspacePath, agent.turn.status, currentFolderless);
   const theme = useTheme();
   const fontSize = useChatFontSize();
-  const panels = usePanelSizes({
-    sidebar: {
-      collapsed: rail,
-      collapse: () => setCollapsed(true),
-      expand: () => setCollapsed(false),
+  const canvasKey = !agentMode && prototypePreview.open ? prototypePreview.canvasKey : null;
+  const panels = usePanelSizes({}, canvasKey);
+  // The chat column is read for two things: the tab strip over it
+  // (`setChatColumn`) and the canvas measuring its own width (`chatRef`).
+  const setChatBox = useCallback(
+    (el: HTMLElement | null) => {
+      panels.chatRef.current = el;
+      setChatColumn(el);
     },
-  });
+    [panels.chatRef],
+  );
+
+  // Agent mode's history is the modal; Chat mode's is the sidebar's own list,
+  // so there the same button and key fold it to the rail — and only with no
+  // room to unfold (a window too narrow for it) do they open the modal.
+  const historyToggle = agentMode ? toggleHistory : (toggleCompact ?? toggleHistory);
 
   // The window's own keys; a pane's key lives in `useDocks`. The first-run
   // screen has the window to itself: nothing behind it answers a key, so the
@@ -335,9 +374,9 @@ export default function App() {
     onboarding.open
       ? {}
       : {
-          newChat: () => newChat(),
+          newChat: () => { setHistoryOpen(false); newChat(); },
           focusInput: focusComposer,
-          sidebar: toggleSidebar,
+          sidebar: historyToggle,
           settings: () => openSettings(),
           ideLayout: agentMode ? toggleIde : undefined,
         },
@@ -346,13 +385,18 @@ export default function App() {
   // A deleted chat takes its unsent message with it — the sidebar's own path
   // and the Artifacts page's prototype, which deletes its chat through the same
   // `plain.remove`.
-  const dropDraft = (mode: "agent" | "chat", id: string) => forgetChatDraft(chatDraftKey(mode, id));
+  const dropDraft = (mode: "agent" | "chat", id: string) => {
+    const key = chatDraftKey(mode, id);
+    forgetChatDraft(key);
+    forgetKeptPictures(key);
+  };
   const sidebarActions = useSidebarActions({ agentMode, agent, plain, history, groups: chatGroups, notify: toast.show, dropDraft });
 
   // What `/name` in the composer runs: the app's own, the user's files, the servers' prompts.
   const commands = useComposerCommands({
     agent,
-    folder: workspace.path,
+    folder: shownWorkspacePath,
+    folderless: currentFolderless,
     agentMode: conversation.value === "agent",
     compact: () => void compactNow(),
     send,
@@ -384,13 +428,25 @@ export default function App() {
   }, [workspace.error]);
 
   // Opening a folder closes none (F-8.6); closing one stops what runs in it, and says so first.
-  const openFolder = (path: string) => folderSwitch.guard(() => void workspace.open(path));
-  const chooseFolder = () => folderSwitch.guard(() => void workspace.pick());
+  const openFolder = (path: string) =>
+    folderSwitch.guard(() =>
+      workspace.open(path).then((ok) => {
+        if (ok) clearFolderlessDraft();
+        return ok;
+      }),
+    );
+  const chooseFolder = () =>
+    folderSwitch.guard(() =>
+      workspace.pick().then((ok) => {
+        if (ok) clearFolderlessDraft();
+        return ok;
+      }),
+    );
   const closeFolder = (path: string) => void folderSwitch.guard(() => void workspace.close(path), undefined, [path]);
   // Before the first message the branch is where the chat starts; after it,
   // the chat's own branch — switched only between turns, never under one.
   const branchPicker = useBranchPicker({
-    workspace: workspace.path,
+    workspace: shownWorkspacePath,
     current: branch,
     guard: folderSwitch.guard,
     open: workspace.open,
@@ -400,14 +456,11 @@ export default function App() {
   // A turn working in the folder forbids switching its branch under it; the
   // menu still opens, so a worktree — the way round — stays reachable.
   const branchLocked =
-    workspace.path && turnsInFolder(workspace.path).length > 0
+    shownWorkspacePath && turnsInFolder(shownWorkspacePath).length > 0
       ? t("ui.chat.branch_locked")
       : undefined;
-  const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
-  // Either mode's chat before its first message: the empty screen and the box
-  // are drawn as one group, centred (App.css, `.chat-new`), over a backdrop
-  // that answers the pointer.
-  const startScreen = agentMode ? unstarted : plain.turn.blocks.length === 0 && plain.turn.status !== "running";
+  // In the IDE the composer stays at the bottom even before the first turn.
+  const startScreen = agentMode ? unstarted && !ide : plain.turn.blocks.length === 0 && plain.turn.status !== "running";
   // A chat that has not started is where the cursor goes at once: the box is
   // the screen's one control, as Chat mode's own box does on mount.
   useEffect(() => {
@@ -417,15 +470,48 @@ export default function App() {
   const turnBusy = agent.turn.status === "running" || agent.turn.status === "awaitingApproval";
   // The provider turns go to now — the open chat's own, not the global one.
   const imagesEnabled = !!llm.settings?.providers.find((p) => p.id === models.current?.providerId)?.supportsImages;
-  const worktreeRemoval = useWorktreeRemoval({ notify: toast.show, refreshRecent: workspace.refreshRecent });
+  // The chats of the worktree being removed: their sessions go on confirm,
+  // their drafts and pictures only once the worktree is gone — a refusal
+  // leaves the text where the user typed it.
+  const removingChats = useRef<string[]>([]);
+  const worktreeRemoval = useWorktreeRemoval({
+    notify: toast.show,
+    refreshRecent: workspace.refreshRecent,
+    // The dialog's Remove: the chats of the worktree leave their tabs and
+    // their sessions go — waiting out a write in flight so none lands after
+    // they are gone — and the folder closes, before the worktree is deleted.
+    // One chat that cannot be let go refuses the whole removal before
+    // anything is closed or a draft is erased.
+    beforeRemove: async (path) => {
+      const wasOpen = workspace.folders.includes(path);
+      const chats = wasOpen ? (history.byFolder[path] ?? []).map((chat) => chat.id) : [];
+      removingChats.current = chats;
+      const busy = (id: string) => agent.chatActivity[id] === "running" || agent.chatActivity[id] === "awaitingApproval";
+      const outcome = await releaseWorktree({
+        chats,
+        busy,
+        discard: (id) => agent.discard(id),
+        close: () => (wasOpen ? workspace.close(path) : Promise.resolve(true)),
+      });
+      if (outcome === "chat") toast.show(t("ui.sidebar.stay_deleting"));
+      return outcome === "ok";
+    },
+    afterRemove: () => {
+      for (const id of removingChats.current) dropDraft("agent", id);
+      removingChats.current = [];
+    },
+  });
+  // A worktree in the open list is an open folder: the dialog reads it as it
+  // is — its chats keep their tabs and the chat on screen — and the folder
+  // closes only once the user confirms. The guard says first what closing
+  // stops, the same as any other close; a closed one has nothing to stop.
+  const removeFolderWorktree = (path: string) => folderSwitch.guard(() => void worktreeRemoval.ask(path), undefined, [path]);
   // One dialog for either chat: the one on screen is the one being rewound.
   const rewinding = useRewind(
     agentMode
       ? { preview: agent.previewRewind, rewind: agent.rewind, notify: toast.show }
       : { preview: plain.previewRewind, rewind: plain.rewind, notify: toast.show },
   );
-
-  const openChat = history.chats.find((one) => one.id === agent.chatId);
 
   // A chat row or Overview asking to see one: Terminal shows it. The layout's
   // `openTab` is rebuilt with the layout on every render, and `App` renders on
@@ -446,7 +532,7 @@ export default function App() {
 
   // What every pane is drawn from, whichever dock it sits in.
   const panes: Omit<PaneContext, "active"> = {
-    workspace: workspace.path,
+    workspace: shownWorkspacePath,
     ide,
     onNotify: toast.show,
     commitDraft: { message: commitMessage, onMessage: setCommitMessage },
@@ -477,6 +563,8 @@ export default function App() {
       onToggleTool: mcp.setToolShown,
       onOpen: mcp.connect,
       onEditFile: editMcpFile,
+      // The Catalog's MCP servers tab, where the servers are listed.
+      onOpenCatalog: () => openPage("catalog", "mcp"),
     },
     hooks: {
       view: hooks.view,
@@ -547,7 +635,12 @@ export default function App() {
   ) : null;
 
   const chat = (
-    <main key="chat" className={`main${startScreen && !onPage ? " chat-new" : ""}`}>
+    <main
+      key="chat"
+      ref={setChatBox}
+      inert={agentMode && agent.switchingFolder}
+      className={`main${startScreen && !onPage ? " chat-new" : ""}`}
+    >
       {updateStrip}
       {startScreen && !onPage && <StartBackdrop />}
       {agentMode ? (
@@ -555,11 +648,6 @@ export default function App() {
           <ChatPanel
             // A page has the title bar to itself: the head stays in the hidden chat.
             headSlot={onPage ? null : headSlot}
-            heading={
-              ide ? (
-                <ChatSwitcher title={openChat?.title ?? null} chats={history.chats} activeChat={agent.chatId} onSelect={selectChat} onNew={newChat} />
-              ) : undefined
-            }
             onOpenSettings={ide ? () => openSettings() : undefined}
             chatId={agent.chatId}
             sessionKey={agent.sessionKey}
@@ -579,8 +667,8 @@ export default function App() {
             onOpenProcess={openProcess}
             onOpenAgent={openAgent}
             runningProcesses={processIds}
-            onPasteCommand={workspace.path ? pasteInTerminal : undefined}
-            onOpenFile={workspace.path ? openFileLink : undefined}
+            onPasteCommand={shownWorkspacePath ? pasteInTerminal : undefined}
+            onOpenFile={shownWorkspacePath ? openFileLink : undefined}
             preview={previewFor}
             branchable={agent.branchable}
             onBranch={agent.branch}
@@ -594,14 +682,20 @@ export default function App() {
           <Composer
             tab={
               <FolderTab
-                path={workspace.path}
+                path={shownWorkspacePath}
                 recent={workspace.recent}
                 onOpenFolder={openFolder}
                 onPickFolder={chooseFolder}
-                onRemoveWorktree={worktreeRemoval.ask}
+                folderless={currentFolderless}
+                onPickFolderless={pickFolderlessDraft}
+                onRevealFolder={() => {
+                  const id = agent.chatId;
+                  if (id) revealFolderlessChat(id).catch((e) => toast.show(errorText(e)));
+                }}
+                onRemoveWorktree={removeFolderWorktree}
                 onForgetFolder={(path) => void workspace.forget(path)}
                 branch={branch}
-                worktreeOf={worktreeOf}
+                worktreeOf={currentFolderless ? null : worktreeOf}
                 branchPicker={{
                   branches: branchPicker.branches,
                   onOpen: branchPicker.load,
@@ -620,14 +714,13 @@ export default function App() {
                 folderFixed={!unstarted}
               />
             }
-            end={<ProviderBalance providerId={models.current?.providerId ?? null} running={agent.turn.status === "running"} />}
             // Today's spend, the week's, and the run of days, under the card —
             // once anything has been counted, and only before the chat starts.
-            below={unstarted && workspace.path ? <UsageGlance /> : null}
-            index={workspace.path ? index : null}
+            below={startScreen ? <UsageGlance /> : null}
+            index={shownWorkspacePath ? index : null}
             placeholder={unstarted ? t("ui.composer.placeholder.agent") : undefined}
             onSend={(text, images) => send(text, undefined, images)}
-            stacked={!unstarted}
+            stacked={!startScreen}
             imagesEnabled={imagesEnabled}
             onQueue={agent.queue}
             queued={agent.queued}
@@ -649,7 +742,7 @@ export default function App() {
             onConversation={pickConversation}
             approvalMode={approval.mode}
             onApprovalMode={pickApproval}
-            folderOpen={workspace.path !== null}
+            folderOpen={!currentFolderless && workspace.path !== null}
             draft={agent.draft}
             quote={quote}
             models={models}
@@ -684,11 +777,11 @@ export default function App() {
           )}
           {bottomPane}
           {agentShown && agentShown.chatId === agent.chatId && (
-            <AgentSheet chatId={agent.chatId} run={agentShown.run} onClose={closeAgent} onOpenFile={workspace.path ? openFileLink : undefined} />
+            <AgentSheet chatId={agent.chatId} run={agentShown.run} onClose={closeAgent} onOpenFile={shownWorkspacePath ? openFileLink : undefined} />
           )}
-          {planSheet && <PlanSheet plan={panes.plan} onClose={hideAside} />}
-          {ruleShown && <RuleSheet rule={ruleShown} onClose={() => setRuleShown(null)} onOpenFile={workspace.path ? openFileLink : undefined} />}
-          {skillShown && <SkillSheet skill={skillShown} workspace={workspace.path} onClose={() => setSkillShown(null)} />}
+          {planSheet && <PlanSheet plan={panes.plan} onClose={closePlan} />}
+          {ruleShown && <RuleSheet rule={ruleShown} onClose={() => setRuleShown(null)} onOpenFile={shownWorkspacePath ? openFileLink : undefined} />}
+          {skillShown && <SkillSheet skill={skillShown} workspace={shownWorkspacePath} onClose={() => setSkillShown(null)} />}
         </>
       ) : (
         <PlainChat
@@ -718,10 +811,10 @@ export default function App() {
           pages={
             plain.role === "prototype"
               ? {
-                  onOpenVersion: prototypePreview.show,
+                  onOpenVersion: prototypePreview.openCard,
                   fix: prototypePreview.fix,
                   pointed: prototypePreview.pointed,
-                  onUnpoint: () => prototypePreview.point(null),
+                  onUnpoint: prototypePreview.unpoint,
                   onShowAssets: prototypePreview.showAssets,
                 }
               : undefined
@@ -775,6 +868,7 @@ export default function App() {
       openPage={openPage}
       openChat={(id) => {
         leavePage();
+        setHistoryOpen(false);
         setMode("chat");
         void plain.open(id).then((opened) => opened || toast.show(t("ui.chat.stay")));
       }}
@@ -789,10 +883,9 @@ export default function App() {
 
   return (
     <div
-      className={`window${nativeFrame ? " native-frame" : ""}${windowsFrame ? " windows-frame" : ""}${rail ? " collapsed" : ""}${dockShown ? "" : " aside-hidden"}${ide ? " ide" : ""}${onPage ? " on-page" : ""}${previewShown && prototypePreview.expanded ? " preview-expanded" : ""}`}
+      className={`window${compactSidebar ? " compact-sidebar" : ""}${nativeFrame ? " native-frame" : ""}${windowsFrame ? " windows-frame" : ""}${dockShown ? "" : " aside-hidden"}${ide ? " ide" : ""}${onPage ? " on-page" : ""}${previewShown && canvasKey !== null ? " canvas-open" : ""}${previewShown && prototypePreview.expanded ? " preview-expanded" : ""}`}
       style={
         {
-          "--sidebar-width": `${panels.widths.sidebar}px`,
           "--aside-width": `${panels.widths.aside}px`,
           "--bottom-height": `${panels.widths.bottom}px`,
           "--viewer-width": `${panels.widths.viewer}px`,
@@ -802,49 +895,60 @@ export default function App() {
     >
       <Titlebar
         // The first-run screen owns the window: the header it leaves in view —
-        // the chat's ⋮ and layout buttons, the sidebar's toggle — takes no
+        // the chat's ⋮ and layout buttons, the history button — takes no
         // press while it is up, or a panel opens behind a dimmed screen and is
         // found already open when it closes.
         held={onboarding.open}
         slot={setHeadSlot}
+        tabs={
+          <ChatSwitcher
+            pageTabs={ide ? undefined : pageTabs}
+            key={mode}
+            mode={mode}
+            chats={agentMode ? everyChat : plain.chats}
+            column={ide ? undefined : chatColumn}
+            activeChat={agentMode ? agent.chatId : plain.chatId}
+            activity={agentMode ? agent.chatActivity : plain.chatActivity}
+            onSelect={selectChat}
+            onNew={newChat}
+            onDrop={agentMode ? agent.drop : plain.drop}
+          />
+        }
         leading={
-          // The IDE layout has no sidebar to show.
-          !ide && (
-            <>
-              <button
-                className="iconbtn"
-                type="button"
-                title={t(rail ? "ui.shell.sidebar.show" : "ui.shell.sidebar.hide", { keys: shortcutText("sidebar") })}
-                aria-pressed={!rail}
-                onClick={toggleSidebar}
-              >
+          <>
+            {toggleCompact && (
+              <button type="button" className="iconbtn" title={t(compactSidebar ? "ui.shell.expand_nav" : "ui.shell.compact_nav")}
+                aria-expanded={!compactSidebar} onClick={toggleCompact}>
                 <PanelLeft size={15} />
               </button>
-              <button
-                className="iconbtn"
-                type="button"
-                title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })}
-                aria-label={t("ui.chat.new")}
-                data-tour="new-chat"
-                onClick={newChat}
-              >
-                <SquarePen size={15} />
+            )}
+            {/* Chat mode's history sits in the sidebar itself — only the rail the
+                window can't unfold (no toggleCompact) has no room for the list,
+                and asks for the modal there. */}
+            {(agentMode || !toggleCompact) && (
+              <button type="button" className="iconbtn" data-tour="history" title={t("ui.shell.history_hint", { keys: shortcutText("sidebar") })}
+                aria-label={t("ui.shell.history")} aria-expanded={historyOpen} onClick={historyToggle}>
+                <History size={15} />
               </button>
-            </>
-          )
+            )}
+            {/* The action last: view controls first, the "+" nearest the tabs it acts on. */}
+            <button type="button" className="iconbtn" data-tour="new-chat" title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })}
+              aria-label={t("ui.chat.new")} onClick={() => { setHistoryOpen(false); newChat(); }}>
+              <Plus size={15} />
+            </button>
+          </>
         }
-      >
-        {/* The open page's name, or the open chat's where the chat is on screen; the IDE layout's header names it already. */}
-        {(onPage && t(onPage.label)) ||
-          (!ide && (agentMode ? chatName(history.chats, agent.chatId, agent.turn) : chatName(plain.chats, plain.chatId, plain.turn))) ||
-          "Kibo Agent"}
-      </Titlebar>
+      />
 
       <div className={`body${onboarding.open ? " onboarding-open" : ""}`}>
         <Sidebar
+          historyOpen={historyOpen}
+          onHistory={setHistoryOpen}
+          onAddProject={agentMode ? () => { leavePage(); void chooseFolder(); } : undefined}
           mode={mode}
           onMode={(next) => {
             leavePage();
+            setHistoryOpen(false);
             setMode(next);
           }}
           pages={pages}
@@ -852,17 +956,24 @@ export default function App() {
           onPage={openPage}
           sections={
             agentMode
-              ? workspace.folders.map((path) => ({
-                  path,
-                  worktreeOf: workspace.worktrees[path] ?? null,
-                  chats: history.byFolder[path] ?? [],
-                }))
+              ? [
+                  ...workspace.folders.map((path) => ({
+                    path,
+                    worktreeOf: workspace.worktrees[path] ?? null,
+                    chats: history.byFolder[path] ?? [],
+                  })),
+                  // Always last: open projects keep their places above it.
+                  { path: null, folderless: true, chats: history.folderlessChats },
+                ]
               : [{ path: null, chats: plain.chats }]
           }
           groups={chatGroups.groups}
-          activeFolder={agentMode ? workspace.path : null}
+          activeFolder={agentMode ? shownWorkspacePath : null}
+          folderlessActive={agentMode && currentFolderless}
           onNewChatIn={agentMode ? newChatIn : undefined}
+          onNewFolderlessChat={agentMode ? newFolderlessChat : undefined}
           onCloseFolder={agentMode ? closeFolder : undefined}
+          onRemoveWorktree={agentMode ? removeFolderWorktree : undefined}
           onMoveFolder={agentMode ? workspace.move : undefined}
           activeChat={agentMode ? agent.chatId : plain.chatId}
           chatActivity={agentMode ? agent.chatActivity : plain.chatActivity}
@@ -887,25 +998,22 @@ export default function App() {
           }}
         />
 
-        <PanelResizeHandle
-          ariaLabel={t("ui.columns.resize.list")}
-          onResize={panels.resizeSidebarBy}
-          onResizeEnd={(size) => panels.endResize("sidebar", size)}
-        />
-
         <Columns
           ide={ide}
           chat={chat}
           pageShown={onPage !== null}
           page={
-            onPage || keptPages.length > 0 ? (
+            openPages.length > 0 ? (
               <Fragment key="page">
-                {keptPages.map((one) => (
+                {openPages.map((one) => (
                   <div key={one.id} className="page-kept" hidden={one !== onPage}>
-                    {renderPage(one)}
+                    {one.keep ? renderPage(one) : (
+                      <Activity mode={one === onPage ? "visible" : "hidden"}>
+                        {renderPage(one)}
+                      </Activity>
+                    )}
                   </div>
                 ))}
-                {onPage && !keptPages.includes(onPage) && renderPage(onPage)}
               </Fragment>
             ) : null
           }
@@ -920,13 +1028,7 @@ export default function App() {
             onUiLanguage={uiLanguage.choose}
             onSkip={onboarding.dismiss}
             onFinish={onboarding.finish}
-            onTour={() => {
-              setTourOpen(true);
-              // The tour's first step points at the chat list: a rail would
-              // have it point at icons. A window too narrow for the list keeps
-              // the rail — that is the layout's rule, not the tour's.
-              setCollapsed(false);
-            }}
+            onTour={() => setTourOpen(true)}
             provider={{ busy: llm.busy, error: llm.error, onSave: llm.save, onProbe: llm.probe }}
             features={{ list: features.features, onSet: features.set, error: features.error }}
           />
@@ -934,7 +1036,10 @@ export default function App() {
         {tourOpen && (
           <Tour
             onDone={() => setTourOpen(false)}
-            onOpen={(id) => (id === "catalog" ? openPage("catalog") : leavePage())}
+            onOpen={(id) => {
+              if (id === "catalog") openPage("catalog");
+              else if (onPage?.id === "catalog") pageTabs.closePage("catalog");
+            }}
           />
         )}
       </div>
@@ -959,6 +1064,7 @@ export default function App() {
       />
       <WorktreeRemoveDialog
         asked={worktreeRemoval.asked}
+        removing={worktreeRemoval.removing}
         onConfirm={() => void worktreeRemoval.confirm()}
         onClose={worktreeRemoval.close}
       />
@@ -994,6 +1100,7 @@ export default function App() {
         onDebugLogging={llm.debugLogging}
         replyLanguage={llm.settings?.replyLanguage ?? "auto"}
         onReplyLanguage={llm.replyLanguage}
+        onAgentPrompt={llm.agentPrompt}
         uiLanguage={uiLanguage.picked ?? "auto"}
         onUiLanguage={uiLanguage.choose}
         turnLimits={llm.settings?.turnLimits ?? DEFAULT_TURN_LIMITS}

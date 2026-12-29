@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { t } from "./ui/i18n";
 // The MCP and hooks files are edited as JSON, in one box. What makes that box
 // bearable lives here: where the text stops being JSON, and how a snippet
 // copied from a README joins the file instead of breaking it.

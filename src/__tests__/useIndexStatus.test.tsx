@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import type { IndexEvent, IndexSnapshot } from "../lib/chat";
+import type { IndexEvent, IndexSnapshot } from "../lib/chat/chat";
 
 // The first sync starts inside `workspace_add`, before the window knows the
 // folder's path; the hook must not lose what it said meanwhile.
@@ -30,7 +30,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useIndexStatus } = await import("../hooks/useIndexStatus");
+const { useIndexStatus } = await import("../hooks/workspace/useIndexStatus");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {

@@ -14,7 +14,7 @@
 - Готовой сетки календаря в приложении нет. Ближайшие аналоги — `src/components/UsageHeatmap.tsx` и `src/lib/usage.ts` (сетка по дням, неделя с понедельника) и `localDay` в `src/lib/board.ts` (локальный день как `YYYY-MM-DD`).
 - Локализация: `src/lib/i18n.ts` — `t()`, `useT()`, `locale()` (`ru-RU` / `en-US`) для `Intl`; каталоги `src/locales/{en,ru}.json`, ключи `ui.meet.*`, формы множественного числа `_one/_few/_many/_other` (например `ui.meet.meetings`). Тест-храповик `src/__tests__/interfaceLanguage.test.ts` читает JSX: текст и литералы в `title` / `aria-label` / `placeholder` должны идти через `t()`.
 - Тесты страницы: `src/__tests__/meetings.test.tsx` (`bun test`, мокает `invoke` и `meeting:event`).
-- Бэкенд (`src-tauri/src/commands/meeting.rs`, `services/meeting_notes.rs`) отдаёт весь список. Новых команд, событий и настроек не требуется.
+- Бэкенд (`src-tauri/src/commands/agents/meeting.rs`, `services/pages/meeting_notes.rs`) отдаёт весь список. Новых команд, событий и настроек не требуется.
 
 ## Решения
 

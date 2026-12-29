@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { ProcessView } from "../lib/processes";
+import type { ProcessView } from "../lib/agents/processes";
 
 // The Terminal tab: the agent's background processes, asked for while the tab
 // is open, newest first, with the end of what each wrote and a Stop for the
@@ -38,8 +38,8 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useProcesses, useRunningProcesses } = await import("../hooks/useProcesses");
-const { ProcessList } = await import("../components/ProcessList");
+const { useProcesses, useRunningProcesses } = await import("../hooks/agents/useProcesses");
+const { ProcessList } = await import("../components/agents/ProcessList");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {

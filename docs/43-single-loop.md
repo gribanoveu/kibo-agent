@@ -12,16 +12,16 @@
 
 | Что | Где | Что важно для плана |
 |---|---|---|
-| Бенч агента | `services/agent_bench.rs` | Запуск с `skip_all: true`, `skills: &[]`, `mcp: default`, `review: None`; в шапке «Not wired in yet: skills, MCP, hooks…». 13 задач в `bench/agent-tasks/`, все маленькие |
+| Бенч агента | `services/bench/agent_bench.rs` | Запуск с `skip_all: true`, `skills: &[]`, `mcp: default`, `review: None`; в шапке «Not wired in yet: skills, MCP, hooks…». 13 задач в `bench/agent-tasks/`, все маленькие |
 | Учёт токенов прогона | `agent_bench::tokens_spent` | Складывает основной цикл и хелперы в одно число — разделить нельзя |
 | JSONL прогона | `Run::json` | Есть `trace` (все вызовы), `perRound`, `seconds`; нет числа `explore` и токенов хелпера отдельно |
 | Параллельный `explore` | `llm_chat::explore_side_by_side`, `MAX_PARALLEL_EXPLORES = 4` | Берёт подряд идущие `explore` с текущей позиции раунда, хуки `pre_tool_use` спрашивает по порядку до запуска, результаты отдаёт циклу через `Early`, тот обрабатывает их по очереди. Пачки фиксированные (`ponytail:`) |
 | Чем вызов пишет в раунд | `execute_call(…, history, &mut reads, &mut todos)` | `ReadFiles` (что прочитано — для проверки `editFile`), задачи, `written_plan`, `file_changes` |
 | Хелпер `explore` | `llm_chat::run_explore` | Свой `Turn` в `ConversationMode::Explore`, история — только задача, `ApprovalPolicy::default()` (не `skip_all`), `review: None`, `agents: None`. Шаги — в `AgentInfo::steps` |
-| Ручной `/review` | `useAgentTurn.ts` (`review`, ~стр. 307) → `commands/chat.rs::review_start` | В модель уходит **вся история чата** + сообщение с диффом (`review::review_message`); режим Review выводится из `ReviewDesk` в `begin_turn` |
+| Ручной `/review` | `useAgentTurn.ts` (`review`, ~стр. 307) → `commands/chat/chat.rs::review_start` | В модель уходит **вся история чата** + сообщение с диффом (`review::review_message`); режим Review выводится из `ReviewDesk` в `begin_turn` |
 | Бюджет ревью | `llm_chat.rs`, ~стр. 622, `review::wrap_up` | Напоминание «заканчивай» по раундам и весу — только в режиме Review |
 | Карточки находок | `ChatPanel.tsx` → `FindingCard` | Рисуются из блока вызова `reportFinding` в чате |
-| Подтверждения | `ApprovalPolicy::requires_approval_for` (`domain/tools.rs`) | При `skip_all` не спрашивает ничего — в бенче и в Auto. Поэтому предложение ревью идёт не через подтверждение, а кнопкой после ответа (Ш6) |
+| Подтверждения | `ApprovalPolicy::requires_approval_for` (`domain/chat/tools.rs`) | При `skip_all` не спрашивает ничего — в бенче и в Auto. Поэтому предложение ревью идёт не через подтверждение, а кнопкой после ответа (Ш6) |
 | Инструментов всего | `ToolName::ALL` | 51 (тест `all_is_complete`) |
 
 ## Порядок и зависимости
@@ -310,7 +310,7 @@ wildcard, как у `is_mutating` (иначе новый инструмент м
 Цикл «ревью → исправление» внутри одного хода без присмотра этим теряется. Сознательно:
 отчёт пользователь видит раньше ревью и решает сам. Нужен ли цикл — показывает Ш7.
 
-**6.5 Промпт.** В описании инструмента и `mode_instructions(Agent)` (`domain/prompt.rs`):
+**6.5 Промпт.** В описании инструмента и `mode_instructions(Agent)` (`domain/agents/prompt.rs`):
 - `review` — один раз, в конце задачи, если изменение нетривиально: несколько файлов,
   логика, конкурентность, безопасность, обработка ошибок. Не для опечаток, документации и
   переименований.
@@ -320,7 +320,7 @@ wildcard, как у `is_mutating` (иначе новый инструмент м
 **6.6 Контракт инструмента** (таблица из `AGENTS.md`), каждое место:
 `ToolName` + `ALL` (51 → 52), `wire_name`, `loop_weight` (минимальный), `is_mutating`
 (нет), `rewind_sees` (нет), `runs_alongside` из Ш4 (нет), `ToolCall`/`ToolResult`, модуль
-в `services/ai_tools/tools/`, `dispatch`, `model_text.rs`, `DEFINITIONS`, `parse.rs`,
+в `services/agents/ai_tools/tools/`, `dispatch`, `model_text.rs`, `DEFINITIONS`, `parse.rs`,
 редакция в `tool_call_log.rs`, набор `ConversationMode::Agent`, `ACCOUNTED` в
 `src/lib/rewind.ts`, `describeTool.ts` и иконка в `ChatPanel.tsx`. Сам блок вызова в
 ленте не рисуется — только карточка после ответа.
@@ -339,7 +339,7 @@ wildcard, как у `is_mutating` (иначе новый инструмент м
 чистом контексте».
 
 **Как сделано** (2026-10-26). По плану, с отличиями:
-- Проверка в инструменте одна для обоих видов: `infra::git_changes::review_diffs` — то же
+- Проверка в инструменте одна для обоих видов: `infra::git::git_changes::review_diffs` — то же
   чтение, что у `/review`. `review` — после `review::select` что-то осталось (текст отказа
   общий с `/review`, `review::nothing_to_review`); `commit` — изменения есть вообще, так
   что правка одной документации даёт коммит, но не ревью.
@@ -354,7 +354,7 @@ wildcard, как у `is_mutating` (иначе новый инструмент м
 - Промпт Agent: абзац о «следующем шаге» теперь отправляет ревью и коммит в `offer`,
   вопрос в конце ответа остаётся для остального («Move on to the parser?»).
 
-Тесты: `services/ai_tools/tools/offer.rs` (изменения → оба вида; чистое дерево → оба
+Тесты: `services/agents/ai_tools/tools/offer.rs` (изменения → оба вида; чистое дерево → оба
 отказаны; только документация → коммит есть, ревью нет; пустая причина — ошибка),
 `an_offer_asks_nothing_and_the_turn_ends` (при «спрашивать» ход кончается `Done`),
 `src/__tests__/offer.test.tsx`. Мутации: Rust 5 из 5, фронтенд 3 из 3 пойманы; две проверки
@@ -394,7 +394,7 @@ wildcard, как у `is_mutating` (иначе новый инструмент м
   `path:line`, короткие выдержки, «что выяснить не удалось». Разбор ответа хелпера в
   `domain` (чистая функция), невалидный — возвращается как есть с пометкой.
 - **Проверка ссылок** до возврата: `path:line` не существует или за пределами файла —
-  пометить в результате, как `domain::review` сверяет цитаты с диффом.
+  пометить в результате, как `domain::chat::review` сверяет цитаты с диффом.
 - **Прочитанные файлы** — в результате (`AgentInfo::steps` уже есть): основной агент
   перечитает нужное сам.
 - **Описание инструмента:** делить по контексту (независимые направления, чтение, которое
@@ -410,7 +410,7 @@ wildcard, как у `is_mutating` (иначе новый инструмент м
   разбора формы нет: проверке нужны только ссылки, а отказ от ответа в чужой форме терял
   бы найденное. Ответ без единой ссылки уходит как есть, с пометкой «ничего не проверено,
   считай подсказкой».
-- **Проверка ссылок** — `domain::explore_answer` (чистая): `citations` достаёт
+- **Проверка ссылок** — `domain::agents::explore_answer` (чистая): `citations` достаёт
   `path:line` и `path:a-b` (порт, время, URL не считаются), `checked` дописывает под
   ответом, какие места не существуют: нет файла, строка за концом файла, строка 0 или
   обратный диапазон; названы первые 10, остальные — числом. Число строк файла даёт
@@ -440,7 +440,7 @@ wildcard, как у `is_mutating` (иначе новый инструмент м
   `Direct` (по `tool_definitions_for`), записать в `docs/reports/`. Порог из статьи —
   30–50. Если близко — кандидаты: отложенная загрузка редких встроенных через
   `toolSearch` и объединение по намерению. Решать по замеру.
-- **Аудит `INSTRUCTIONS` и `mode_instructions`** (`domain/prompt.rs`; снимок —
+- **Аудит `INSTRUCTIONS` и `mode_instructions`** (`domain/agents/prompt.rs`; снимок —
   `agent-prompt-snapshot.md`, ~45 тыс. символов со схемами):
   найти правила, компенсирующие слабости старых моделей. Удалять **по одному**, каждое —
   прогон бенча на двух моделях, ≥3 прогона. Перевернулась задача — правило вернуть.
@@ -536,7 +536,7 @@ wildcard, как у `is_mutating` (иначе новый инструмент м
 
 ## Ш12. (Позже) Гигиена навыков
 
-Метрика по навыку в `domain/metrics.rs`: токены его строки в каталоге и как часто его
+Метрика по навыку в `domain/ui/metrics.rs`: токены его строки в каталоге и как часто его
 загружают. Неиспользуемые — кандидаты на удаление из каталога.
 
 ---

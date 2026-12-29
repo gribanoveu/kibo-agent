@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asciidocHtml, includePath } from "../lib/asciidoc";
+import { asciidocHtml, includePath } from "../lib/workspace/asciidoc";
 
 describe("includePath", () => {
   test("beside the including file, from the top with a slash, never out of the folder", () => {

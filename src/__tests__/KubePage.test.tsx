@@ -103,7 +103,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { KubePage } = await import("../components/KubePage");
+const { KubePage } = await import("../components/pages/kube/KubePage");
 
 const page = {
   openPane: () => {},

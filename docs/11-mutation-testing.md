@@ -80,7 +80,7 @@ python3 scripts/mutate.py plan.json --only 3
   "cwd": "src-tauri",
   "timeout": 900,
   "mutants": [
-    {"file": "src-tauri/src/domain/command_risk.rs",
+    {"file": "src-tauri/src/domain/chat/command_risk.rs",
      "find": "if program == \"sudo\" || program == \"doas\"",
      "replace": "if program == \"doas\"",
      "note": "sudo больше не считается поднятием прав"}

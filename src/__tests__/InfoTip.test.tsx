@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { InfoTip } from "../components/InfoTip";
+import { InfoTip } from "../components/ui/InfoTip";
 
 // The reusable info icon: hover or focus shows the tooltip, a click pins it,
 // Escape or a click outside closes it — the app's own, not the platform's.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { McpInstall } from "../components/McpInstall";
+import { McpInstall } from "../components/config/McpInstall";
 
 // Installing a server: a pasted snippet fills the fields, the steps ask how it
 // runs and how the model reaches its tools, and the review shows the entry that

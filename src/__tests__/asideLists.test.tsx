@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { RuleListItem, SkillListItem, SkillsView } from "../lib/skills";
+import type { RuleListItem, SkillListItem, SkillsView } from "../lib/config/skills";
 
 // The skills folder and a repository's AGENTS.md are edited outside the app,
 // so each tab re-reads them; a switch is shown at once and then settled by
@@ -53,13 +53,13 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useSkills } = await import("../hooks/useSkills");
-const { useRules } = await import("../hooks/useRules");
+const { useSkills } = await import("../hooks/config/useSkills");
+const { useRules } = await import("../hooks/config/useRules");
 const { RulesList, SkillsList, folderOf } = await import("../components/panes");
-const { RuleSheet } = await import("../components/RuleSheet");
-const { SkillSheet } = await import("../components/SkillSheet");
-const { AsidePanel } = await import("../components/AsidePanel");
-const { ContextDetails } = await import("../components/ContextMeter");
+const { RuleSheet } = await import("../components/config/RuleSheet");
+const { SkillSheet } = await import("../components/config/SkillSheet");
+const { AsidePanel } = await import("../components/window/AsidePanel");
+const { ContextDetails } = await import("../components/chat/ContextMeter");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 const skill = (name: string, enabled = true, extra: Partial<SkillListItem> = {}): SkillListItem => ({
@@ -233,6 +233,20 @@ describe("the side panel", () => {
     await settle();
     expect(calls).toEqual(["skills_list"]);
     expect(screen.getByText("release")).toBeTruthy();
+  });
+
+  test("switching IDE sidebar panes keeps the heading hidden and updates the accessible name", () => {
+    const panel = (tab: "files" | "rules" | "skills", ide = true) =>
+      <AsidePanel tab={tab} dock="right" ctx={{ ...ctx(false), ide }} onClose={() => {}} />;
+    const { container, rerender } = render(panel("files"));
+    expect(screen.getByRole("tablist")).toBeTruthy();
+    for (const [tab, name] of [["files", "Files"], ["rules", "Rules"], ["skills", "Skills"]] as const) {
+      rerender(panel(tab));
+      expect(container.querySelector(".aside-head")).toBeNull();
+      expect(screen.getByRole("complementary", { name })).toBeTruthy();
+    }
+    rerender(panel("skills", false));
+    expect(screen.getByTitle("Close panel")).toBeTruthy();
   });
 
   test("either dock closes from its own heading", () => {

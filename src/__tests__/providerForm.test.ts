@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { CATALOG, certificateCount, filterModels, freeName, pemFromBytes } from "../lib/providerForm";
-import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS, builtinSourceOf, isBuiltIn } from "../lib/builtinProviders";
+import { CATALOG, certificateCount, filterModels, freeName, pemFromBytes } from "../lib/settings/providerForm";
+import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS, builtinSourceOf, isBuiltIn } from "../lib/settings/builtinProviders";
 
 describe("filterModels", () => {
   const models = ["gpt-4o", "claude-sonnet-4-5", "claude-opus-4-1", "Qwen3-Coder"];

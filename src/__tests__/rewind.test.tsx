@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { changesFrom } from "../lib/rewind";
-import { RewindDialog } from "../components/RewindDialog";
-import { ChatPanel } from "../components/ChatPanel";
+import { RewindDialog } from "../components/chat/RewindDialog";
+import { ChatPanel } from "../components/chat/thread/ChatPanel";
 import { emptyTurn, type Block } from "../lib/chatTurnReducer";
-import type { FileRewind } from "../lib/chat";
+import type { FileRewind } from "../lib/chat/chat";
 
 const change = (path: string) => ({ path, before: { kind: "absent" as const }, after: { kind: "stored" as const, hash: path } });
 const tool = (id: string, name: string, over: Partial<Extract<Block, { kind: "tool" }>> = {}): Block => ({
@@ -104,7 +104,7 @@ describe("the rewind button", () => {
 describe("asking for a rewind", () => {
   test("with a summary the question stays up, and cannot be closed, until the rewind is done", async () => {
     const { renderHook, act } = await import("@testing-library/react");
-    const { useRewind } = await import("../hooks/useRewind");
+    const { useRewind } = await import("../hooks/chat/useRewind");
     let finish = () => {};
     const rewound: [string, boolean | undefined][] = [];
     const { result } = renderHook(() =>
@@ -136,7 +136,7 @@ describe("asking for a rewind", () => {
 
   test("without one it closes at once", async () => {
     const { renderHook, act } = await import("@testing-library/react");
-    const { useRewind } = await import("../hooks/useRewind");
+    const { useRewind } = await import("../hooks/chat/useRewind");
     const rewound: [string, boolean | undefined][] = [];
     const { result } = renderHook(() =>
       useRewind({

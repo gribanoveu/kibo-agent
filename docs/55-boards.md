@@ -12,16 +12,16 @@
 
 ## Что уже есть
 
-- **Домен** — `domain/board.rs`. `Card { id, title, note, due, column, comments, tags }`,
+- **Домен** — `domain/pages/board.rs`. `Card { id, title, note, due, column, comments, tags }`,
   `column` — enum `Column { Todo, Doing, Done, Archived }`. Один `apply(cards, change)` на всё
   (и для тула, и для страницы). `settle` держит в Done не больше `MAX_DONE` (5) карточек, старшие
   уходят в архив; архив — не больше `MAX_ARCHIVED` (100). Новая карточка встаёт наверх To do.
   Ключи `T1, T2…` выдаются от самого большого номера.
-- **Хранилище** — `infra/board_store.rs`, `~/.kibo/board.db`: таблицы `cards` (колонка
+- **Хранилище** — `infra/stores/board_store.rs`, `~/.kibo/board.db`: таблицы `cards` (колонка
   `status` = `todo|doing|done|archived`, `position`), `card_tags`, `card_comments`. Каждое
   изменение — прочитать всё, `apply`, переписать всё одной транзакцией под замком. Наружу —
   порт `TaskBoard { cards(), change() }` и сигнал `board:changed`.
-- **Тул модели** — `services/ai_tools/tools/board.rs`: `list / add / move / edit`, колонки в
+- **Тул модели** — `services/agents/ai_tools/tools/board.rs`: `list / add / move / edit`, колонки в
   схеме — `todo | doing | done`. Текст для модели — `model_text.rs`.
 - **Страница** — `BoardPage.tsx`: колонки заданы константой `COLUMNS`, `Order` —
   `Record<OpenColumn, string[]>`, `dropChange` переводит перетаскивание в `move`, фильтр по
@@ -137,13 +137,13 @@ id доски, а `apply` получает колонки этой доски, �
 
 | Слой | Что меняется |
 |---|---|
-| `domain/board.rs` | `Card.column: String`, константы колонок доски по умолчанию, `BoardInfo`, `BoardsChange` и его `apply_boards`, `apply` принимает колонки доски, новые ошибки (`NoColumn`, `ColumnNotEmpty`, `BoardNotEmpty`, `TooManyBoards`, `TooManyColumns`, `EmptyName`, `NameTooLong`, `NoBoard`, `DefaultBoardFixed`) |
-| `services/ai_tools/tools/board.rs` | `Column` → id на границе; поведение то же |
-| `infra/board_store.rs` | таблицы `boards`, `board_columns`, `cards.board_id`; методы для страницы с id доски; `TaskBoard` = доска по умолчанию |
-| `commands/board.rs`, `lib.rs` | `boards_list`, `boards_change`, у `board_list`/`board_change` — параметр `board` |
+| `domain/pages/board.rs` | `Card.column: String`, константы колонок доски по умолчанию, `BoardInfo`, `BoardsChange` и его `apply_boards`, `apply` принимает колонки доски, новые ошибки (`NoColumn`, `ColumnNotEmpty`, `BoardNotEmpty`, `TooManyBoards`, `TooManyColumns`, `EmptyName`, `NameTooLong`, `NoBoard`, `DefaultBoardFixed`) |
+| `services/agents/ai_tools/tools/board.rs` | `Column` → id на границе; поведение то же |
+| `infra/stores/board_store.rs` | таблицы `boards`, `board_columns`, `cards.board_id`; методы для страницы с id доски; `TaskBoard` = доска по умолчанию |
+| `commands/pages/board.rs`, `lib.rs` | `boards_list`, `boards_change`, у `board_list`/`board_change` — параметр `board` |
 | `src/lib/board.ts` | типы `BoardInfo`, `BoardsChange`, обобщённые `Order`/`orderOf`/`dropChange`, обёртки |
 | `BoardPage.tsx`, `BoardCardSheet.tsx` | вкладки досок, колонки из данных со стрелками назад / вперёд, меню колонки, «+ Column», статус из колонок |
-| `domain/features.rs`, `docs/33-features.md` | описание функции в Catalog упоминает свои доски |
+| `domain/ui/features.rs`, `docs/33-features.md` | описание функции в Catalog упоминает свои доски |
 
 ## Нарезка
 

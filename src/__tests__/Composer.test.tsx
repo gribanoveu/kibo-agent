@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import type { ApprovalMode } from "../lib/chat";
-import type { ImagePart } from "../lib/images";
-import type { IndexState } from "../lib/indexStatus";
+import type { ApprovalMode } from "../lib/chat/chat";
+import type { ImagePart } from "../lib/chat/images";
+import type { IndexState } from "../lib/workspace/indexStatus";
 
 // The panel is the only way to reach `chat_set_mode`, and what it says has to
 // be what the backend was actually told — a label reading "Analyst" over a turn
@@ -20,21 +20,31 @@ mock.module("@tauri-apps/api/core", () => ({
   transformCallback: (callback: unknown) => callback,
 }));
 
+// Nothing here listens to backend events: the meter hook subscribes to
+// features being turned on and off.
+mock.module("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
+
 // The box listens for files dropped on the window; nothing is dropped here.
 mock.module("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
 }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
-const { Composer } = await import("../components/Composer");
-const { setConversationMode } = await import("../lib/chat");
-const { modelChoices } = await import("../hooks/useLlmSettings");
+const { Composer } = await import("../components/chat/composer/Composer");
+const { setConversationMode } = await import("../lib/chat/chat");
+const { modelChoices } = await import("../hooks/settings/useLlmSettings");
 
 afterEach(() => {
   calls.length = 0;
   refuse = false;
   localStorage.clear();
+  // A box keeps its pictures per chat in memory, as it keeps its text in
+  // storage: each test starts with none.
+  for (const key of ["draft", "chat-draft.agent.a", "chat-draft.agent.b", "chat-draft.agent.new"]) forgetKeptPictures(key);
 });
 
 /** The panel the mode, the model and the switches live in. */
@@ -346,17 +356,17 @@ describe("the permission menu", () => {
     const word = () => document.querySelector(".composer-approve .composer-chip-icon")?.textContent;
 
     const first = composer("agent", () => {}, "ask");
-    expect(icon()?.contains("lucide-hand")).toBe(true);
+    expect(icon()?.contains("icon-hand")).toBe(true);
     expect(word()).toBe("Will ask");
     first.unmount();
 
     const second = composer("agent", () => {}, "auto");
-    expect(icon()?.contains("lucide-shield-check")).toBe(true);
+    expect(icon()?.contains("icon-shield-check")).toBe(true);
     expect(word()).toBe("Auto");
     second.unmount();
 
     composer("agent", () => {}, "full");
-    expect(icon()?.contains("lucide-shield-off")).toBe(true);
+    expect(icon()?.contains("icon-shield-off")).toBe(true);
     expect(word()).toBe("Full access");
     expect(document.querySelector(".composer-approve")?.classList.contains("full")).toBe(true);
   });
@@ -420,7 +430,6 @@ describe("the folder and settings line", () => {
       <Composer
         stacked={stacked}
         tab={<span>the folder</span>}
-        end={<span>the balance</span>}
         draftKey="draft"
         onSend={() => {}}
         onStop={() => {}}
@@ -452,13 +461,13 @@ describe("the folder and settings line", () => {
     expect(strip.nextElementSibling?.className).toBe("composer");
   });
 
-  test("holds the folder, the settings and the balance, in that order", () => {
+  test("holds the folder and the settings, in that order", () => {
     line(true);
     const strip = document.querySelector(".composer-strip");
-    const [folder, settings, balance] = [...(strip?.children ?? [])];
+    const [folder, settings] = [...(strip?.children ?? [])];
     expect(folder.textContent).toBe("the folder");
     expect(settings.className).toBe("composer-settings");
-    expect(balance.textContent).toBe("the balance");
+    expect(strip?.children.length).toBe(2);
   });
 });
 
@@ -476,8 +485,9 @@ describe("telling the backend", () => {
   });
 });
 
-const { useBackendSetting } = await import("../hooks/useBackendSetting");
-const { chatDraftKey, readChatDraft } = await import("../hooks/useChatDraft");
+const { useBackendSetting } = await import("../hooks/settings/useBackendSetting");
+const { chatDraftKey, readChatDraft } = await import("../hooks/chat/useChatDraft");
+const { forgetKeptPictures } = await import("../hooks/chat/useAttachments");
 const { act, renderHook, waitFor } = await import("@testing-library/react");
 
 describe("holding the chosen mode", () => {
@@ -561,10 +571,10 @@ describe("holding the chosen mode", () => {
   /// The chip the prototype drew and nobody connected. The command existed on
   /// the backend for two stages with no way to reach it.
   test("the permission chip reaches the policy that enforces it", async () => {
-    const { setApprovalMode } = await import("../lib/chat");
+    const { setApprovalMode } = await import("../lib/chat/chat");
     await setApprovalMode("full", "c1");
     expect(calls).toEqual([
-      { command: "approval_set_mode", args: { mode: "full", chatId: "c1" } },
+      { command: "approval_set_mode", args: { mode: "full", chatId: "c1", folderless: false } },
     ]);
   });
 });
@@ -608,6 +618,27 @@ describe("text handed to the box", () => {
 
     rerender(withDraft({ text: "look", seq: 2, images: [picture] }));
     expect(screen.getAllByRole("img")).toHaveLength(1);
+  });
+
+  /// A chat keeps the draft it was given, so opening it again hands the same
+  /// one over: what was typed and attached in it since stays.
+  test("a draft handed again when the chat reopens lands only once", () => {
+    const picture: ImagePart = { mediaType: "image/png", data: "PNG", width: 10, height: 5 };
+    const draft = { text: "try this", seq: 1, images: [picture] };
+    const { rerender } = render(withDraft(null));
+    rerender(withDraft(draft));
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    expect(box.value).toBe("try this");
+    expect(screen.getAllByRole("img")).toHaveLength(1);
+
+    fireEvent.change(box, { target: { value: "edited" } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove image 1" }));
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
+
+    rerender(withDraft(null));
+    rerender(withDraft(draft));
+    expect(box.value).toBe("edited");
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
   });
 
   /// A draft is the whole of what was there, pictures included: one without
@@ -790,9 +821,9 @@ describe("the model row", () => {
     expect(picked).toEqual(["OpenRouter|openai/gpt-5"]);
   });
 
-  /// A level typed by hand in Settings is still the one in force: it stands as
-  /// a stop of its own at the end of the scale, and the row says it.
-  test("the thinking row shows the active provider's level and reports the pick", () => {
+  /// A level typed by hand in Settings is still the one in force: the stepper
+  /// stands on it past High, with the next arrow at its end.
+  test("the thinking row steps back from a level typed by hand", () => {
     const models = modelChoices(
       { ...settings, providers: settings.providers.map((p) => ({ ...p, reasoningEffort: "max" })) },
       {},
@@ -819,14 +850,13 @@ describe("the model row", () => {
     );
 
     openSettings();
-    const scale = screen.getByRole("slider", { name: "Thinking level" });
-    expect(scale.getAttribute("aria-valuetext")).toBe("max");
-    expect(document.querySelector(".thinking-level")?.textContent).toBe("max");
-    // Every stop before the one in force is lit: the scale reads as a path taken.
-    expect(document.querySelectorAll(".thinking-stop.passed").length).toBe(4);
+    const group = screen.getByRole("group", { name: "Thinking level" });
+    expect(group.querySelector(".composer-settings-step-value")?.textContent).toBe("max");
+    expect(document.querySelector(".composer-settings-effort")?.getAttribute("data-level")).toBe("other");
+    expect(screen.getByRole("button", { name: "Next thinking level" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Previous thinking level" }).hasAttribute("disabled")).toBe(false);
 
-    // One stop back is the level under it.
-    fireEvent.keyDown(scale, { key: "ArrowLeft", code: "ArrowLeft" });
+    fireEvent.click(screen.getByRole("button", { name: "Previous thinking level" }));
     expect(picked).toEqual(["high"]);
   });
 
@@ -859,43 +889,63 @@ describe("the model row", () => {
     expect(first?.textContent).toContain("Index");
   });
 
-  /// The scale is its stops: the level in force is read on the row above, and
-  /// nothing is written under the track.
-  test("the scale is four stops with the knob on the one in force", () => {
-    render(
-      <Composer
-        draftKey="draft"
-        onSend={() => {}}
-        onStop={() => {}}
-        running={false}
-        conversation="agent"
-        onConversation={() => {}}
-        approvalMode="ask"
-        onApprovalMode={() => {}} folderOpen
-        models={modelChoices(settings, {})}
-        onModel={() => {}}
-        onEffort={() => {}}
-        onLoadModels={() => {}}
-        context={null}
-        usage={null}
-        onCompact={() => {}}
-      />,
-    );
+  /// One row ‹ Low ›: steps one level per press, stops at Default, and Default
+  /// sends nothing.
+  test("the thinking level is a ‹ level › stepper with disabled ends", () => {
+    const picked: (string | null)[] = [];
+    const at = (effort: string | null) => {
+      const m = modelChoices(settings, {});
+      return (
+        <Composer
+          draftKey="draft"
+          onSend={() => {}}
+          onStop={() => {}}
+          running={false}
+          conversation="agent"
+          onConversation={() => {}}
+          approvalMode="ask"
+          onApprovalMode={() => {}} folderOpen
+          models={{ ...m, effort }}
+          onModel={() => {}}
+          onEffort={(e) => picked.push(e)}
+          onLoadModels={() => {}}
+          context={null}
+          usage={null}
+          onCompact={() => {}}
+        />
+      );
+    };
+    const view = render(at(null));
     openSettings();
-    expect(document.querySelectorAll(".thinking-stop").length).toBe(4);
-    expect(document.querySelector(".thinking-stop.on")).toBeTruthy();
-    expect(document.querySelector(".thinking-ends")).toBeNull();
-    expect(document.querySelector(".thinking-level")?.textContent).toBe("Default");
-    // The life of the scale is an impulse from the knob, not a band crossing it.
-    expect(document.querySelector(".thinking-pulse")).toBeTruthy();
-    // The light is clipped to the selected part: the band lives in a rounded
-    // clipper inside the track, and the dot field lives inside the band.
-    expect(document.querySelector(".thinking-aurora")).toBeNull();
-    expect(document.querySelector(".thinking-track > .thinking-clip")).toBeTruthy();
-    expect(document.querySelector(".thinking-clip > .thinking-fill")).toBeTruthy();
-    expect(document.querySelector(".thinking-fill > .thinking-field")).toBeTruthy();
-    // At the model's own default nothing is selected, so no stop is passed.
-    expect(document.querySelectorAll(".thinking-stop.passed").length).toBe(0);
+    expect(screen.getByText("Thinking")).toBeTruthy();
+    expect(document.querySelector('[role="slider"]')).toBeNull();
+    const group = screen.getByRole("group", { name: "Thinking level" });
+    const value = group.querySelector(".composer-settings-step-value");
+    const prev = () => screen.getByRole("button", { name: "Previous thinking level" });
+    const next = () => screen.getByRole("button", { name: "Next thinking level" });
+
+    expect(value?.textContent).toBe("Default");
+    const effortBox = group.closest(".composer-settings-effort")!;
+    expect(effortBox.getAttribute("data-level")).toBe("default");
+    expect(prev().hasAttribute("disabled")).toBe(true);
+    fireEvent.click(prev());
+    expect(picked).toEqual([]);
+
+    expect(next().hasAttribute("disabled")).toBe(false);
+    fireEvent.click(next());
+    expect(picked).toEqual(["low"]);
+
+    // Stepping back from Low returns to Default — and sends nothing.
+    view.rerender(at("low"));
+    expect(value?.textContent).toBe("Low");
+    fireEvent.click(prev());
+    expect(picked).toEqual(["low", null]);
+
+    // Each named level carries its own tone for the colour rule.
+    for (const level of ["low", "medium", "high"]) {
+      view.rerender(at(level));
+      expect(effortBox.getAttribute("data-level")).toBe(level);
+    }
   });
 
   /// A fresh chat's row is already four controls: a ring reading zero is one
@@ -945,7 +995,7 @@ describe("the model row", () => {
   });
 
   /// The ring is a number about the turn, so it stands with the other numbers of
-  /// it — the model, its thinking, the balance — and not among the controls that
+  /// it — the model, its thinking — and not among the controls that
   /// write and send.
   test("the context ring sits on the line under the box, beside the model", () => {
     render(

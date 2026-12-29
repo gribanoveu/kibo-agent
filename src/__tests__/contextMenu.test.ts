@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { nativeMenu } from "../lib/window";
+import { nativeMenu } from "../lib/window/window";
 
 // The webview's right-click menu: Reload and Inspect Element over the window,
 // the platform's text menu in a field, the editor and selected text.

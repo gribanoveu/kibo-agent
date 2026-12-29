@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderHook } from "@testing-library/react";
-import { useShortcuts } from "../hooks/useShortcuts";
+import { useShortcuts } from "../hooks/ui/useShortcuts";
 import { comboKeys, IS_MAC, matches, shortcutText, SHORTCUTS } from "../lib/shortcuts";
-import { togglePane, type Docks } from "../lib/docks";
+import { togglePane, type Docks } from "../lib/window/docks";
 
 const key = (code: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "shiftKey" | "altKey", boolean>> = {}) => ({
   code,
@@ -15,6 +15,8 @@ const key = (code: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "shiftKe
 
 describe("a shortcut", () => {
   test("is ⌘ on a Mac and Ctrl elsewhere", () => {
+    expect(matches(key("KeyK", { metaKey: true }), "sidebar", true)).toBe(true);
+    expect(matches(key("KeyK", { ctrlKey: true }), "sidebar", false)).toBe(true);
     expect(matches(key("KeyB", { metaKey: true }), "sidebar", true)).toBe(true);
     expect(matches(key("KeyB", { ctrlKey: true }), "sidebar", true)).toBe(false);
     expect(matches(key("KeyB", { ctrlKey: true }), "sidebar", false)).toBe(true);

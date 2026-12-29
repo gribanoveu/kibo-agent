@@ -1,0 +1,32 @@
+warning: invoice@0.1.0: using bundled invoice schema
+warning: unused dependency `regex`
+ --> Cargo.toml:6:1
+  |
+6 | regex="1"
+  | ^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `regex`
+warning: unused dependency `serde_json`
+ --> Cargo.toml:7:1
+  |
+7 | serde_json="1"
+  | ^^^^^^^^^^^^^^
+  |
+help: consider removing the dependency on `serde_json`
+warning: unused dependency `thiserror`
+ --> Cargo.toml:8:1
+  |
+8 | thiserror="2"
+  | ^^^^^^^^^^^^^
+  |
+help: consider removing the dependency on `thiserror`
+warning: unused dependency `url`
+ --> Cargo.toml:9:1
+  |
+9 | url="2"
+  | ^^^^^^^
+  |
+help: consider removing the dependency on `url`
+warning: `invoice` (manifest) generated 4 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s

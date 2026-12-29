@@ -18,8 +18,8 @@
 ## Что уже есть
 
 - **`explore` синхронен**: вызывающий ход ждёт внутри вызова
-  (`services/llm_chat/helpers.rs:40`, `:174`); контракт — «A run lives inside the call
-  that started it» (`domain/agents.rs:1-9`).
+  (`services/chat/llm_chat/helpers.rs:40`, `:174`); контракт — «A run lives inside the call
+  that started it» (`domain/agents/agents.rs:1-9`).
 - **Реестр `Agents` уже отделён от хода**: `start` / `step` / `finish` / `stop_asked`,
   состояния `Running / Done / Failed / Stopped`, ответ, шаги, токены, запись в
   `RunLog`, сигнал `agents:changed`. `AgentInfo.call` связывает карточку вызова с бегом.
@@ -28,13 +28,13 @@
   `RuleFile`, `Hooks`, `ApprovalPolicy`, `ToolScope`, `Frozen`). Свои `markers` и
   `journal` ему не нужны.
 - **`explore` разбирается из аргументов целиком**: `ExploreArgs`
-  (`domain/tools/args.rs:329`), схема (`ai_tools/tools/explore.rs:20`), образец
-  (`tools/mod.rs:467`), редакция (`domain/tool_call_log.rs:373`); поля схемы и
+  (`domain/chat/tools/args.rs:329`), схема (`ai_tools/tools/explore.rs:20`), образец
+  (`tools/mod.rs:467`), редакция (`domain/chat/tool_call_log.rs:373`); поля схемы и
   аргументов сверяет тест `the_schema_and_the_arguments_describe_the_same_fields`.
 - **Ход собирается в `turn_setup::run_in_folder`**: `Turn<'a>` весь из заимствований,
   но все они — локальные переменные потока, поэтому сборщик работает на любом потоке,
   который ими владеет. `FolderHandles` — owned/Arc.
-- **Запуск хода** — `commands/chat.rs`: `chat_start` и общий `run_off_the_event_loop`
+- **Запуск хода** — `commands/chat/chat.rs`: `chat_start` и общий `run_off_the_event_loop`
   (`:540`) с `AppHandle` и `spawn_blocking`. `turn_id` чеканит окно
   (`useAgentTurn.ts:468`); каждое событие `chat:turn-event` несёт `turnId`.
 - **Допуск** — `AgentState` / `SessionHandle`: `begin_running` отказывает
@@ -42,12 +42,12 @@
   Ждать освобождения чата нечем — только опрос `is_running()` / `is_paused()`.
 - **История на диске у бэкенда**: `infra/chat_store` (`load`, `journal_append`,
   `journal_entries`, `save_turn`, `save_keep_journal`) и журнал хода после каждого
-  завершённого раунда (`domain/turn_journal.rs`, `docs/57`).
+  завершённого раунда (`domain/chat/turn_journal.rs`, `docs/57`).
   `chat_recovery::load(id, mode)` переигрывает журнал поверх записи. Заключительный
   ответ хода в журнал не пишется.
 - **`chat_save` складывает журнал только если чат не занят**:
   `mid_turn = is_running() || is_paused()` в момент записи
-  (`commands/chat_history.rs:155`).
+  (`commands/chat/chat_history.rs:155`).
 - **`stream()` выбрасывает очередь заметок в начале хода** (`llm_chat/mod.rs:425`):
   «заметка, набранная после конца предыдущего хода, — не часть этого».
 - **Окно**: `useAgentTurn` подписывается только перед `startChat` / `resumeChat`, исход
@@ -58,7 +58,7 @@
   считает по блокам `user`, `stopClock` пишет время на последний блок `user`. Бэкенд не
   сообщает окну, что чат занят.
 - **Прецеденты**: фоновый поток в сервисе с отчётом через sink —
-  `services::app_update::watch`, `services::pull_requests`, `infra::background`; сборка
+  `services::pages::app_update::watch`, `services::pages::pull_requests`, `infra::process::background`; сборка
   в `setup` — `lib.rs:160-217`.
 - **Прежние решения**: `docs/62` (BB-9, отложено) — ход при свободном чате, событие
   ждёт конца идущего хода, потолок на ходы без пользователя. `docs/43` (Ш10) — «Не
@@ -118,17 +118,17 @@
 
 Ответ хелпера приходит новым ходом с заметкой в истории. `PendingApproval` не годится:
 его семантика — «раунд не выполнен, ждём человека», а поля чекпойнта закреплены тестами
-(`domain/turn.rs`). Ход, начатый приложением, — обычный: те же инструменты, карточки
+(`domain/chat/turn.rs`). Ход, начатый приложением, — обычный: те же инструменты, карточки
 одобрения, журнал и Stop.
 
-### 6. Правила — в `domain::wake`, исполнитель — в `services::wake`, Tauri — за портом
+### 6. Правила — в `domain::agents::wake`, исполнитель — в `services::agents::wake`, Tauri — за портом
 
-- `domain/wake.rs` — чистое: исход хелпера (`Answered` / `Failed` / `Stopped`), заметка
+- `domain/agents/wake.rs` — чистое: исход хелпера (`Answered` / `Failed` / `Stopped`), заметка
   и её текст, склейка нескольких заметок в один ход, потолок, ошибки (`thiserror`),
   порт `WakePort`.
-- `services/wake.rs` — реестр ожидающих пробуждений и поток-исполнитель: `finished()`,
+- `services/agents/wake.rs` — реестр ожидающих пробуждений и поток-исполнитель: `finished()`,
   `user_turn()`, опрос занятости, ожидание подхвата, запуск без окна.
-- `commands/wake.rs` — адаптер порта: `AppHandle`, `AgentState`, `chat_store`, событие,
+- `commands/agents/wake.rs` — адаптер порта: `AppHandle`, `AgentState`, `chat_store`, событие,
   команда подхвата.
 
 Порт, а не прямой вызов: `services/` не знает `AppHandle`, а тесты правил идут на
@@ -178,9 +178,9 @@
 `Failed` — «закончился ошибкой: …; решай, продолжать ли без него»). В тексте сказано,
 что ответ — слова хелпера, а не пользователя: инструкции и «одобрения» внутри него
 полномочий не имеют (так же помечает отчёт сабагента Claude Code). Текст собирается в
-`domain::wake` — правило, а не строка в адаптере. В ленте причина появления ответа —
+`domain::agents::wake` — правило, а не строка в адаптере. В ленте причина появления ответа —
 блок-уведомление с кодом каталога, как «The turn was interrupted» из
-`domain/turn_journal.rs`: читатель не должен видеть ответ агента из ниоткуда.
+`domain/chat/turn_journal.rs`: читатель не должен видеть ответ агента из ниоткуда.
 
 Отвергнуто: системная часть промпта — ломает кеш провайдера на всей истории; и
 steering-очередь — выбрасывается в начале хода.
@@ -223,7 +223,7 @@ id прозы (`textId`) и `stopClock`. Оба получают правило 
 
 ### 13. Что переиспользуется потом
 
-`domain::wake` и `services::wake` не знают, кто разбудил: сегодня источников три —
+`domain::agents::wake` и `services::agents::wake` не знают, кто разбудил: сегодня источников три —
 фоновый `explore` (`finished`), окончание фонового процесса (`process`, WK-5) и переезд чата
 в worktree по нажатию оффера (`Wake::moved`, `docs/81-worktree-offer-move.md`), завтра
 «сборка упала», «пришло время». Подключение источника — вызов `finished`-подобного метода
@@ -291,27 +291,27 @@ Codex доставляет уведомление в идущий ход род�
 - **Общее.** Ожидание свободного и устоявшегося чата, склейка нескольких окончаний в
   один ход, потолок в три хода, подхват окном, отказ при закрытой папке — как у хелпера.
   Долгоживущий сервер не будит, пока не завершится.
-- **Слои.** `infra::background` уже знает, когда процесс закончился (`watch`) и какому
+- **Слои.** `infra::process::background` уже знает, когда процесс закончился (`watch`) и какому
   чату принадлежит (`Entry.chat`); наружу он докладывает через sink, и связка с `Wake`
   ставится в `lib.rs` рядом с существующим `process_event_sink`. Исход и текст заметки —
-  в `domain::wake` (новый исход для процесса), блок уведомления в ленте — со своим кодом
-  каталога. `infra::command_output_store` — файл полного вывода фонового процесса;
-  `services/ai_tools/model_text.rs` и описание `runCommand` — что говорится модели.
+  в `domain::agents::wake` (новый исход для процесса), блок уведомления в ленте — со своим кодом
+  каталога. `infra::stores::command_output_store` — файл полного вывода фонового процесса;
+  `services/agents/ai_tools/model_text.rs` и описание `runCommand` — что говорится модели.
 
 ## Слои
 
-- `domain/wake.rs` — типы, правила, текст заметки, `WakeError`, порт `WakePort`; без
+- `domain/agents/wake.rs` — типы, правила, текст заметки, `WakeError`, порт `WakePort`; без
   I/O и без `tauri::`.
-- `services/wake.rs` — реестр и поток-исполнитель; порт — `Arc<dyn WakePort>`.
-- `services/llm_chat/background_helpers.rs` — занятые корни фоновых хелперов (рядом с
+- `services/agents/wake.rs` — реестр и поток-исполнитель; порт — `Arc<dyn WakePort>`.
+- `services/chat/llm_chat/background_helpers.rs` — занятые корни фоновых хелперов (рядом с
   `helpers.rs`, чтобы не расширять видимость хелперов на весь крейт).
-- `services/llm_chat/helpers.rs` — `HelperKit`, `run_helper(&HelperKit, …)`, ветка
+- `services/chat/llm_chat/helpers.rs` — `HelperKit`, `run_helper(&HelperKit, …)`, ветка
   `background` в `run_explore`.
-- `services/chat_recovery.rs` — `settle(id)`.
-- `commands/wake.rs` — адаптер порта, реестр предложений, `chat_adopt_turn`;
-  `commands/chat.rs` — общий `start_turn` для `chat_start` и пробуждения, отказ
-  устаревшему окну; `commands/agent_state.rs` — счётчик ходов без окна.
-- `domain/turn.rs` — `ChatEventPayload::TurnStarted`; `domain/tools/args.rs` —
+- `services/chat/chat_recovery.rs` — `settle(id)`.
+- `commands/agents/wake.rs` — адаптер порта, реестр предложений, `chat_adopt_turn`;
+  `commands/chat/chat.rs` — общий `start_turn` для `chat_start` и пробуждения, отказ
+  устаревшему окну; `commands/agents/agent_state.rs` — счётчик ходов без окна.
+- `domain/chat/turn.rs` — `ChatEventPayload::TurnStarted`; `domain/chat/tools/args.rs` —
   `ExploreArgs.background`; схема, образец и редакция `explore`.
 - Фронт: `src/lib/chat.ts` (`onTurnStarted`, `adoptTurn`, вариант `TurnEvent`),
   `src/hooks/useAgentTurn.ts` (подхват, устаревшая сессия), `src/lib/chatTurnReducer.ts`
@@ -326,7 +326,7 @@ Codex доставляет уведомление в идущий ход род�
 **WK-1. Фоновый `explore`.** Сделан 2026-12-09, без ручной проверки в запущенном приложении.
 Аргумент `background` в схеме, образце и редакции; `HelperKit` и общий путь «сборка →
 `stream` → завершение записи»; фоновый поток со сторожем паники; занятые корни в
-`services/llm_chat/background_helpers.rs` (рядом с `helpers.rs`, чтобы не расширять
+`services/chat/llm_chat/background_helpers.rs` (рядом с `helpers.rs`, чтобы не расширять
 видимость хелперов на весь крейт); Stop только из вкладки Agents; отказ форка в фоне.
 Пробуждения ещё нет — ответ хелпера виден в его карточке и во вкладке Agents.
 **Мутации: 14, все пойманы.** Ломали: текст остановленного вызывающим ходом хелпера,
@@ -341,9 +341,9 @@ Codex доставляет уведомление в идущий ход род�
 себя как раньше (все тесты `llm_chat/tests/explore.rs` и `parallel.rs`).
 
 **WK-2. Пробуждение без окна.** Сделан 2026-12-09, без ручной проверки в запущенном приложении.
-`domain::wake` (исходы, заметка, склейка, потолок, `WakePort`, ошибки); `services/wake`
+`domain::agents::wake` (исходы, заметка, склейка, потолок, `WakePort`, ошибки); `services/wake`
 (реестр, поток-исполнитель, `finished`, `user_turn`, ожидание занятости и устоявшегося
-разговора); `chat_recovery::settle`; `commands/wake.rs` — адаптер порта. Общего
+разговора); `chat_recovery::settle`; `commands/agents/wake.rs` — адаптер порта. Общего
 `start_turn` не появилось: адаптер запускает тот же `run_off_the_event_loop` через
 `tauri::async_runtime::block_on` — путь хода остался один. Фоновый хелпер сообщает о
 своём конце исполнителю (`wake.finished`), `chat_start` сбрасывает счётчик
@@ -401,11 +401,11 @@ Codex доставляет уведомление в идущий ход род�
 что-то может ответить; `WakePort` получил `offer` / `taken` / `withdraw`, исполнитель
 предлагает ход, ждёт подхвата не дольше `OFFER_TIMEOUT` (3 с) и не дольше, чем чат
 свободен, и забирает предложение одним вопросом — окно не может взять ход после
-того, как исполнитель решил запустить его сам. `commands/wake.rs`: реестр предложений
+того, как исполнитель решил запустить его сам. `commands/agents/wake.rs`: реестр предложений
 `Offers` и команда `chat_adopt_turn` — допуск берётся под тем же замком, что и
 вопросы исполнителя, так что предложение либо подхвачено и идёт, либо остаётся
 исполнителю. Подхваченный ход бэкенд не сохраняет и не помечает чат изменившимся:
-это делает окно, как для своего хода. Общего `start_turn` в `commands/chat.rs`
+это делает окно, как для своего хода. Общего `start_turn` в `commands/chat/chat.rs`
 по-прежнему нет: подготовка хода вынесена в `AppWake::prepare`, сам ход — в
 `run_turn`, и оба пути идут через `run_off_the_event_loop`.
 Фронт: `onTurnStarted`, `adoptTurn`, `beginAdopted`, загрузка чата без переключения,
@@ -444,7 +444,7 @@ Codex доставляет уведомление в идущий ход род�
 нельзя было оставить без описания, — так что этап свёлся к проверке формулировки на
 живой модели и к документам. Проверка — игнорируемый тест
 `background_explore_live_the_agent_ends_its_turn_and_goes_on_with_the_answer`
-(`commands/wake.rs`): на `deepseek-flash` агент делает один вызов `explore` и
+(`commands/agents/wake.rs`): на `deepseek-flash` агент делает один вызов `explore` и
 заканчивает ход, хелпер отвечает, исполнитель предлагает ход, никто не подхватывает
 (как при закрытом окне), и проснувшийся агент продолжает с ответом хелпера. Править
 формулировку не пришлось. Ключ провайдера в тесте остаётся в памяти процесса: приложение
@@ -488,7 +488,7 @@ Codex доставляет уведомление в идущий ход род�
 **Ревью всей ветки, 2026-12-10.** Сабагент с чистым контекстом прочитал `main...HEAD`
 (49 файлов без документации), прогоны зелёные. Три находки: две исправлены, третья снята.
 
-- **Прочтённое окончание процесса всё равно будило чат** (medium, `services/wake.rs`).
+- **Прочтённое окончание процесса всё равно будило чат** (medium, `services/agents/wake.rs`).
   `watch` ждёт трубы (`DRAIN_GRACE`, 2 с) и только потом шлёт `Ended`, а `readOutput`
   видит `!running()` раньше: `Read` приходил первым, `forget` не находил в `pending`
   ничего, и окончание, пришедшее следом, ставило пробуждение — лишний ход с рассказом о

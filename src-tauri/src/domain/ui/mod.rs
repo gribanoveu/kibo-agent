@@ -1,0 +1,13 @@
+pub mod app_log;
+pub mod backend_log;
+pub mod catalog;
+pub mod features;
+pub mod frontend_log;
+pub mod keyboard_layout;
+pub mod log_text;
+pub mod metrics;
+pub mod settings;
+pub mod ui_error;
+pub mod ui_text;
+pub mod updates;
+pub mod viewer;

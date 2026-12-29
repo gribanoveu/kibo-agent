@@ -1,0 +1,43 @@
+   ▲ Next.js 15.5.31
+   - Experiments (use with caution):
+     · cpus: 1
+
+   Linting and checking validity of types ...
+   Creating an optimized production build ...
+ ✓ Compiled successfully in 767ms
+   Collecting page data ...
+   Generating static pages (0/21) ...
+   Generating static pages (5/21)
+   Generating static pages (10/21)
+   Generating static pages (15/21)
+ ✓ Generating static pages (21/21)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (pages)                                Size  First Load JS
+┌ ○ /                                       262 B         107 kB
+├ ○ /404                                    179 B         107 kB
+├ ○ /report1                                267 B         107 kB
+├ ○ /report10                               269 B         107 kB
+├ ○ /report11                               268 B         107 kB
+├ ○ /report12                               269 B         107 kB
+├ ○ /report13                               267 B         107 kB
+├ ○ /report14                               267 B         107 kB
+├ ○ /report15                               269 B         107 kB
+├ ○ /report16                               269 B         107 kB
+├ ○ /report17                               266 B         107 kB
+├ ○ /report18                               268 B         107 kB
+├ ○ /report2                                267 B         107 kB
+├ ○ /report3                                266 B         107 kB
+├ ○ /report4                                268 B         107 kB
+├ ○ /report5                                266 B         107 kB
+├ ○ /report6                                267 B         107 kB
+├ ○ /report7                                267 B         107 kB
+├ ○ /report8                                266 B         107 kB
+└ ○ /report9                                264 B         107 kB
++ First Load JS shared by all              106 kB
+  ├ chunks/framework-37eb0f75d9375c3b.js  68.4 kB
+  ├ chunks/main-6f71cc50f1cec302.js         37 kB
+  └ other shared chunks (total)             953 B
+
+○  (Static)  prerendered as static content

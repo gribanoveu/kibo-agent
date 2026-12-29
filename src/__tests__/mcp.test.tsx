@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { McpView } from "../lib/mcp";
+import type { McpView } from "../lib/config/mcp";
 
 // The MCP file is the user's: the tab re-reads it, a switch is settled by
 // what was saved, and a config that does not parse leaves the file alone and
@@ -9,13 +9,17 @@ import type { McpView } from "../lib/mcp";
 let disk: McpView;
 let calls: string[] = [];
 let folders: unknown[] = [];
+let flags: unknown[] = [];
 /** What a start waits on before it answers — a first `npx` run takes seconds. */
 let connectGate: Promise<unknown> = Promise.resolve();
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: Record<string, unknown>) => {
     calls.push(command);
-    if (command.startsWith("mcp_")) folders.push(args?.workspace);
+    if (command.startsWith("mcp_")) {
+      folders.push(args?.workspace);
+      flags.push(args?.folderless);
+    }
     if (command === "mcp_config_get") return Promise.resolve(structuredClone(disk));
     if (command === "mcp_config_save") {
       const text = args!.text as string;
@@ -67,9 +71,9 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useMcp } = await import("../hooks/useMcp");
+const { useMcp } = await import("../hooks/config/useMcp");
 const { McpList } = await import("../components/panes");
-const { ConfigFileEditor } = await import("../components/ConfigFileEditor");
+const { ConfigFileEditor } = await import("../components/config/ConfigFileEditor");
 const McpConfig = (props: { view: McpView; error: string | null; onSave: (text: string) => Promise<boolean>; onClose: () => void }) => (
   <ConfigFileEditor label="MCP configuration" text={props.view.text} note="" error={props.error} onSave={props.onSave} onClose={props.onClose} />
 );
@@ -91,6 +95,7 @@ beforeEach(() => {
   };
   calls = [];
   folders = [];
+  flags = [];
   connectGate = Promise.resolve();
 });
 
@@ -158,6 +163,15 @@ describe("useMcp", () => {
     await settle();
     expect(calls.at(-1)).toBe("mcp_config_get");
     expect(folders.at(-1)).toBe("/b");
+  });
+
+  test("a folderless chat names the shared pool on every call", async () => {
+    const { result } = renderHook(() => useMcp(true, null, undefined, true));
+    await settle();
+    await act(() => result.current.setEnabled("github", false));
+    await act(() => result.current.connect("idle"));
+    expect(folders).toEqual([null, null, null]);
+    expect(flags).toEqual([true, true, true]);
   });
 
   test("a start answered after the folder changed does not show under the new one", async () => {
@@ -230,6 +244,7 @@ describe("the MCP tab", () => {
         onToggleTool={(server, tool, shown) => actions.push(`${shown ? "show" : "hide"} ${server}.${tool}`)}
         onOpen={onOpen}
         onAdd={onAdd}
+        onOpenCatalog={() => actions.push("catalog")}
         onEditServer={(name) => actions.push(`edit ${name}`)}
         onRemoveServer={(name) => actions.push(`remove ${name}`)}
         onEditFile={() => actions.push("file")}
@@ -247,6 +262,12 @@ describe("the MCP tab", () => {
     expect(switches).toHaveLength(2, "the two runnable servers; the broken one has no switch");
     fireEvent.click(switches[0]);
     expect(toggled).toEqual([["github", false]]);
+  });
+
+  test("the second button under the list opens the Catalog", () => {
+    panel(disk);
+    fireEvent.click(screen.getByRole("button", { name: "Add from the catalog" }));
+    expect(actions).toEqual(["catalog"]);
   });
 
   test("the ones switched off come after the ones on, and are drawn grey", () => {

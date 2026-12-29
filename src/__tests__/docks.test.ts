@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ideDocks, isSavedDocks, openPane, togglePane, toggleTerminal, type Docks } from "../lib/docks";
+import { ideDocks, isSavedDocks, openPane, togglePane, toggleTerminal, type Docks } from "../lib/window/docks";
 
 const docks = (top: Docks["top"], topHidden: boolean, bottom: Docks["bottom"] = null): Docks => ({ top, topHidden, bottom });
 

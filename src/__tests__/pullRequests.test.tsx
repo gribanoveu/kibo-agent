@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { Build, CodeHostServer, PrStrip, PullRequest, Reviewer } from "../lib/pullRequests";
-import { buildText, offersConnect, reviewsAtAGlance } from "../lib/pullRequestView";
+import type { Build, CodeHostServer, PrStrip, PullRequest, Reviewer } from "../lib/workspace/pullRequests";
+import { buildText, offersConnect, reviewsAtAGlance } from "../lib/workspace/pullRequestView";
 
 // The pull request strip above the Changes list (docs/62-bitbucket-prs.md,
 // BB-4): a state of its own for each folder, buttons only as the server
@@ -88,9 +88,9 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { PullRequestStrip } = await import("../components/PullRequestStrip");
-const { usePullRequest } = await import("../hooks/usePullRequest");
-const { CodeHostServers } = await import("../components/CodeHostServers");
+const { PullRequestStrip } = await import("../components/workspace/git/PullRequestStrip");
+const { usePullRequest } = await import("../hooks/workspace/usePullRequest");
+const { CodeHostServers } = await import("../components/workspace/git/CodeHostServers");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 function pr(over: Partial<PullRequest> = {}): PullRequest {
@@ -244,7 +244,7 @@ describe("the strip's states", () => {
     panel(true, notes);
     await settle();
     expect(screen.getByText("Draft")).toBeTruthy();
-    expect(screen.getByLabelText("draft pull request").classList.contains("lucide-git-pull-request-draft")).toBe(true);
+    expect(screen.getByLabelText("draft pull request").classList.contains("icon-git-pull-request-draft")).toBe(true);
     expect(screen.getByRole("img", { name: "Draft — mark it ready to merge" })).toBeTruthy();
     expect(screen.queryByText("Merge")).toBeNull();
 
@@ -709,7 +709,7 @@ describe("connecting a server", () => {
 
   test("the fetched certificate says who it names, who issued it and until when", async () => {
     strip = { state: "notConnected", remote: { host: "git.example", baseUrl: "https://git.example", project: "corp", slug: "tax-api", transport: "ssh" } };
-    detectFails = "the server's certificate is not trusted — the server in Catalog → Bitbucket needs its CA as a PEM: UnknownIssuer";
+    detectFails = "the server's certificate is not trusted — the server in Settings → Bitbucket needs its CA as a PEM: UnknownIssuer";
     panel();
     await settle();
     fireEvent.click(screen.getByText("Connect Bitbucket…"));
@@ -861,10 +861,13 @@ describe("connecting a server", () => {
     fireEvent.click(screen.getByText("Fetch certificate"));
     await settle();
 
-    // What is offered is the last it sent, and the user is told so plainly:
-    // this is the line they decide what to trust by.
-    expect(screen.queryByText(/this is its root/)).toBeNull();
-    expect(screen.getByText(/none is a root; this is the last one it sent/)).toBeTruthy();
+    // What is offered is the last it sent, and the user is told so plainly — one line
+    // with the caution, a space between them, and no count: this is the line they
+    // decide what to trust by.
+    expect(screen.queryByText(/This is its root certificate/)).toBeNull();
+    expect(
+      screen.getByText("Shown over a connection you do not trust yet. This is the last one sent, and it is not a root."),
+    ).toBeTruthy();
   });
 
   test("a root at the end of a longer chain is named as one", async () => {
@@ -879,7 +882,9 @@ describe("connecting a server", () => {
     fireEvent.click(screen.getByText("Fetch certificate"));
     await settle();
 
-    expect(screen.getByText(/this is its root/)).toBeTruthy();
+    expect(
+      screen.getByText("Shown over a connection you do not trust yet. This is its root certificate."),
+    ).toBeTruthy();
   });
 
   test("a fetched certificate declined leaves the form as it was", async () => {

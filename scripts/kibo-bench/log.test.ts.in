@@ -1,0 +1,20 @@
+import { expect, test } from "bun:test";
+import { searchLog } from "../lib/logSearch";
+
+test("literal hits in a large pod log remain addressable out of order", () => {
+  const lines = Array.from({ length: 45000 }, (_, i) => "2026-12-19 INFO replica " + i + " healthy");
+  lines[19] = "🚀 A.B a.b axb";
+  lines[41000] = "retry a.b";
+  lines[41001] = "A.B";
+  const result = searchLog(lines, "a.b");
+  expect(result.count).toBe(4);
+  const positions = [[19, 3], [19, 7], [41000, 6], [41001, 0]];
+  for (const i of [3, 0, 2, 1, 0, 1]) {
+    const [line, from] = positions[i];
+    expect(result.hit(i)).toEqual({ line, from, to: from + 3 });
+  }
+  expect(searchLog(["aaaaa"], "aa").count).toBe(2);
+  expect(searchLog(lines, "").hit(0)).toBeNull();
+  expect(searchLog(["[x] [X]"], "[x]").count).toBe(2);
+  expect(searchLog(["ТЕСТ тест"], "тест").count).toBe(2);
+});

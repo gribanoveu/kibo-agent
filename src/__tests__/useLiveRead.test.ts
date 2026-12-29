@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { useLiveRead } from "../hooks/useLiveRead";
+import { useLiveRead } from "../hooks/ui/useLiveRead";
 
 // The one shape behind the board, the agents, the processes and the features:
 // read when it starts, read again on the backend's signal, stop when off.

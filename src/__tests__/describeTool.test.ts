@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { collapseRedraws, describeActive, describeRun, describeTool } from "../lib/describeTool";
+import { collapseRedraws, describeActive, describeRun, describeTool, diffStatOf } from "../lib/chat/describeTool";
 import type { Block } from "../lib/chatTurnReducer";
-import { briefTitle } from "../lib/agents";
+import { briefTitle } from "../lib/agents/agents";
 
 // What a tool call looks like in the transcript. Rendering, so the tests are
 // about what reads well — and about not falling over on arguments that are
@@ -25,6 +25,27 @@ describe("what each call shows", () => {
     expect(describeTool(tool({ name: "httpSend", arguments: '{"request":"r1"}' })).arg).toBe("r1");
     expect(describeTool(tool({ name: "httpSend", arguments: '{"request":"r1","path":"/x"}' })).arg).toBe("/x from r1");
     expect(describeTool(tool({ name: "httpSend", arguments: '{"request":"r1","method":" head "}' })).arg).toBe("HEAD from r1");
+  });
+
+  test("a Kafka record sent names where it goes, its key and the start of its value — the card a send asks on", () => {
+    const args = JSON.stringify({ connection: "Local", topic: "orders", partition: 1, key: "user-1", value: "hello" });
+    expect(describeTool(tool({ name: "kafkaProduce", arguments: args, status: "running" }))).toMatchObject({
+      name: "Send a Kafka message",
+      arg: 'orders on Local partition 1 key "user-1" · 5 B: hello',
+    });
+    // A long value is cut at forty characters and its size counted in UTF-8 bytes.
+    const long = JSON.stringify({ topic: "orders", value: "ж".repeat(60) });
+    const shown = describeTool(tool({ name: "kafkaProduce", arguments: long, status: "running" })).arg;
+    expect(shown).toBe(`orders · 120 B: ${"ж".repeat(40)}…`);
+    // Once it landed, the row names where the record went and unfolding says what to read.
+    const done = describeTool(
+      tool({
+        name: "kafkaProduce",
+        arguments: args,
+        result: { summary: "partition 0 · offset 812", text: "Sent one record to \"orders\" on Local: partition 0, offset 812." },
+      }),
+    );
+    expect(done).toMatchObject({ meta: "partition 0 · offset 812", detail: "Sent one record to \"orders\" on Local: partition 0, offset 812." });
   });
 
   test("an environment described shows its name", () => {
@@ -811,8 +832,10 @@ describe("the Kubernetes role's reads", () => {
       tool({ name: "kubeProbe", arguments: '{"kind":"Deployment","name":"api","target":"db:5432"}', result: { result: "kube", text: "…", summary: "refused" } }),
     );
     expect(probed).toMatchObject({ name: "Probe", arg: "Deployment api → db:5432", meta: "refused" });
-    const read = describeTool(tool({ name: "kubeRunbook", arguments: '{"name":"oom-killed"}', result: { result: "kube", text: "…", summary: "built in" } }));
+    const read = describeTool(tool({ name: "kubeRunbook", arguments: '{"name":"oom-killed"}', result: { result: "note", text: "…", summary: "built in" } }));
     expect(read).toMatchObject({ name: "Runbook", arg: "oom-killed", meta: "built in" });
+    const guide = describeTool(tool({ name: "styleGuide", arguments: '{"name":"landing"}', result: { result: "note", text: "…", summary: "the user's" } }));
+    expect(guide).toMatchObject({ name: "Style guide", arg: "landing", meta: "the user's", detail: "…" });
   });
 });
 
@@ -854,6 +877,45 @@ describe("a run of calls in one line", () => {
     expect(describeRun([tool({ name: "mcp__jira__search" }), tool({ name: "mcp__jira__search" })])).toBe(
       "Jira · search ×2",
     );
+  });
+
+  /// `fileEdit` is what the Agent sees while the model writes the call, and
+  /// `fileChange` the name older chats and refusals carry; the backend unfolds
+  /// either into editFile/writeFile/delete/move before it runs, so one neutral
+  /// line is enough here, whatever operation it carries.
+  test("a fileEdit reads as one line — editing the path", () => {
+    for (const wrapper of ["fileEdit", "fileChange"]) {
+      const edit = tool({
+        name: wrapper,
+        arguments: '{"path":"src/a.ts","edits":[{"old":"a","new":"b"}]}',
+        result: { result: "fileEdited", path: "src/a.ts", diff: { linesAdded: 2, linesRemoved: 1, unifiedDiff: "-a\n+b" } },
+      });
+      expect(describeTool(edit)).toMatchObject({ name: "Change", arg: "src/a.ts", meta: "+2 -1", detail: "-a\n+b", diff: true });
+      expect(describeActive(edit)).toBe("Editing src/a.ts");
+      expect(diffStatOf(edit)).toEqual({ added: 2, removed: 1 });
+
+      const move = tool({ name: wrapper, arguments: '{"path":"a.ts","op":"move","newPath":"b.ts"}', result: { result: "moved", from: "a.ts", to: "b.ts" } });
+      expect(describeTool(move)).toMatchObject({ name: "Change", arg: "a.ts → b.ts", meta: undefined, detail: "" });
+      expect(describeActive(move)).toBe("Editing a.ts → b.ts");
+
+      // Half-written arguments draw the same neutral line, with no op parsing.
+      const streaming = describeTool(tool({ name: wrapper, arguments: '{"op":"write","path":"a.t', status: "running" }));
+      expect(streaming).toMatchObject({ name: "Change", arg: "" });
+      expect(describeRun([edit, edit])).toBe("Changed 2 files");
+    }
+  });
+
+  /// A `callTool` reaches the transcript as the tool it named, except in a
+  /// refusal and in a history that kept the wrapper as written: that row says
+  /// which tool it tried to call.
+  test("a callTool that never unfolded names the tool it wrapped", () => {
+    const refused = tool({ name: "callTool", arguments: '{"name":"writePlan","arguments":{"plan":"p"}}', error: "no tool called writePlan" });
+    expect(describeTool(refused)).toEqual({ name: "Tool call", arg: "writePlan", meta: "failed", detail: "no tool called writePlan" });
+
+    const running = tool({ name: "callTool", arguments: '{"name":"writePlan"}', status: "running" });
+    expect(describeActive(running)).toBe("Calling writePlan");
+    expect(describeTool(tool({ name: "callTool", arguments: "not json" })).arg).toBe("");
+    expect(describeRun([refused, refused])).toBe("Tool call ×2");
   });
 });
 

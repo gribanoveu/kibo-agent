@@ -11,15 +11,15 @@
 
 ## Что уже есть
 
-- **Подстановка на отправке.** `url_of` (`src-tauri/src/domain/postman.rs:1288`) заменяет
+- **Подстановка на отправке.** `url_of` (`src-tauri/src/domain/pages/postman.rs:1288`) заменяет
   `:name` в части адреса до `?` значением из `url.variable` — так решили в HC-1 (запись 15,
   [45-http-client.md](45-http-client.md#L746)): в пути — да, в query — нет. Значение само может
   быть `{{orderId}}` и подставляется дальше из scope (тест `postman.rs:1951`). Зовёт это
   `prepare_with` (`postman.rs:732`) при каждой отправке, а страница присылает свою правку
-  целиком (`commands/http.rs:32` → `services/http_client.rs:30`) — правка окна идёт тем же
+  целиком (`commands/pages/http.rs:32` → `services/pages/http_client.rs:30`) — правка окна идёт тем же
   путём, что и файл.
 - **`raw_url` — адрес до подстановки** (`postman.rs:1279`): с ним пишется история
-  (`services/http_client.rs:411`) и его видит агент. Поэтому значение путевой переменной в
+  (`services/pages/http_client.rs:411`) и его видит агент. Поэтому значение путевой переменной в
   историю не попадает.
 - **В окне `url.variable` невидим.** `requestFrom` (`src/lib/httpClient.ts:634`) берёт из `url`
   только `raw` и выключенные `query`; таблица Params строится из строки адреса (`queryOf`,
@@ -34,7 +34,7 @@
   собирает `missingIn.url`; адресная строка красится и получает подсказку
   (`HttpPage.tsx:1436-1440`). Путевым переменным нужен там свой список: имена у них пишутся
   иначе (`:id`, не `{{id}}`).
-- **Отказы — кодами.** `HttpError` (`domain/http_client.rs:27`), `UiText::code` (133), образец
+- **Отказы — кодами.** `HttpError` (`domain/pages/http_client.rs:27`), `UiText::code` (133), образец
   на вариант в `ui_samples` (244); полноту держит `architecture.rs:349`, тексты —
   `src/locales/{en,ru}.json` (60 ключей `http.*`), окно переводит `errorText`.
 - **Тесты рядом:** `src/__tests__/httpClient.test.ts`, `httpPage.test.tsx`,
@@ -122,15 +122,15 @@ Preview и cURL.
 
 `path`/`url` самих инструментов (`httpSend`, `httpSaveRequest`) — сырой путь. Если модель
 написала там `:id`, отказ с подсказкой вписать id, в месте, где `path` уже проверяется
-(`domain/http_client.rs:922`, `BadPath`): иначе модель сохранит запрос, который никогда не
+(`domain/pages/http_client.rs:922`, `BadPath`): иначе модель сохранит запрос, который никогда не
 отправится, и будет чинить его вслепую.
 
 ## Слои
 
-- `domain/postman.rs` — разбор `:name` пути и отказ в `prepare_with`; `domain/http_client.rs` —
+- `domain/pages/postman.rs` — разбор `:name` пути и отказ в `prepare_with`; `domain/pages/http_client.rs` —
   вариант `HttpError`, `UiText::code`, `params`, `ui_samples`; отказ в `agent_send` /
   `agent_save`.
-- `services/http_client.rs` и `commands/http.rs` — без правок: отказ едет существующим путём
+- `services/pages/http_client.rs` и `commands/pages/http.rs` — без правок: отказ едет существующим путём
   `UiError`.
 - `src/lib/httpClient.ts` — `pathVars` в `HttpRequest`, разбор, `withPathVars`, правки
   `urlToPostman` и `resolveRequest`.
@@ -143,7 +143,7 @@ Preview и cURL.
 
 ## Нарезка
 
-**PV-1. Отправка: подстановка с отказом — сделано 2026-12-13.** В `domain/postman.rs` — правило разбора и проверка в
+**PV-1. Отправка: подстановка с отказом — сделано 2026-12-13.** В `domain/pages/postman.rs` — правило разбора и проверка в
 `prepare_with`; `HttpError::PathVariablesEmpty` с кодом, параметрами, образцом и текстами en/ru.
 Тесты (`postman.rs`): значение уходит в путь; строки нет — отказ с именем; строка есть, значение
 пустое — отказ; два имени — один отказ называет оба; `:x` в query не тронут и не отказан;

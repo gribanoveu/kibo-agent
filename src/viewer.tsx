@@ -1,5 +1,5 @@
 // A Markdown file opened with the app, in a window of its own
-// (src-tauri/src/commands/viewer.rs). Only the Markdown and the theme come
+// (src-tauri/src/commands/window/viewer.rs). Only the Markdown and the theme come
 // along: none of App's hooks, so no folder, index or agent starts for it.
 import React, { useEffect, useState, type CSSProperties } from "react";
 import ReactDOM from "react-dom/client";
@@ -9,17 +9,23 @@ import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "./styles/tokens.css";
 import "./viewer.css";
-import { Markdown } from "./components/Markdown";
-import { Titlebar } from "./components/Titlebar";
-import { useTheme } from "./hooks/useTheme";
-import { AArrowDown, AArrowUp } from "lucide-react";
-import { useShortcuts } from "./hooks/useShortcuts";
-import { useViewerTextSize } from "./hooks/useViewerTextSize";
+import { Markdown } from "./components/ui/Markdown";
+import { Titlebar } from "./components/window/Titlebar";
+import { useTheme } from "./hooks/settings/useTheme";
+import { AArrowDown, AArrowUp } from "./components/icons";
+import { useShortcuts } from "./hooks/ui/useShortcuts";
+import { useViewerTextSize } from "./hooks/settings/useViewerTextSize";
 import { shortcutText } from "./lib/shortcuts";
-import { nativeFrame, nativeMenu, viewerFile, viewerUiLanguage, windowsFrame } from "./lib/window";
-import { startLanguage, errorText, t, useT } from "./lib/i18n";
+import { nativeFrame, nativeMenu, viewerFile, viewerUiLanguage, windowsFrame } from "./lib/window/window";
+import { fileAssetUrl } from "./lib/window/viewerImage";
+import { startLanguage, errorText, t, useT } from "./lib/ui/i18n";
+import { watchFrontendErrors } from "./lib/window/frontendLog";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 
 document.addEventListener("contextmenu", (e) => nativeMenu(e) || e.preventDefault());
+// Before the first render, as the main window does: a failure this window
+// reports to the same table (`~/.kibo/logs.db`) and keeps the same card for.
+watchFrontendErrors();
 
 // This window has its own command for the setting: it may not call the main one.
 void startLanguage(viewerUiLanguage);
@@ -30,7 +36,7 @@ function Viewer() {
   useT();
   const size = useViewerTextSize();
   useShortcuts({ textLarger: size.larger, textSmaller: size.smaller, textReset: size.reset });
-  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [file, setFile] = useState<{ name: string; text: string; dir: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     viewerFile().then(setFile, (e: unknown) => setError(errorText(e)));
@@ -59,7 +65,7 @@ function Viewer() {
           {error !== null ? (
             <p className="viewer-error">{error}</p>
           ) : (
-            file !== null && size.scale !== null && <Markdown text={file.text} streaming={false} />
+            file !== null && size.scale !== null && <Markdown text={file.text} streaming={false} baseDir={file.dir} assetUrl={fileAssetUrl} />
           )}
         </article>
       </main>
@@ -69,6 +75,8 @@ function Viewer() {
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <Viewer />
+    <ErrorBoundary>
+      <Viewer />
+    </ErrorBoundary>
   </React.StrictMode>,
 );

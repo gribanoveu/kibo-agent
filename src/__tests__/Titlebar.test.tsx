@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { render } from "@testing-library/react";
-import { Titlebar } from "../components/Titlebar";
+import { Titlebar } from "../components/window/Titlebar";
 
 const slot = { current: null };
 
@@ -35,4 +35,16 @@ describe("the bar of a window a layer owns", () => {
       expect(control.closest("[inert]")).toBeNull();
     }
   });
+});
+
+test("chat tabs share the title row with the header controls and respect onboarding", () => {
+  const { container, rerender } = render(
+    <Titlebar tabs={<button type="button">Chat</button>} slot={slot} held />,
+  );
+  expect(container.querySelector(".titlebar-tabs[inert] button")).toBeTruthy();
+  expect(container.querySelector(".titlebar-tabs + .titlebar-slot")).toBeTruthy();
+  expect(container.querySelector(".titlebar-title")).toBeNull();
+  rerender(<Titlebar slot={slot}>Files</Titlebar>);
+  expect(container.querySelector(".titlebar-tabs")).toBeNull();
+  expect(container.querySelector(".titlebar-title")?.textContent).toBe("Files");
 });

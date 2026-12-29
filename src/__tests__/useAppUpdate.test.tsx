@@ -4,11 +4,12 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 
-const realUpdates = await import("../lib/updates");
+const realUpdates = await import("../lib/window/updates");
 
 // A window of the app, not a plain browser: the hook asks only there. In
 // front, so a notification is not due and the plugin is never reached.
-(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {};
+const realHasFocus = document.hasFocus;
+(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
 document.hasFocus = () => true;
 
 const offered = {
@@ -25,7 +26,7 @@ const asked: { check: boolean[]; auto: boolean[]; download: number; install: num
 /** The call the backend refuses, for the test below. */
 const broken: { call: "check" | "download" | "install" | null } = { call: null };
 
-mock.module("../lib/updates", () => ({
+mock.module("../lib/window/updates", () => ({
   ...realUpdates,
   appUpdateStatus: async () => available,
   appUpdateAuto: async (on: boolean) => {
@@ -48,10 +49,12 @@ mock.module("../lib/updates", () => ({
   onUpdateChanged: async () => () => {},
 }));
 
-const { useAppUpdate } = await import("../hooks/useAppUpdate");
+const { useAppUpdate } = await import("../hooks/window/useAppUpdate");
 
 afterAll(() => {
-  mock.module("../lib/updates", () => realUpdates);
+  document.hasFocus = realHasFocus;
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+  mock.module("../lib/window/updates", () => realUpdates);
 });
 
 beforeEach(() => {

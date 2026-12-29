@@ -1,0 +1,375 @@
+.composer {
+  /* The / menu opens above it. */
+  position: relative;
+  flex: none;
+  margin: 0 14px;
+  background: var(--bg-box);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px;
+}
+.composer:focus-within {
+  background: var(--bg-panel);
+  border-color: var(--border-box-focus);
+}
+/* Thumbnails line up with the text, not with the button left of it. */
+.composer .image-thumbs {
+  margin: 4px 6px 8px;
+}
+/* One line that grows: the buttons stay on its last row, by the cursor. */
+.composer-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.composer-bar > * {
+  flex: none;
+}
+/* The textarea and the argument hint under it, drawn alike so the hint lines
+   up with the text: same font and scale, same wrapping. */
+.composer-bar > .composer-input {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+/* With nothing beside it, the text keeps off the box's edge. */
+.composer-bar > .composer-input:first-child {
+  margin-left: 6px;
+}
+/* Two classes, as `.composer textarea` has: `.chat-text` sets a size of its own. */
+.composer .composer-ghost {
+  position: absolute;
+  inset: 0;
+  padding: 5px 0;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font-family: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  color: transparent;
+}
+.composer-ghost-hint {
+  color: var(--text-faint);
+}
+.composer textarea {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 30px;
+  max-height: 120px;
+  padding: 5px 0;
+  overflow-y: hidden;
+  resize: none;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+.composer textarea::placeholder {
+  color: var(--text-box-hint);
+}
+.composer .send {
+  width: var(--control);
+  height: var(--control);
+  border-radius: var(--radius-md);
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.composer .send:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+/* A pass is folding the history: the button is there, and says it cannot be
+   pressed — the ring above it names the pass. */
+.composer .send:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The send button while a turn runs. Same place, same size — only stopping is
+   worth doing there, and a send button that does nothing is worse than none. */
+.composer .send.stop {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.composer .send.stop:hover {
+  background: var(--bg-hover);
+}
+
+/* As tall as the buttons beside it. */
+.composer-meter {
+  display: flex;
+  align-items: center;
+  height: var(--control);
+}
+
+/* Who agrees before the agent acts, at the row a turn starts from: the chip
+   names the state as well as drawing it, so a reader who does not know the two
+   icons is not left guessing, and the icon is the second word of the label. */
+.composer-approve {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.composer-approve .chip {
+  height: var(--control);
+  padding: 4px 7px;
+  border-radius: var(--radius-md);
+}
+.composer-chip-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* What the agent is for, beside the policy: an icon only, because its two words
+   are in the menu under it and the row has no width to spare. The same narrow
+   box as the buttons it stands between, so the glyphs sit close on one line. */
+.composer-mode {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.composer-mode .chip {
+  justify-content: center;
+  width: var(--control-sm);
+  height: var(--control);
+  padding: 0;
+  border-radius: var(--radius-md);
+}
+.composer-mode .chip-chev {
+  display: none;
+}
+/* Running on its own is the usual way to work, not a warning: the shield is the
+   classifier still holding the unrecoverable back, so it reads as kept rather
+   than loose. */
+.composer-approve.auto .chip {
+  color: var(--green);
+}
+/* Full access is the one state that is a warning: nothing is held back, and
+   the chip says so before the menu is opened. */
+.composer-approve.full .chip {
+  color: var(--red);
+}
+
+/* Where the message is worked on, and what it goes out with. The folder side
+   and the settings give up width together. */
+.composer-strip {
+  /* The settings panel hangs from here: this row spans the box, where the chip
+     it was opened from sits near the row's middle — a panel anchored to the
+     chip hung past the box's left edge on a narrow column. */
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 14px 12px;
+  padding: 0 4px;
+  min-width: 0;
+}
+/* Outside the card, above it (a new chat): a plain line of its own, aligned
+   to the card's side margins, with only a small gap down to the box. */
+.composer-strip.above {
+  margin: 0 14px 6px;
+  padding: 0 4px;
+}
+.composer-strip > .folder-tab {
+  flex: 1 1 200px;
+  /* The folder stays read: it is where the message is worked on. */
+  min-width: 80px;
+}
+
+.composer-wrap {
+  /* What may hang from the box as a whole stays inside it; the settings panel
+     hangs from the strip, one level down (ComposerSettings.css). */
+  position: relative;
+  /* Two percent of the reading width wider than the text on each side, plus
+     the box's own 14px side margins twice: on a wide monitor the box overhangs
+     the text column evenly, centred. Narrower than the cap, the wrap is the
+     panel's full width. */
+  width: 100%;
+  max-width: calc(var(--thread-width) * 1.04 + 28px);
+  margin: 2px auto 0;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+/* Messages waiting for the turn to end, oldest first, just above the box and
+   as wide as it: they are what the box will send. */
+.composer-queue {
+  list-style: none;
+  margin: 0 14px 6px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* A long queue scrolls rather than taking the thread's place. */
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.composer-queue li {
+  flex: none;
+  padding: 6px 10px 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.composer-queue-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-xs);
+}
+.composer-queue-head > svg {
+  flex: none;
+  color: var(--accent);
+}
+.composer-queue-kind {
+  flex: none;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+.composer-queue-when {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-queue-text {
+  display: block;
+  width: 100%;
+  margin-top: 2px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Opened, the card shows the whole message, scrolling past a few lines. */
+.composer-queue-text.open {
+  max-height: 30vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.composer-queue-back {
+  flex: none;
+  display: flex;
+  padding: 2px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.composer-queue-back:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+/* Why a pasted or dropped picture was not taken. */
+.composer-attach-error {
+  margin: 0 0 8px;
+}
+
+/* Files held over the window: the box says it takes them, wherever they are
+   dropped. The dashed edge is the overlay's own border, so it follows the
+   box's rounded corners. */
+.composer-drop {
+  position: absolute;
+  /* Inside the box, clear of its edge; the corners follow it, less the gap. */
+  inset: 6px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px dashed var(--text-faint);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  font-size: var(--fs-md);
+  pointer-events: none;
+}
+
+/* More than one line (Composer.tsx measures): the text takes a row of its own
+   at the box's full width and the buttons a row under it — the layout the
+   narrow box always uses — so a long message is read at the width of the box,
+   not in a column beside the buttons, and may grow taller before it scrolls. */
+.composer-bar.tall {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.composer-bar.tall > .composer-input {
+  flex: 1 1 100%;
+  order: -1;
+  margin-left: 6px;
+}
+.composer-bar.tall > .send {
+  margin-left: auto;
+}
+/* The microphone and the button that sends are one group at the right end of
+   the row, not two: whichever of them comes first carries the gap. */
+.composer-bar.tall > .dictate {
+  margin-left: auto;
+}
+.composer-bar.tall > .dictate + .send {
+  margin-left: 0;
+}
+.composer-bar.tall textarea {
+  max-height: min(240px, 34vh);
+}
+
+/* A narrow column (the chat's minimum is 400): in one row the buttons take
+   half the box and the text wraps into a scrolling column. The text takes a
+   row of its own, the buttons a row under it with Send at its right end, and
+   the box may grow taller — there is width to spare nowhere else. The
+   threshold is the chrome (~180px) plus a comfortable line of text. */
+@container (max-width: 500px) {
+  .composer {
+    margin: 0 8px;
+    padding: 6px;
+  }
+  .composer-bar {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .composer-bar > .composer-input {
+    flex: 1 1 100%;
+    order: -1;
+    /* Off the box's edge, as the wide box keeps it: on a row of its own the
+       text would otherwise start left of the buttons under it. A margin, not
+       padding — the argument hint is placed against this box and moves with it. */
+    margin-left: 6px;
+  }
+  .composer-bar > .send {
+    margin-left: auto;
+  }
+  .composer-bar > .dictate {
+    margin-left: auto;
+  }
+  .composer-bar > .dictate + .send {
+    margin-left: 0;
+  }
+  .composer textarea {
+    max-height: min(240px, 34vh);
+  }
+  .composer-strip {
+    margin: 6px 8px 10px;
+  }
+}

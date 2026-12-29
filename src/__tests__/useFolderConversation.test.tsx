@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { useFolderConversation } from "../hooks/useFolderConversation";
+import { useFolderConversation } from "../hooks/chat/useFolderConversation";
 
 type Props = { path: string | null; resumed: boolean; latest?: string; blocks?: unknown[] };
 

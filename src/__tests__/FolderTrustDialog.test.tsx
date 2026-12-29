@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { FolderTrustDialog } from "../components/FolderTrustDialog";
+import { FolderTrustDialog } from "../components/workspace/folder/FolderTrustDialog";
 
 const asked = { folder: "/work/shop", needed: true, trusted: null };
 

@@ -4,7 +4,8 @@
 разрешение на микрофон (если его ещё нет), поднимает распознавание, коротким звуком
 говорит «говорите», и пока человек говорит, в поле бежит волна уровня, а под ней — текст
 текущей фразы; законченная фраза встаёт в поле как обычный текст. Отправляет сам
-пользователь, как набранное руками. Строится целиком на том, что уже сделано для Meetings
+пользователь, как набранное руками. (Это дизайн VI; с 2026-12-27 движок диктовки — tinyasr,
+[93](93-tinyasr-dictation.md), см. баннер ниже.) Строится целиком на том, что уже сделано для Meetings
 ([36](36-meeting-notes-research.md)): та же GigaAM из сборки (с 2026-11-28 — v4 CTC,
 [67](67-gigaam-v4.md); на момент VI — v3), тот же «второй процесс того
 же exe», тот же захват микрофона через `cpal`, та же проверка разрешений. Новая модель в
@@ -13,38 +14,45 @@ Catalog и кнопкой работает на macOS, проверенный в
 
 Кода в документе нет — только решения.
 
+> **Замена движка (2026-12-27, [93](93-tinyasr-dictation.md)).** Диктовка переехала с
+> GigaAM на **tinyasr**: нативный стриминг (модель сама коммитит фразы и обновляет
+> открытую), автовыбор языка **ru+en** через tinylid, горячие слова из
+> `dictation-terms.txt`. GigaAM v4 остаётся встречам. Схема ниже (GigaAM + Silero VAD,
+> резка фраз, partial-проходы) — исходный дизайн VI; для диктовки она заменена, история
+> этапов VI-0…VI-6 сохранена как есть.
+
 ## Что уже есть
 
-- **Распознавание — GigaAM v4 CTC с пунктуацией** через `sherpa-onnx` 2.0.3
-  (`infra/speech.rs`): `OfflineRecognizer`, модели в `src-tauri/models/meeting/`
-  (`gigaam.int8.onnx`, `tokens.txt` — первые два из `MODEL_FILES`), путь к ним —
-  `speech::models_dir`. RTF на CPU M4 — 0.05–0.08 на 4 потоках, т. е. фраза в 5 с
-  распознаётся за ~0.3 с. **Модель офлайновая**: у v4 есть потоковая форма, но
-  sherpa-onnx её не грузит — поток собираем сами (решение 3). (На момент VI-0…VI-6 —
-  v3 transducer через 1.13.8; обновление — [67](67-gigaam-v4.md).)
+- **Распознавание — tinyasr** (`infra/speech/tinyasr.rs`, с 2026-12-27,
+  [93](93-tinyasr-dictation.md)): модель en-ru-uk (32 МБ) + tinylid (4 МБ) + Silero v5 в
+  `src-tauri/models/tinyasr/`, нативный стриминг с пунктуацией и детектором конца фразы;
+  язык выбирает tinylid (кандидаты ru+en). RTF на CPU M4 — 0.008–0.031, процесс
+  ~100–190 МБ. До этого — GigaAM v4 CTC через `sherpa-onnx` (`infra/speech/speech.rs`,
+  модели `models/meeting/`): она остаётся встречам, а для диктовки была офлайновой —
+  поток собирали сами (решение 3 ниже, исходный подход).
 - **Второй процесс того же exe** (`main.rs` → `meeting_sidecar.rs`, флаг
-  `domain::meeting::SIDECAR_FLAG`): нативный сбой стоит одной записи, остановка — kill,
+  `domain::pages::meeting::SIDECAR_FLAG`): нативный сбой стоит одной записи, остановка — kill,
   память уходит вместе с процессом. Строки JSON на stdout (`SidecarLine`), stdin держит
   приложение — его конец значит «приложение ушло». Сторона приложения —
-  `infra/meeting_process.rs` (`Running`: слот процесса, остановка до старта и во время).
-- **Микрофон** — `infra/microphone.rs` (вынесен на VI-1): `Input` (выбранное устройство, иначе
+  `infra/speech/meeting_process.rs` (`Running`: слот процесса, остановка до старта и во время).
+- **Микрофон** — `infra/speech/microphone.rs` (вынесен на VI-1): `Input` (выбранное устройство, иначе
   системное; переоткрытие при смене устройства или поломке потока, раз в секунду) и `Track`
   (сведение каналов в моно, `LinearResampler` до 16 кГц, пик уровня за тик).
 - **Список микрофонов и выбор** — `microphone::microphones`, настройка
   `meeting_microphone` (`meeting_microphone_get/set`), меню «Record from» на странице
   Meetings — уже на `Dropdown`.
-- **Разрешения** — `infra/recording_access.rs`: статус микрофона (`AVCaptureDevice` на
+- **Разрешения** — `infra/speech/recording_access.rs`: статус микрофона (`AVCaptureDevice` на
   macOS, `ConsentStore` в реестре на Windows), запрос системным диалогом, ссылка на нужный
   раздел System Settings для отказанного; `Access::{Granted, Denied, NotAsked, Unknown}`.
   Фронт — `useRecordingAccess` (перечитывает при возврате фокуса окну).
   `Info.plist`: `NSMicrophoneUsageDescription` есть, но говорит только о Meetings;
   entitlement `audio-input` есть.
 - **Звуки** — `src/lib/sounds.ts`: `AudioContext`, два mp3 (`done`, `attention`) инлайном.
-- **Уровни** — `domain::recording::peak`, индикатор `Meter` на странице Meetings
+- **Уровни** — `domain::pages::recording::peak`, индикатор `Meter` на странице Meetings
   (квадратный корень, чтобы речь не жалась к нулю).
 - **Поле ввода** — `Composer.tsx`.
 - **Байтовый поток одному потребителю** — `tauri::ipc::Channel`, как у `terminal_attach`.
-- **Функции в Catalog** — `domain/features.rs`; Meeting notes там выключена по умолчанию,
+- **Функции в Catalog** — `domain/ui/features.rs`; Meeting notes там выключена по умолчанию,
   её модели при этом в каждом установщике.
 
 Чего нет: VAD, потокового режима распознавания, процесса, живущего между диктовками,
@@ -71,9 +79,14 @@ Catalog и кнопкой работает на macOS, проверенный в
 ровно то, от чего 36 ушёл в сайдкар.
 
 Это и есть «облегчённый сайдкар»: тот же exe с флагом `--dictation-sidecar <models>`,
-который грузит только GigaAM и VAD — без campplus и шумодава.
+который грузит только GigaAM и VAD — без campplus и шумодава. (На VI; с 2026-12-27 грузит
+tinyasr + tinylid, [93](93-tinyasr-dictation.md).)
 
 ### 3. Текст — в реальном времени: VAD режет фразы, текущая перераспознаётся
+
+> С 2026-12-27 ([93](93-tinyasr-dictation.md)) стриминг нативный в tinyasr: `Commit` →
+> `phrase`, открытая фраза + хвост → `partial`, конец фразы решает встроенный EOU/VAD —
+> резка и partial-проходы ниже не используются. Исходный подход VI:
 
 Потоковой GigaAM нет, поэтому поток собирается из офлайновой:
 
@@ -99,7 +112,7 @@ vosk): ещё одна модель в установщике, хуже GigaAM �
 Цена — проба VI-0: если перераспознавание открытой фразы не укладывается в ~0.5 с на
 Windows x64, `partial` реже или выключается, а `phrase` остаётся.
 
-### 4. Микрофон — общий модуль `infra/microphone.rs`, вынесенный из записи созвона
+### 4. Микрофон — общий модуль `infra/speech/microphone.rs`, вынесенный из записи созвона
 
 `Input` (устройство, переоткрытие, тишина на месте разрыва) и `Track` (моно, 16 кГц, пик)
 переезжают из `meeting_recorder.rs` в свой модуль без изменения поведения; запись созвона
@@ -139,7 +152,7 @@ Windows покажут секунды, срок удлиняется одной 
 
 Живой текст и уровни — это сами данные, и нужны они одному полю ввода, — правило
 `AGENTS.md` для потока одному потребителю, как у терминала. `dictation_start(channel)`
-получает канал, по нему идёт одно перечисление `domain::dictation::DictationEvent`:
+получает канал, по нему идёт одно перечисление `domain::chat::dictation::DictationEvent`:
 `Preparing`, `Listening`, `Levels { peaks }`, `Partial { text }`, `Phrase { text }`,
 `Ended { reason }`, `Failed { message }`.
 
@@ -206,9 +219,9 @@ Settings: это не оповещение, а ответ на нажатие, �
 - Фраза вставляется **в позицию курсора на момент старта**, через пробел, если перед ней
   не пробел и не начало строки. Поле на время диктовки `readOnly`: курсор, который двигают
   руками, пока текст приходит, ставит фразы куда попало. После Stop текст правится как
-  обычно. Склейка фраз (пробелы; заглавную после точки `GigaAM` ставит сама) — чистая
+  обычно. Склейка фраз (пробелы; заглавную после точки модель ставит сама) — чистая
   функция в `src/lib/dictation.ts` с тестами: текст поля и курсор живут в окне, бэкенд их не
-  видит. Было: в `domain::dictation`; перенесено на VI-2, там она никем не вызывалась бы.
+  видит. Было: в `domain::chat::dictation`; перенесено на VI-2, там она никем не вызывалась бы.
 - Сообщение **не отправляется само**. Отправляет Enter, как набранное.
 - Во время хода (`running`) диктовка тоже работает: текст попадает в поле и уходит как
   steer-заметка или в очередь — тем же путём, что набранный.
@@ -218,7 +231,12 @@ Settings: это не оповещение, а ответ на нажатие, �
 - Предел диктовки — 10 минут, затем `Ended { reason: limit }` с тем, что успело
   распознаться.
 
-### 10. Язык — русский, как у Meetings
+### 10. Язык — автовыбор ru+en (с 2026-12-27)
+
+> **Обновлено [93](93-tinyasr-dictation.md):** tinyasr — модель en-ru-uk, язык определяет
+> tinylid по первым ~0.5 с звука (кандидаты **ru+en**; uk исключён — с ним терялось
+> короткое «Да»). Английская речь распознаётся латиницей, термины внутри русской речи
+> правят горячие слова (`dictation-terms.txt`, решение 9 в 93). Исходное решение VI ниже.
 
 GigaAM v3 (на момент VI) — модель русского языка: английские термины пишет кириллицей
 («кафка»), английскую речь распознаёт плохо. v4 ([67](67-gigaam-v4.md)) английскую речь
@@ -229,34 +247,39 @@ sherpa-onnx, порядка полугигабайта в int8 — уточни�
 
 ## Слои
 
-- `domain/dictation.rs` — чистое: `DictationEvent`, `DictationError` (`thiserror`), кадры
-  протокола stdin и строки stdout (`DictationLine`), отсев фраз без слов (`spoken`),
-  планировщик частичных проходов (когда пора перераспознать открытую фразу).
-- `infra/microphone.rs` — `Input`, `Track`, `microphones`, вынесенные из
+- `domain/chat/dictation.rs` — чистое: `DictationEvent`, `DictationError` (`thiserror`), кадры
+  протокола stdin и строки stdout (`DictationLine`), отсев фраз без слов (`spoken`), трейты
+  `Language`/`Streaming` и `Heard` + `DETECT_STEP`/`DETECT_WINDOW` (с 2026-12-27, [93]);
+  планировщик частичных проходов VI удалён. Рядом `dictation_terms.rs` + `dictation-terms.txt`
+  — горячие слова (`include_str!` + чистый parse).
+- `infra/speech/microphone.rs` — `Input`, `Track`, `microphones`, вынесенные из
   `meeting_recorder.rs`.
-- `dictation_sidecar.rs` (рядом с `meeting_sidecar.rs`) и ветка в `main.rs` — процесс: VAD,
-  `OfflineRecognizer`, кадры из stdin, строки в stdout. Распознаватель за трейтом
-  `PhraseRecognizer` — у него есть тестовый двойник, и логика фраз проверяется без моделей.
-- `infra/dictation_process.rs` — процесс со стороны приложения: запуск, кадры в stdin,
+- `dictation_sidecar.rs` (рядом с `meeting_sidecar.rs`) и ветка в `main.rs` — процесс: tinyasr
+  `Session` (нативный стриминг), кадры из stdin, строки в stdout; буфер до определения языка,
+  `Listener` за трейтами `Language`/`Streaming` с двойниками — логика проверяется без моделей.
+  VAD/`OfflineRecognizer`/`PhraseRecognizer` VI заменены ([93]); адаптеры `Lid`/`Ear` —
+  `infra/speech/tinyasr.rs`.
+- `infra/speech/dictation_process.rs` — процесс со стороны приложения: запуск, кадры в stdin,
   чтение строк, kill при `drop`.
-- `services/dictation.rs` — сценарий: проверка функции, одна диктовка за раз, микрофон →
-  процесс, уровни по тику (четыре пика — `domain::dictation::quarters`), отмена, таймер простоя
+- `services/chat/dictation.rs` — сценарий: проверка функции, одна диктовка за раз, микрофон →
+  процесс, уровни по тику (четыре пика — `domain::chat::dictation::quarters`), отмена, таймер простоя
   (кто простаивает, знает только сервис); наружу — sink
-  `domain::dictation::DictationEventSink`. Процесс и микрофон — за трейтами `Recognition` и
-  `SoundIn` в `domain::dictation`: сценарий проверяется двойниками в памяти, `cpal` сюда не доходит.
-- `commands/dictation.rs` — `dictation_start(channel)` (`async`, через `commands::blocking`),
+  `domain::chat::dictation::DictationEventSink`. Процесс и микрофон — за трейтами `Recognition` и
+  `SoundIn` в `domain::chat::dictation`: сценарий проверяется двойниками в памяти, `cpal` сюда не доходит.
+- `commands/agents/dictation.rs` — `dictation_start(channel)` (`async`, через `commands::blocking`),
   `dictation_stop`, `dictation_cancel`; разрешения и список микрофонов — существующие
   `meeting_recording_access*`, `meeting_microphones`, `meeting_microphone_get/set`.
   Канал адаптирует sink в `commands/` — единственное место, где он становится IPC.
-- `domain/features.rs` — строка `voice-input`; `src/lib/features.ts` и тест
+- `domain/ui/features.rs` — строка `voice-input`; `src/lib/features.ts` и тест
   `the_ids_are_the_ones_the_window_knows`.
 - Фронт: `src/lib/dictation.ts` (обёртки и тип событий — с VI-4, их требует
   `every_command_is_registered_and_wrapped`; редьюсер состояний кнопки, вставка фразы в позицию), `src/hooks/useDictation.ts` (свой у `Composer`, как `useAttachments`, — в
   `App.tsx` идёт только флаг функции), `src/components/VoiceWave.tsx` + `.css` (волна
   из токенов), кнопка и меню — `DictateButton.tsx` + `.css`, запись `dictate` в
   `shortcuts.ts`, тоны в `sounds.ts`.
-- `scripts/fetch-meeting-models.ts` — `silero_vad.onnx` с sha256; `speech::MODEL_FILES` —
-  или свой список файлов диктовки, проверяемый `has_models`.
+- `scripts/fetch-meeting-models.ts` — модели диктовки tinyasr (en-ru-uk, silero v5, tinylid)
+  с sha256 и лицензиями в `models/tinyasr/`; `tinyasr::MODEL_FILES` проверяется `has_models`.
+  sherpa-копия Silero встречам больше не нужна и убрана из скрипта ([93]).
 - `Info.plist` — `NSMicrophoneUsageDescription` говорит и о диктовке.
 
 ## Нарезка
@@ -288,16 +311,16 @@ sherpa-onnx, порядка полугигабайта в int8 — уточни�
 Не проверено: холодный диск, Windows x64 — на ней и решается судьба `partial`; (е) второй
 поток рядом с записью созвона; WER на живом голосе с эталоном; AirPods.
 
-**VI-1. Микрофон отдельным модулем — сделано.** `Input`/`Track` → `infra/microphone.rs`, запись
+**VI-1. Микрофон отдельным модулем — сделано.** `Input`/`Track` → `infra/speech/microphone.rs`, запись
 созвона на нём же, поведение то же; модуль в `SLOW` у `architecture.rs`. `record_live` и
 `record_live_reopened` — вживую на macOS, зелёные. Мутационная проверка: 8 мутантов, все пойманы
 (1 выжил в первом прогоне — пик тика только по последнему куску; пробел со временем трека
 после `tune` нашло ревью; тесты добавлены). Не проверено тестами без устройства: прощение
 выдернутого микрофона (`chosen_device`) и переоткрытие при смене устройства (`follow`, только
 ветка `broken` в `record_live_reopened`) — им нужен `cpal::Host`. На VI-4 решить, кто держит
-`Input`: `cpal` не должен дойти до `services/dictation.rs`, поэтому захват остаётся в `infra`.
+`Input`: `cpal` не должен дойти до `services/chat/dictation.rs`, поэтому захват остаётся в `infra`.
 
-**VI-2. Домен диктовки — сделано.** `domain/dictation.rs`: события, ошибки, кадры stdin
+**VI-2. Домен диктовки — сделано.** `domain/chat/dictation.rs`: события, ошибки, кадры stdin
 (разбор и сборка, обрезанный кадр, неизвестный тег, предел длины, данные только у звука),
 строки stdout, отсев фраз без слов, планировщик частичных проходов. Вставка в позицию курсора
 переехала на VI-5 (решение 9). Мутационная проверка: 20 мутантов, все пойманы. Ревью
@@ -307,7 +330,7 @@ sherpa-onnx, порядка полугигабайта в int8 — уточни�
 
 **VI-3. Процесс распознавания — сделано.** `--dictation-sidecar` в `main.rs`, `dictation_sidecar.rs`:
 кадры → VAD → фразы → строки; `PhraseRecognizer` и `PhraseDetector` (трейты в
-`domain::dictation`, Silero и GigaAM — `infra::speech`) с двойниками в тестах: фраза по паузе,
+`domain::chat::dictation`, Silero и GigaAM — `infra::speech::speech`) с двойниками в тестах: фраза по паузе,
 разрез длинной на 24 с самим процессом, `partial` не чаще шага и не в очередь, `finish` дораспознаёт хвост, `cancel` не
 шлёт ни фраз, ни `partial`, только `done`, и забывает услышанное; закрытая фраза без слов шлёт
 пустой `partial`, конец stdin — выход. `silero_vad.onnx` и его лицензия — в скрипте моделей и
@@ -329,8 +352,8 @@ Silero оставлен 0.5: ложная фраза из фона на VI-0 —
 первом прогоне: четыре закрыты тестами — проходы в цикле `run`, забывание после `finish` на
 тишине, открытая фраза и серый текст после `cancel`; две показали лишний код, он удалён).
 
-**VI-4. Сервис и команды — сделано.** `infra/dictation_process.rs`, `services/dictation.rs`,
-`commands/dictation.rs`, функция `voice-input`, `Capture` в `infra/microphone.rs` (микрофон для
+**VI-4. Сервис и команды — сделано.** `infra/speech/dictation_process.rs`, `services/chat/dictation.rs`,
+`commands/agents/dictation.rs`, функция `voice-input`, `Capture` в `infra/speech/microphone.rs` (микрофон для
 диктовки, поток живёт на потоке диктовки), четыре пика (`quarters`), обёртки в `src/lib/dictation.ts`,
 sink → `Channel`. Отказы (`Off`, `Busy`) — ошибка команды, всё остальное — `Failed` в канале.
 От плана отличается: сценарий проверяется двойниками в памяти за трейтами `Recognition` и `SoundIn`,
@@ -402,16 +425,19 @@ WebView работает. Ложные фразы остались только 
   добавить — дело одного этапа, когда попросят.
 - **Шумодав на диктовке** — `OnlineSpeechDenoiser` есть в `sherpa-onnx`, DPDFNet-2 уже в
   сборке; 36 показал, что без предела он вредит. Вернуться, если на шуме диктовка ошибается.
-- **Термины из индекса** (горячие слова, правка моделью «кафка» → Kafka) — как глоссарий
-  в 36; требует `modified_beam_search` или запроса к провайдеру.
+- **Термины из индекса папки** — встроенный список dev-терминов уже в фиче
+  (`dictation-terms.txt`, горячие слова tinyasr, [93](93-tinyasr-dictation.md)); подключение
+  терминов открытой папки — отдельная работа, когда попросят.
 - **Голосовые команды** («отправь», «новая строка») — пусто, пока не просят.
-- **Мультиязычная модель** — решение 10.
+- **Другие языки** — с 2026-12-27 диктовка ru+en ([93](93-tinyasr-dictation.md)); украинский
+  и прочие — отдельно (модель en-ru-uk их знает, но tinylid с uk терял короткое «Да»).
 
 ## Открытые вопросы
 
 Все закрыты 2026-11-05.
 
-1. ~~Только русский — годится?~~ — решено: да, только русский.
+1. ~~Только русский — годится?~~ — решено: да, только русский. Пересмотрено 2026-12-27 —
+   автовыбор ru+en ([93](93-tinyasr-dictation.md), решение 10).
 2. ~~По умолчанию выключена?~~ — решено: выключена, включается как функция в Catalog.
 3. ~~Микрофон общий с Meetings или свой?~~ — решено: общий (`meeting_microphone`).
 4. ~~Клавиша~~ — решено: удержание, правый Option / правый Alt (решение 8).

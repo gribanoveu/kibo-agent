@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { Modal } from "../components/Modal";
+import { Modal } from "../components/ui/Modal";
 
 test("a click on the backdrop closes, a selection dragged out of the dialog does not", () => {
   const onClose = mock(() => {});

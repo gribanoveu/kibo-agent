@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { draftKey, fileLink, openFilesReducer, stepThrough, viewerReducer, type FileLink, type OpenFiles } from "../hooks/useOpenFiles";
-import type { FileTarget } from "../lib/git";
+import { draftKey, fileLink, openFilesReducer, stepThrough, viewerReducer, type FileLink, type OpenFiles } from "../hooks/workspace/useOpenFiles";
+import type { FileTarget } from "../lib/workspace/git";
 
 // The viewer's tabs: one per file and side, a single preview tab that the
 // next single click reuses, and where the view goes when a tab is closed.

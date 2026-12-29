@@ -15,7 +15,7 @@ import {
   type Block,
   type TurnState,
 } from "../lib/chatTurnReducer";
-import type { Checkpoint, MissCause, TurnEvent } from "../lib/chat";
+import type { Checkpoint, MissCause, TurnEvent } from "../lib/chat/chat";
 
 // The reducer is where a stream that crossed a process boundary becomes a
 // transcript. Everything that can go wrong with such a stream — a repeat, an
@@ -586,6 +586,23 @@ describe("background processes", () => {
 
     expect(state.blocks).toEqual([{ kind: "processEnded", id: "ended:0", process: ended }]);
   });
+
+  /// Old records kept a command's whole live output — tens of megabytes of
+  /// it. Reopening one keeps a head and a tail: the settled result is the
+  /// authoritative text, and a helper's last step is in the tail.
+  test("a restored flood of command output keeps a head and a tail", () => {
+    // Distinct head and tail, so swapping their sizes cannot pass.
+    const flood = "H".repeat(10_000) + "x".repeat(80_000) + "T".repeat(20_000);
+    const state = restoredTurn([
+      { kind: "tool", id: "t1", round: 1, name: "runCommand", arguments: "{}", status: "done", output: `${flood}\nlast step` },
+      { kind: "tool", id: "t2", round: 1, name: "runCommand", arguments: "{}", status: "done", output: "short" },
+    ]);
+    const [big, small] = state.blocks as Extract<Block, { kind: "tool" }>[];
+    expect(big.output.length).toBe(30_003);
+    expect(big.output.startsWith("H".repeat(10_000) + "\n…\n")).toBe(true);
+    expect(big.output.endsWith("T".repeat(19_990) + "\nlast step")).toBe(true);
+    expect(small.output).toBe("short");
+  });
 });
 
 describe("a user message", () => {
@@ -719,6 +736,32 @@ describe("a turn the app started on its own", () => {
 
     // A helper's answer has no process to draw.
     expect(beginAdopted(emptyTurn(), { subject: "helpers", count: 1 }, 0).blocks).toHaveLength(1);
+  });
+
+  /// A Kafka wait that ended says so in a notice of its own, and what it was
+  /// watching stands under that notice as a card — beside any process's card.
+  test("each ended Kafka wait is a card under the notice", () => {
+    const wait = (id: string) => ({ chat: "c1", id, topic: "orders", key: "user-1", seconds: 30, starting: [[0, 10]] as [number, number][], outcome: { kind: "timedOut" as const } });
+    const one = beginAdopted(emptyTurn(), { subject: "waits", count: 1, waits: [wait("w-1")] }, 0);
+    expect(one.blocks).toEqual([
+      expect.objectContaining({ kind: "notice", code: "ui.chat.wokenWait", count: 1 }),
+      { kind: "waitEnded", id: "waited:1", wait: wait("w-1") },
+    ]);
+    // The notice of a wait names the catalog's own entry, as the others do.
+    expect(wokenCode("waits")).toBe("ui.chat.wokenWait");
+
+    // A wait and a process that ended together: the notice names the mix, and
+    // each keeps its own card.
+    const both = beginAdopted(
+      emptyTurn(),
+      { subject: "both", count: 2, processes: [{ id: 7, command: "cmd", cwd: ".", state: { state: "exited", code: 0 } }], waits: [wait("w-1")] },
+      0,
+    );
+    expect(both.blocks).toEqual([
+      expect.objectContaining({ kind: "notice", code: "ui.chat.wokenMixed", count: 2 }),
+      expect.objectContaining({ kind: "processEnded", id: "ended:1" }),
+      { kind: "waitEnded", id: "waited:2", wait: wait("w-1") },
+    ]);
   });
 
   /// No question opens it, so the answer must not join the paragraph the
@@ -898,7 +941,7 @@ describe("cache misses", () => {
   /// the event arrived: the panel draws the code again in the language the
   /// window has then, and the whole line must follow — cause included.
   test("the whole line follows the language, cause included", async () => {
-    const { applyLanguage, t } = await import("../lib/i18n");
+    const { applyLanguage, t } = await import("../lib/ui/i18n");
     const state = request(warm(), { prompt: 95_000, cached: 6_000, sentAt: MIN, cause: { kind: "history", from: 4, of: 12 } });
     const notice = state.blocks.find((b) => b.kind === "notice") as Extract<Block, { kind: "notice" }>;
     applyLanguage("russian");

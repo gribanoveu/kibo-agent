@@ -1,0 +1,9 @@
+pub mod catalog_http;
+pub mod compact_unigram;
+pub mod deepseek_web;
+pub mod language_indexers;
+pub mod llm_credentials_store;
+pub mod llm_debug_log;
+pub mod llm_providers;
+pub mod local_embeddings;
+pub mod tavily;

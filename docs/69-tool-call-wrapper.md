@@ -18,37 +18,37 @@ arguments }`, а его схема приходит в результате по
 
 ## Что уже есть
 
-- **Отложенная загрузка.** `ToolName::loads_up_front` (`domain/tools/mod.rs`) — встроенные,
+- **Отложенная загрузка.** `ToolName::loads_up_front` (`domain/chat/tools/mod.rs`) — встроенные,
   нужные с первого шага; остальные в Agent и Analyst ждут `toolSearch`, как MCP-инструменты с
-  `Exposure::Deferred` (`domain/mcp.rs`). История и замер — Ш9 в
+  `Exposure::Deferred` (`domain/agents/mcp.rs`). История и замер — Ш9 в
   [43-single-loop.md](43-single-loop.md), [reports/agent-tools-count.md](reports/agent-tools-count.md).
   Очередь ожидающих выросла: `mongo`, `pullRequestStatus` и `pullRequestCreate`
   ([62-bitbucket-prs.md](62-bitbucket-prs.md)) тоже ждут поиска.
-- **Что объявляется.** `services/llm_chat/offer.rs::tool_definitions_for` — встроенные минус
-  ожидающие, плюс `McpTools::definitions(&loaded)`; `domain::mcp::loaded_tools` читает
+- **Что объявляется.** `services/chat/llm_chat/offer.rs::tool_definitions_for` — встроенные минус
+  ожидающие, плюс `McpTools::definitions(&loaded)`; `domain::agents::mcp::loaded_tools` читает
   найденные имена из результатов `toolSearch` в истории. Именно это меняет `tools`.
-- **Поиск.** `services/ai_tools/tools/tool_search.rs` — по словам, свои (`built-in`) рядом с
+- **Поиск.** `services/agents/ai_tools/tools/tool_search.rs` — по словам, свои (`built-in`) рядом с
   серверными; результат `ToolResult::ToolsFound` — имя, сервер, описание до 300 символов, без
   схемы. Описание `toolSearch` уже перечисляет ожидающих встроенных (`definition_for`).
-- **Разбор и ворота.** `services/ai_tools/parse.rs`: `parse_tool_call` — serde в типизированные
+- **Разбор и ворота.** `services/agents/ai_tools/parse.rs`: `parse_tool_call` — serde в типизированные
   аргументы с путём к полю (`serde_path_to_error`); MCP-аргументы проверяются только на
-  «это объект». `services/llm_chat/round.rs::with_calls` — ответ модели в историю, затем на
+  «это объект». `services/chat/llm_chat/round.rs::with_calls` — ответ модели в историю, затем на
   каждый вызов `preflight` (`calls.rs`: фича, режим/роль, пути), затем `needs_approval` и
-  карточка. «Всегда разрешать» — по имени вызова (`domain/tools/approval.rs`). С TJ история
-  после каждого раунда снапшотится в журнал хода (`domain/turn_journal.rs`) — в журнале,
+  карточка. «Всегда разрешать» — по имени вызова (`domain/chat/tools/approval.rs`). С TJ история
+  после каждого раунда снапшотится в журнал хода (`domain/chat/turn_journal.rs`) — в журнале,
   как и в истории, остаётся `callTool` как модель его написала (решение 4).
-- **Схемы.** Встроенные — `DEFINITIONS` (`services/ai_tools/tools/mod.rs`); тест
+- **Схемы.** Встроенные — `DEFINITIONS` (`services/agents/ai_tools/tools/mod.rs`); тест
   `the_schema_and_the_arguments_describe_the_same_fields` держит их в согласии со структурами.
   `additionalProperties: false` стоит только в девяти местах, `deny_unknown_fields` — нигде:
   лишний ключ сегодня молча теряется. MCP — `McpTool::input_schema` из `tools/list`.
-- **Кто читает имена вызовов из истории:** `domain/result_clearing.rs` (что не чистить),
-  `domain/compaction.rs`, `domain/chat_export.rs`, `domain/mcp.rs::loaded_tools`,
-  `services/llm_chat/notes.rs` (`writePlan`), `helpers.rs::fork_can_start` (что-то
-  изменяющие), `services/agent_bench.rs`, на фронте — `src/lib/chat.ts` и `rewind.ts`.
-- **Кеш.** Anthropic — три точки `cache_control` (`infra/llm_providers/anthropic.rs`,
+- **Кто читает имена вызовов из истории:** `domain/chat/result_clearing.rs` (что не чистить),
+  `domain/chat/compaction.rs`, `domain/chat/chat_export.rs`, `domain/agents/mcp.rs::loaded_tools`,
+  `services/chat/llm_chat/notes.rs` (`writePlan`), `helpers.rs::fork_can_start` (что-то
+  изменяющие), `services/bench/agent_bench.rs`, на фронте — `src/lib/chat.ts` и `rewind.ts`.
+- **Кеш.** Anthropic — три точки `cache_control` (`infra/llm/llm_providers/anthropic.rs`,
   `mark_cache_points`), все после `tools`. OpenAI-совместимые кешируют сами;
   `ChatUsage::cached_tokens` и бенч (`tokens … (N% cached)` и доля по раундам) это уже видят.
-  С TJ каждый запрос оставляет маркер (`domain/request_marker.rs`): blake3-хэши системной
+  С TJ каждый запрос оставляет маркер (`domain/llm/request_marker.rs`): blake3-хэши системной
   части, `tools` и каждого сообщения истории; сравнение с предыдущим называет причину промаха,
   и хэш `tools` ловит ровно то, что `toolSearch` вводит новый инструмент. Строки — в
   `tool_calls.db`; это второй источник замера для CW-0/CW-4, помимо бенча.
@@ -172,7 +172,7 @@ Ask и хелперы, у которых всё объявлено сразу, �
 окна контекста модели (как `ENABLE_TOOL_SEARCH=auto:N` у Claude Code; у Codex тот же смысл
 с порогом ≥100 инструментов).
 
-- Решение — чистая функция рядом с арифметикой CU в `domain/compaction.rs`:
+- Решение — чистая функция рядом с арифметикой CU в `domain/chat/compaction.rs`:
   `estimate_tool_schema_tokens` ожидающих против `share_of_window(context_limit, N)`.
   Доля — константа 10, как у Claude Code, не настройка; без известного окна —
   `DEFAULT_CONTEXT_LIMIT`, как у компакции. С 2026-12-05 это не единственный предел:
@@ -214,32 +214,32 @@ Ask и хелперы, у которых всё объявлено сразу, �
 нужен: компакция и так переписывает кеш, поэтому унести схемы в сжатую историю ничего
 дополнительно не стоит.
 
-- `with_discovered_tools(summary, folded)` в `domain/compaction.rs` — рядом с
+- `with_discovered_tools(summary, folded)` в `domain/chat/compaction.rs` — рядом с
   `with_file_lists` и той же формы: детерминированный блок после саммари, без модели.
   Собирает имена и схемы из результатов `ToolsFound` сворачиваемой части и из блока
   предыдущего саммари — список кумулятивный, открытия переживают повторные компакции.
 - `tools` не меняется: снапшот живёт в истории, а не в объявлениях, поэтому тест решения 8
   не требует исключения для компакции. Вариант «перенести найденное в `tools`» остаётся
   в «Вне плана» как запасной.
-- Вызов — в `services/context_compaction.rs::compact`, там же, где `with_file_lists`.
+- Вызов — в `services/chat/context_compaction.rs::compact`, там же, где `with_file_lists`.
 - Ошибка со схемой остаётся страховкой: сервер мог переподключиться с другой схемой,
   а снапшот хранит ту, что видел поиск.
 
 ## Слои
 
-- `domain/tool_schema.rs` — валидатор: схема и значение → починенное значение со списком
+- `domain/chat/tool_schema.rs` — валидатор: схема и значение → починенное значение со списком
   починок или список нарушений с путями (`thiserror`). Без I/O.
-- `domain/tools/` — `ToolName::CallTool` и все места таблицы из `AGENTS.md`: `wire_name`;
+- `domain/chat/tools/` — `ToolName::CallTool` и все места таблицы из `AGENTS.md`: `wire_name`;
   `loop_weight` 0 и `is_mutating`/`rewind_sees`/`runs_alongside` — нет (решает внутренний
   вызов; `ToolCall`/`ToolResult` варианта у обёртки нет — до `dispatch` она не доходит);
   `loads_up_front` — да. Функция разворота вызова. Аргументы `callTool`.
-- `services/ai_tools/` — строка в `DEFINITIONS`, схема `toolSearch` с `parameters` в
+- `services/agents/ai_tools/` — строка в `DEFINITIONS`, схема `toolSearch` с `parameters` в
   `ToolsFound` и в `model_text.rs`, ветка в `parse.rs` (разворот с проверкой, что внутри не
   `callTool`), редакция в `tool_call_log.rs` (по внутреннему).
-- `services/llm_chat/` — `offer.rs` (объявить `callTool`, не объявлять найденное; порог
+- `services/chat/llm_chat/` — `offer.rs` (объявить `callTool`, не объявлять найденное; порог
   решения 9), `round.rs` (разворот, проверка по схеме, заметка о починках), `calls.rs`.
-- `domain/compaction.rs` — функция порога (решение 9) и `with_discovered_tools`
-  (решение 10); `services/context_compaction.rs` — вызов снапшота.
+- `domain/chat/compaction.rs` — функция порога (решение 9) и `with_discovered_tools`
+  (решение 10); `services/chat/context_compaction.rs` — вызов снапшота.
 - Фронт: `src/lib/describeTool.ts` и `ChatPanel.tsx` — внутренний инструмент; `src/lib/chat.ts`,
   `rewind.ts` (`ACCOUNTED`) — разворот.
 
@@ -305,7 +305,7 @@ DeepSeek, 3 прогона на задачу: **6/6 PASS**, среднее 6.3 �
 спрашивает и при `skip_all` — бенч без человека ответить не может; во втором прогоне
 модель не убирала, и оба прошли. Семантика бенча не менялась — открытый вопрос 4.
 
-**CW-1. Валидатор.** `domain/tool_schema.rs`. Тесты на фикстурах — настоящих схемах
+**CW-1. Валидатор.** `domain/chat/tool_schema.rs`. Тесты на фикстурах — настоящих схемах
 популярных серверов (context7, github, один на FastMCP с `$defs`, один на zod с nullable),
 сохранённых рядом: правильный вызов проходит без изменений; `"5"` становится 5 только при
 единственном типе `integer`; строка с JSON становится объектом или массивом (кейс
@@ -313,7 +313,7 @@ claude-code #86933: массив задач JSON-строкой), строка �
 ошибкой типа; ветка `anyOf` с неизвестным ключевым словом не мешает; локальный `$ref`
 проверяется, внешний пропускается; цикл `$ref` не вешает; путь в ошибке указывает на элемент
 массива.
-**Сделано 2026-12-03.** `domain/tool_schema.rs`: `check(schema, value) → Checked { value,
+**Сделано 2026-12-03.** `domain/chat/tool_schema.rs`: `check(schema, value) → Checked { value,
 repairs }` или `SchemaError::Invalid(Vec<Problem>)` с путём и сообщением для модели
 (`filters.status: expected one of open, closed, all`). Понимает `type` (в т.ч. массив
 типов с `null`), `required`, `properties`, `additionalProperties` (булево и схемой),
@@ -404,7 +404,7 @@ preflight разбирает аргументы serde-ом, и починка ф
 **Сделано 2026-12-03.** `callTool` — **не `ToolName`**: вариант заставил бы держать
 исчерпывающие arm'ы в `parse_tool_call`, `dispatch` и `model_text`, куда обёртка не доходит
 (решение 4); объявление прикладывается в `tool_definitions_for`, когда есть `toolSearch` и
-что искать. `domain/call_tool.rs`: `unfold` (не JSON, нет имени, обёртка в обёртке,
+что искать. `domain/chat/call_tool.rs`: `unfold` (не JSON, нет имени, обёртка в обёртке,
 аргументы не объект — ошибки), `resolved` для читателей истории, `rewrap` — история
 хранит обёртку с **починенными** аргументами внутри, чтобы дедуп и очистка
 сходились на том же вызове. `with_calls`: разворот до preflight — ворота, схема, карточка,
@@ -445,7 +445,7 @@ preflight разбирает аргументы serde-ом, и починка ф
 кеше 97% это дешёвые раунды. Документы: `CHANGELOG.md` (Unreleased), строка о развороте
 в таблице `AGENTS.md`, статус в `docs/README.md`.
 
-**CW-5. Порог `auto`.** Функция решения в `domain/compaction.rs`, применение в
+**CW-5. Порог `auto`.** Функция решения в `domain/chat/compaction.rs`, применение в
 `tool_definitions_for`; режим выводится из транскрипта. Тесты: малый набор объявлен
 с первого запроса, `toolSearch`/`callTool` не объявлены; набор больше порога — всё
 за поиском; `Direct`/`Hidden` не тронуты; режим не переключается обратно, в том числе

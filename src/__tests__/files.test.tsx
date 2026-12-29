@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { Block } from "../lib/chatTurnReducer";
-import { touchedFiles } from "../lib/touchedFiles";
-import { FilesPanel } from "../components/FilesPanel";
+import { touchedFiles } from "../lib/workspace/touchedFiles";
+import { FilesPanel } from "../components/workspace/files/FilesPanel";
 
 // The Files tab's "In this chat": the files the agent's calls touched, read
 // from the transcript — each once, the latest first, with what was done.
@@ -112,6 +112,26 @@ describe("touchedFiles", () => {
 describe("FilesPanel", () => {
   // The pane opens on the folder's tree; these tests are the chat's own view.
   const chatView = () => fireEvent.click(screen.getByRole("tab", { name: /In this chat/ }));
+
+  test("with no open project folder touched files are listed but do not open in a project viewer", () => {
+    const opened: unknown[] = [];
+    const { container } = render(
+      <FilesPanel
+        active={false}
+        workspace={null}
+        blocks={[call("editFile", { path: "report.md" }, { path: "report.md", ...diff(2, 0) })]}
+        onOpenFile={(target) => opened.push(target)}
+      />,
+    );
+    // No folder open: the chat view is already selected.
+    const row = screen.getByTitle("report.md");
+    expect(row.textContent).toContain("report.md");
+    expect(row.tagName).toBe("DIV");
+    fireEvent.click(row);
+    fireEvent.doubleClick(row);
+    expect(opened).toEqual([]);
+    expect(container.querySelector("button.files-row")).toBeNull();
+  });
 
   test("a row per file: name, folder, what was done, lines", () => {
     render(

@@ -1,8 +1,8 @@
 import { describe, expect, test, afterEach } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { memo, useState } from "react";
-import { applyLanguage, errorText, language, locale, resolveLanguage, systemChange, t, useT } from "../lib/i18n";
-import { TOUR_STEPS } from "../lib/tour";
+import { applyLanguage, errorText, language, locale, resolveLanguage, systemChange, t, useT } from "../lib/ui/i18n";
+import { TOUR_STEPS } from "../lib/window/tour";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
 
@@ -184,8 +184,9 @@ describe("the catalogs", () => {
   /// with no forms of its own reads «1 findings» and says nothing about why.
   test("every count a screen asks for has its base and both forms in the catalogs", () => {
     const roots = ["src/components", "src/lib", "src/hooks"];
+    // Recursive: components live in feature folders (chat/, workspace/, pages/…).
     const files = roots.flatMap((root) =>
-      [...new Bun.Glob("*.{ts,tsx}").scanSync({ cwd: `${import.meta.dir}/../${root.replace("src/", "")}` })].map(
+      [...new Bun.Glob("**/*.{ts,tsx}").scanSync({ cwd: `${import.meta.dir}/../${root.replace("src/", "")}` })].map(
         (name) => `${import.meta.dir}/../${root.replace("src/", "")}/${name}`,
       ),
     );
@@ -207,8 +208,10 @@ describe("the catalogs", () => {
   test("every text a screen may show is read by the code", () => {
     const roots = ["components", "lib", "hooks"];
     // `App.tsx` and `main.tsx` stand at the root of `src/`, beside the folders.
+    // The folders are scanned recursively (components live in feature folders);
+    // the root stays flat — a recursive "." would read the tests themselves.
     const sources = [...roots, "."].flatMap((root) =>
-      [...new Bun.Glob("*.{ts,tsx}").scanSync({ cwd: `${import.meta.dir}/../${root}` })].map((name) =>
+      [...new Bun.Glob(root === "." ? "*.{ts,tsx}" : "**/*.{ts,tsx}").scanSync({ cwd: `${import.meta.dir}/../${root}` })].map((name) =>
         require("fs").readFileSync(`${import.meta.dir}/../${root}/${name}`, "utf8"),
       ),
     );
@@ -232,7 +235,7 @@ describe("the catalogs", () => {
   /// catalog by its id (`featureText` in `lib/features`); a feature without them
   /// shows its key.
   test("every feature in the manifest has its words in both catalogs", () => {
-    const manifest = require("fs").readFileSync(`${import.meta.dir}/../../src-tauri/src/domain/features.rs`, "utf8") as string;
+    const manifest = require("fs").readFileSync(`${import.meta.dir}/../../src-tauri/src/domain/ui/features.rs`, "utf8") as string;
     const ids = [...manifest.matchAll(/^\s*id: "([a-z-]+)",$/gm)].map((m) => m[1]);
     expect(ids.length).toBeGreaterThan(5);
     const missing = ids.flatMap((id) =>
@@ -259,6 +262,7 @@ describe("the catalogs", () => {
       "ui.tool.pullRequestStatus": "the tool's name, as the model calls it",
       "ui.http.auth_oauth2": "the grant's own name, as OAuth calls it",
       "ui.feature.deepseek-api.name": "the product's own name, the same in both",
+      "ui.feature.opencode-go.name": "the product's own name, the same in both",
     };
     const same = Object.keys(source)
       .filter((key) => source[key] === translated[key])

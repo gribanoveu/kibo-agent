@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ChatPanel, Preview, Transcript, formatDuration, formatTokens } from "../components/ChatPanel";
+import { ChatPanel, Preview, Transcript, formatDuration, formatTokens } from "../components/chat/thread/ChatPanel";
 import { emptyTurn, type Block, type TurnState } from "../lib/chatTurnReducer";
-import type { AgentInfo } from "../lib/agents";
-import { applyLanguage } from "../lib/i18n";
+import type { AgentInfo } from "../lib/agents/agents";
+import { applyLanguage } from "../lib/ui/i18n";
 
 // The transcript's own rules: who a block belongs to, and what the approval
 // card sends back. Both are decided here rather than by the backend, so both
@@ -42,6 +42,14 @@ const thread = (n: number, from = 0): Block[] => {
   }
   return out;
 };
+
+test("a new IDE chat keeps the conversation area free of the welcome screen", () => {
+  const { rerender } = render(<ChatPanel turn={emptyTurn()} onDecide={() => {}} ideLayout />);
+  expect(document.querySelector(".thread-empty")).toBeTruthy();
+  expect(document.querySelector(".chat-empty")).toBeNull();
+  rerender(<ChatPanel turn={emptyTurn()} onDecide={() => {}} />);
+  expect(document.querySelector(".chat-empty")).toBeTruthy();
+});
 
 describe("the checklist while the agent works", () => {
   const task = (id: string, title: string, status: "pending" | "inProgress" | "completed") => ({ id, title, status });
@@ -525,6 +533,25 @@ describe("the approval card", () => {
     expect(document.querySelector(".approval-where")).toBeNull();
   });
 
+  test("approval distinguishes the requested command from the one that will run", async () => {
+    const call = {
+      id: "c1",
+      name: "runCommand",
+      arguments: JSON.stringify({ command: "vitest run --reporter=dot", originalCommand: "vitest run" }),
+      requiresConfirmation: true,
+    };
+    render(
+      <Transcript
+        turn={state([{ kind: "approval", id: "approval:prepared", round: 1, calls: [call] } as Block])}
+        onDecide={() => {}}
+        preview={async () => [{ kind: "command", command: "vitest run --reporter=dot", cwd: "." }]}
+      />,
+    );
+    await settle();
+    expect(screen.getByText("Originally requested · vitest run")).toBeTruthy();
+    expect(document.querySelector(".approval-shell")?.textContent).toBe("vitest run --reporter=dot");
+  });
+
   /// A subfolder is worth saying, and is marked as the place it is.
   test("a command in a subfolder says where, under the line", async () => {
     const call = {
@@ -913,10 +940,29 @@ describe("a notice", () => {
     expect(screen.queryByText("Agent")).toBeNull();
   });
 
+  /// A turn that ran in Auto says so in the saved transcript; the chat shows
+  /// the mode in the composer's chip instead, so the line stays out of the
+  /// thread — before or after the answer, without leaving a gap.
+  test("the mode a turn ran under is kept for the record and not drawn", () => {
+    panel(
+      state([
+        { kind: "user", id: "u0", text: "hi" },
+        { kind: "notice", id: "n0", text: "", code: "ui.chat.turn_auto" },
+        { kind: "message", id: "m1", round: 1, text: "done" },
+      ]),
+    );
+
+    expect(document.querySelector(".notice")).toBeNull();
+    expect(screen.queryByText(/Auto/)).toBeNull();
+    expect(screen.getByText("done")).toBeTruthy();
+    // One agent label: the skipped notice did not split the answer in two.
+    expect(screen.getAllByText("Agent")).toHaveLength(1);
+  });
+
   /// A recovered turn's notice carries a code and a count, so the window says
   /// it in its own language, with the right form for the number.
   test("a recovered turn is said in the window's language, in the right form", async () => {
-    const { applyLanguage } = await import("../lib/i18n");
+    const { applyLanguage } = await import("../lib/ui/i18n");
     applyLanguage("russian");
     const recovered = (count: number) => [
       { kind: "notice" as const, id: "n0", text: `The turn was interrupted — ${count} rounds kept`, code: "ui.chat.recovered" as const, count },
@@ -1228,6 +1274,34 @@ describe("a background process that ended", () => {
     expect(container.querySelector(".role")).toBeNull();
     fireEvent.click(card);
     expect(opened).toEqual([4]);
+  });
+
+  test("a Kafka wait that arrived says where the record is, with its key under it", () => {
+    const wait = {
+      kind: "waitEnded",
+      id: "waited:0",
+      wait: { chat: "c1", id: "w-1", topic: "orders", key: "user-1", seconds: 30, starting: [[0, 10]], outcome: { kind: "arrived", partition: 3, offset: 812, key: "user-1" } },
+    } as Block;
+    const { container } = render(<ChatPanel turn={state([wait])} onDecide={() => {}} />);
+    expect(screen.getByText("Kafka wait")).toBeTruthy();
+    expect(screen.getByText("A record arrived — partition 3, offset 812, key user-1")).toBeTruthy();
+    expect(screen.getByText("orders")).toBeTruthy();
+    expect(screen.getByText("user-1")).toBeTruthy();
+    // News from the app, not something the agent said: no "Agent" heading.
+    expect(container.querySelector(".role")).toBeNull();
+  });
+
+  test("a Kafka wait whose time ran out says how long it waited, and a failed one why", () => {
+    const waited = (outcome: unknown): Block =>
+      ({ kind: "waitEnded", id: "waited:0", wait: { chat: "c1", id: "w-1", topic: "orders", key: null, seconds: 30, starting: [[0, 10]], outcome } }) as Block;
+    const { unmount } = render(<ChatPanel turn={state([waited({ kind: "timedOut" })])} onDecide={() => {}} />);
+    expect(screen.getByText("Nothing arrived in 30 s")).toBeTruthy();
+    // Nothing asked for a key: no key is drawn.
+    expect(screen.queryByText("user-1")).toBeNull();
+    unmount();
+    render(<ChatPanel turn={state([waited({ kind: "failed", reason: "connection refused" })])} onDecide={() => {}} />);
+    const card = screen.getByText("The wait failed: connection refused");
+    expect(card.closest(".process-ended")?.className).toContain("failed");
   });
 
   test("with a description, the description leads and the command sits under it", () => {

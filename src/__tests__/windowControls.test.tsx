@@ -2,7 +2,7 @@
 // the traffic lights everywhere else.
 import { test, expect } from "bun:test";
 import { render, screen } from "@testing-library/react";
-import { WindowControls } from "../components/WindowControls";
+import { WindowControls } from "../components/window/WindowControls";
 
 test("on Windows draws caption buttons in Windows' order", () => {
   render(<WindowControls windows />);

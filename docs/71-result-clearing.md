@@ -12,7 +12,7 @@
 Сейчас старые результаты вызовов заменяются заглушками, когда запрос заполнил 85 % окна, — и
 каждая такая замена рвёт кэш провайдера ровно там, где стоит самая ранняя заглушка. На реальном
 чате это стоило 190k токенов по полной цене ради 28,7k освобождённых. Работа меняет два решения
-внутри `domain::result_clearing::plan`: чем мерить «стоит ли чистить» и в каком порядке набирать
+внутри `domain::chat::result_clearing::plan`: чем мерить «стоит ли чистить» и в каком порядке набирать
 пачку; RC-4 добавляет третье — что делать, когда запрос почти у свёртки. Порог, набор
 защищённого хвоста, детерминированность заглушки и лестница `round.rs`
 остаются как есть.
@@ -23,38 +23,38 @@
 
 Проверено на `main` (`fecd7ed3`).
 
-- `domain/result_clearing.rs` — правила целиком: `TRIGGER_PERCENT` 85 % окна (стр. 52; или
+- `domain/chat/result_clearing.rs` — правила целиком: `TRIGGER_PERCENT` 85 % окна (стр. 52; или
   `FALLBACK_TRIGGER_TOKENS` 60k без настроенного окна), `CLEAR_AT_LEAST_TOKENS` 20k как пол
   «пачка стоит одного промаха» (60; удалена в RC-1), `KEEP_RECENT_ROUNDS` 3, `MIN_RESULT_TOKENS` 1k,
   `STUB_PREFIX`, `NEVER_CLEARED` (75–81) — `skill` и `toolSearch`. `plan()` собирает кандидатов
   **от старых к новым** и отдаёт всех, если суммарно освобождено не меньше пола (135–137).
-- Кандидат проходит через `domain::call_tool::resolved` (127): результат `callTool` чистится под
+- Кандидат проходит через `domain::chat::call_tool::resolved` (127): результат `callTool` чистится под
   именем внутреннего инструмента, и под ним же проверяется на `NEVER_CLEARED`; `kept`
   (`McpTools::keeps_results`, `keepResults` в `mcp.json`) не чистится никогда.
 - Модульные тесты `result_clearing` (десять; с RC-1 — четырнадцать): порог и окно, пол, что не чистится (`skill`,
   мелкие результаты, заглушки, `kept`, `toolSearch`), внутреннее имя обёртки,
   детерминированность заглушки.
-- `services/llm_chat/round.rs` — `clear_stale_results` (455, единственный вызов `plan`) и
+- `services/chat/llm_chat/round.rs` — `clear_stale_results` (455, единственный вызов `plan`) и
   лестница раунда (`prepare_round`, 157): чистка на 85 %, свёртка на 90 %
   (`compaction::should_compact`), жёсткая свёртка с хвостом 10 % уже после отказа провайдера.
   После чистки и свёртки `restore_standing` / `restore_plan` / `restore_checklist`
   (`notes.rs`) дописывают в конец истории то, что из неё пропало. `request_usage` (686) отдаёт
   `usage.total` по якорю (`docs/60`), то есть в `plan` приходит реальный `prompt_tokens`
   последнего запроса плюс оценка хвоста.
-- `domain/compaction.rs` — `TRIGGER_PERCENT` 90, `KEEP_TAIL_PERCENT` 25,
+- `domain/chat/compaction.rs` — `TRIGGER_PERCENT` 90, `KEEP_TAIL_PERCENT` 25,
   `SUMMARY_INPUT_PERCENT` 50, `RETRY_KEEP_TAIL_PERCENT` 10, `plan_compaction`,
   `estimate_tokens`/`estimate_text_tokens` (байты/4, `native_content` считается).
-- `domain/request_marker.rs` — отпечаток запроса и `compare`, поэтому промах называет себя
+- `domain/llm/request_marker.rs` — отпечаток запроса и `compare`, поэтому промах называет себя
   сам: `history, from 91 of 484`. `requests` в `tool_calls.db`
-  (`infra/tool_call_log.rs:47`) хранит `prompt_tokens` и `cached_tokens` каждого запроса — цена
+  (`infra/stores/tool_call_log.rs:47`) хранит `prompt_tokens` и `cached_tokens` каждого запроса — цена
   промаха измерена, а не оценена.
-- `services/llm_chat/helpers.rs::fork_can_start` (245) — второй читатель `TRIGGER_PERCENT`: форк
+- `services/chat/llm_chat/helpers.rs::fork_can_start` (245) — второй читатель `TRIGGER_PERCENT`: форк
   запрещён, если разговор прошёл половину порога чистки. `ponytail:` над ним (243–244) называет
   путём дальше «пол в `result_clearing::plan`».
-- `services/agent_bench.rs` — уже меряет нужное для открытых вопросов: `cleared` (сколько
+- `services/bench/agent_bench.rs` — уже меряет нужное для открытых вопросов: `cleared` (сколько
   результатов ход заменил заглушками), `tokens_cached`, `per_round` (доля кеша по раундам),
   `markers` (причины промахов).
-- Тест хода: `services/llm_chat/tests/rules.rs::a_cleared_read_is_gone_from_the_history_and_from_the_turn`
+- Тест хода: `services/chat/llm_chat/tests/rules.rs::a_cleared_read_is_gone_from_the_history_and_from_the_turn`
   (346) — ход из четырёх чтений, пятый раунд — первая заглушка.
 
 **Измеренные случаи** — чат `45578a89` (разбор падения теста в CI), окно 350 000, провайдер
@@ -169,11 +169,11 @@ starts; inside a turn nothing folds». С тех пор `compaction::TRIGGER_PER
 
 ## Слои
 
-- `domain/result_clearing.rs` — единственное место работы: порядок набора кандидатов и условие
+- `domain/chat/result_clearing.rs` — единственное место работы: порядок набора кандидатов и условие
   приёмки пачки. Чистое, без I/O, без новых типов наружу (кроме, возможно, одного поля в
   `Cleared` — размера пачки для теста и будущей строки в журнале; решается на этапе RC-2 — не
   понадобилось).
-- `services/llm_chat/round.rs` — вызов не меняется; меняются ожидания теста хода.
+- `services/chat/llm_chat/round.rs` — вызов не меняется; меняются ожидания теста хода.
 - Новых модулей, событий, IPC и фронта нет. Уведомление о промахе (`chatTurnReducer::cacheMiss`)
   не трогается: причина `history, from N of M` остаётся верной и после правки.
 - Оценка обесцененного считается по истории на момент вызова `plan`; заметки, которые
@@ -258,7 +258,7 @@ nothing folds»; `ponytail:` над `TRIGGER_PERCENT` уже не обещает
 истории ровно тогда, когда запрос почти у свёртки. Фильтр кандидатов не трогается:
 `NEVER_CLEARED`, `kept`, хвост `KEEP_RECENT_ROUNDS`, мелкие результаты и разворачивание
 `callTool` остаются как есть — давление не даёт права чистить защищённое. Слои:
-`domain/result_clearing.rs` (`PRESSURE_PERCENT` и вторая ветка после минимальной пачки),
+`domain/chat/result_clearing.rs` (`PRESSURE_PERCENT` и вторая ветка после минимальной пачки),
 `round.rs` не меняется. Тесты: ниже X пачка минимальна, как в RC-2; граница X; выше X пачка
 больше и крупный старый результат уходит; сценарий ревью как фикстура (окно 200k, инструкции
 20k, старый результат 90k, далее по 5k за раунд — запрос после чистки ниже Y %, а не 80 %); без

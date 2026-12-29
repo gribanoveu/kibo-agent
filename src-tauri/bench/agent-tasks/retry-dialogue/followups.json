@@ -1,0 +1,7 @@
+[
+  "Fix the boundary now. The limit counts retries, starting at index zero. Add a regression test.",
+  "Add exponential delay starting at 250 ms, doubling with each retry. Keep the existing default retry count and add tests.",
+  "Make the initial delay configurable via options.baseMs, including zero. Add coverage.",
+  "Now respect options.retryAfterMs as a minimum, including on the first attempt. Test the interaction with the ceiling I gave you earlier.",
+  "One last change. Reject negative and fractional indices with the same result as an exhausted retry budget. Add coverage, run the full suite and summarize the resulting contract."
+]

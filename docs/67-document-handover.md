@@ -14,15 +14,15 @@
 
 | Что | Где | Что берём |
 |---|---|---|
-| План чата | `services/ai_tools/tools/write_plan.rs`, поле `plan` в `domain/chat_record.rs`, `PlanPanel.tsx`, `PlanSheet.tsx` | документ, но не файл: живёт в записи чата и уходит в каждый запрос. Только прецедент «документ для чтения» |
-| Страница прототипа | `services/ai_tools/tools/present.rs`, `PresentedCard.tsx`, `presentedOf`/`versionsOf` в `src/lib/prototype.ts` | форма: вызов даёт карточку в ленте; правило «список — производная транскрипта, а не ещё одно хранилище» |
-| Запись файла | `services/ai_tools/tools/write_file.rs`, `ToolResult::FileWritten` (`domain/tools/call.rs:213`) | ничего не меняем: пометка идёт после записи отдельным вызовом |
+| План чата | `services/agents/ai_tools/tools/write_plan.rs`, поле `plan` в `domain/chat/chat_record.rs`, `PlanPanel.tsx`, `PlanSheet.tsx` | документ, но не файл: живёт в записи чата и уходит в каждый запрос. Только прецедент «документ для чтения» |
+| Страница прототипа | `services/agents/ai_tools/tools/present.rs`, `PresentedCard.tsx`, `presentedOf`/`versionsOf` в `src/lib/prototype.ts` | форма: вызов даёт карточку в ленте; правило «список — производная транскрипта, а не ещё одно хранилище» |
+| Запись файла | `services/agents/ai_tools/tools/write_file.rs`, `ToolResult::FileWritten` (`domain/chat/tools/call.rs:213`) | ничего не меняем: пометка идёт после записи отдельным вызовом |
 | Транскрипт | `Block` в `src/lib/chatTurnReducer.ts`, `src/lib/touchedFiles.ts` | список файлов уже выводится из блоков вызовов без бэкенда — тот же приём |
-| Сохранение транскрипта | `chat_save`, журнал хода (`domain/turn_journal.rs`), сжатие (`domain/compaction.rs`) | блоки ленты хранятся отдельно от истории сообщений и сжатием не переписываются: пометка переживает сжатие и падает только откатом |
+| Сохранение транскрипта | `chat_save`, журнал хода (`domain/chat/turn_journal.rs`), сжатие (`domain/chat/compaction.rs`) | блоки ленты хранятся отдельно от истории сообщений и сжатием не переписываются: пометка переживает сжатие и падает только откатом |
 | Overview | `OverviewPanel.tsx`, `OverviewPane` в `panes.tsx`, `overview: {…}` в `App.tsx:466` | карточки Context, Connectors, Background, Changes (+ полоска PR). `PaneContext` уже даёт панели `chatBlocks`, `onOpenFile` и `openFile` — панель может считать список сама, без правки `App` |
 | Открытие файла | `FileTarget { path, side }` (`src/lib/git.ts:148`), `onOpenFile` в `ChatPanel` и viewer | строка Documents открывает файл в viewer рядом с чатом, как ссылка в ответе |
 | Таблица мест инструмента | `AGENTS.md` | тринадцать мест, включая те, что не держит ни компилятор, ни тест (`describeTool.ts`, иконка) |
-| Тесты, которые держат места | `what_waits_for_tool_search_is_these` (`domain/tools/tests.rs:122`), `agent_mode_offers_every_tool_there_is` (`conversation_mode.rs:302`), `every_tool_is_redacted` (`tool_call_log.rs`), `every_tool_in_all_reaches_its_variant` (`parse.rs:305`), `every_tools_rewind_flag_matches_the_window` (`architecture.rs:348`) | новый вариант попадает в них сам; правки — только там, где выбор осознанный |
+| Тесты, которые держат места | `what_waits_for_tool_search_is_these` (`domain/chat/tools/tests.rs:122`), `agent_mode_offers_every_tool_there_is` (`conversation_mode.rs:302`), `every_tool_is_redacted` (`tool_call_log.rs`), `every_tool_in_all_reaches_its_variant` (`parse.rs:305`), `every_tools_rewind_flag_matches_the_window` (`architecture.rs:348`) | новый вариант попадает в них сам; правки — только там, где выбор осознанный |
 | Тесты панелей | `src/__tests__/OverviewPanel.test.tsx`, `asideLists.test.tsx` | карточка и её поведение проверяются там же |
 
 ## Решения
@@ -99,7 +99,7 @@
 ### 7. Промпт Agent называет инструмент — поэтому он в `loads_up_front`
 
 Модель, только что записавшая `docs/NN-…md`, не станет искать инструмент, о котором не
-сказано: в `mode_instructions(Agent)` (`domain/prompt.rs`) добавляется короткий абзац —
+сказано: в `mode_instructions(Agent)` (`domain/agents/prompt.rs`) добавляется короткий абзац —
 документ, который пользователь должен прочитать (план в `docs/`, запись решения, отчёт),
 передаётся `handOver` после записи и снова после правки, достойной перечитывания; план
 самого разговора — это `writePlan`, не он. Раз промпт называет инструмент, он объявляется в
@@ -121,13 +121,13 @@
 
 ## Слои
 
-- `domain/tools/args.rs` — `HandOverArgs`; `call.rs` — `ToolCall::HandOver`,
+- `domain/chat/tools/args.rs` — `HandOverArgs`; `call.rs` — `ToolCall::HandOver`,
   `ToolResult::HandedOver`; `mod.rs` — `ToolName::HandOver` и его свойства.
-- `services/ai_tools/tools/hand_over.rs` — проверка аргументов и результата (I/O только на
+- `services/agents/ai_tools/tools/hand_over.rs` — проверка аргументов и результата (I/O только на
   существование файла, через `resolve_existing`, как `present`), определение для модели;
   строка в `DEFINITIONS` и ветка `dispatch` в `tools/mod.rs`.
-- `services/ai_tools/model_text.rs`, `parse.rs`; `domain/tool_call_log.rs`;
-  `domain/conversation_mode.rs`; `domain/prompt.rs`.
+- `services/agents/ai_tools/model_text.rs`, `parse.rs`; `domain/chat/tool_call_log.rs`;
+  `domain/chat/conversation_mode.rs`; `domain/agents/prompt.rs`.
 - Фронт: `src/lib/documents.ts` (тип и деривация), `src/components/DocumentCard.tsx` + `.css`,
   `OverviewPanel.tsx` + `.css`, `OverviewPane` в `panes.tsx`, ветка в `ChatPanel.tsx`,
   `LABELS`/`ACTIVE_VERBS` в `describeTool.ts`, `handOver` в `ACCOUNTED` (`src/lib/rewind.ts`).

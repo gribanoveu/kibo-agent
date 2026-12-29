@@ -1,0 +1,11 @@
+import { expect, test } from "bun:test";
+import { usageStats } from "../lib/usage";
+
+test("Rust usage rows reach the model cache ranking without double counting", async () => {
+  const rows = await Bun.file("rows.json").json();
+  const stats = usageStats(rows, "7", new Date(2026, 9, 9));
+  expect(stats.modelCached).toEqual([{ key: "alpha", value: 81 }, { key: "beta", value: 35 }]);
+  expect(stats.cached).toBe(116);
+  expect(stats.reasoning).toBe(24);
+  expect(stats.total).toBe(354);
+});

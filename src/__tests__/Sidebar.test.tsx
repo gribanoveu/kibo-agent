@@ -1,12 +1,12 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 const opened: string[] = [];
 mock.module("@tauri-apps/plugin-opener", () => ({ openUrl: async (url: string) => void opened.push(url) }));
 mock.module("@tauri-apps/api/app", () => ({ getVersion: async () => "9.9.9-1" }));
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { Sidebar, type UpdateAbout } from "../components/Sidebar";
+import { Sidebar, type ChatSection, type UpdateAbout } from "../components/window/Sidebar";
 import { PAGES, pagesShown, type PageId } from "../components/pages";
-import type { ChatGroup, ChatSummary } from "../lib/savedChats";
+import type { ChatGroup, ChatSummary } from "../lib/chat/savedChats";
 import { IS_MAC } from "../lib/shortcuts";
 import type { ChatActivity } from "../types";
 
@@ -34,9 +34,10 @@ const sidebar = (
   rows: ChatSummary[] = chats,
   groups: ChatGroup[] = [],
   update?: UpdateAbout,
+  foot: { compact?: boolean; onToggleCompact?: () => void } = {},
 ) =>
   render(
-    <Sidebar
+    <Sidebar historyOpen onHistory={() => {}}
       mode="agent"
       onMode={() => {}}
       pages={PAGES}
@@ -58,6 +59,8 @@ const sidebar = (
       themeSide={themeSide}
       onToggleTheme={on.toggleTheme ?? (() => {})}
       update={update}
+      compact={foot.compact}
+      onToggleCompact={foot.onToggleCompact}
     />,
   );
 
@@ -364,7 +367,7 @@ describe("the chat list", () => {
 
       await waitFor(() => expect(moves).toEqual([["a", "g9"]]));
       expect(created).toEqual(["hotfix"]);
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "New folder" })).toBeNull();
     });
 
     /// The backend refuses a name another folder carries; the refusal is
@@ -464,10 +467,10 @@ describe("the account menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kibo Agent" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Keyboard shortcuts" }));
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
-    expect(screen.getByText("Show or hide the sidebar")).toBeTruthy();
+    expect(screen.getByText("Toggle chat history")).toBeTruthy();
 
     fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
   });
 
   test("the shortcut for the shortcuts opens and closes them from anywhere", () => {
@@ -476,7 +479,7 @@ describe("the account menu", () => {
     press();
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
     press();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
   });
 });
 
@@ -567,7 +570,7 @@ describe("about", () => {
 describe("pages", () => {
   const views = (page: "catalog" | null, on: { mode?: (m: string) => void; page?: (p: string) => void } = {}, board = false) =>
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={on.mode ?? (() => {})}
         pages={pagesShown((feature) => board && feature === "board")}
@@ -593,6 +596,8 @@ describe("pages", () => {
 
   test("sit under the modes, and the open one is lit instead of the mode", () => {
     const { unmount } = views(null);
+    // History lives in the title bar now, beside the traffic lights — not in the sidebar.
+    expect(screen.queryByRole("button", { name: "Chat history" })).toBeNull();
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Artifacts"]);
     expect(selected()).toEqual(["Agent"]);
     unmount();
@@ -626,12 +631,10 @@ describe("pages", () => {
   });
 });
 
-// PAGE_GROUPS: several pages of one group fold under a head; a lone page of
-// the group on screen stays a plain row.
-describe("page groups", () => {
+describe("tool pages", () => {
   const views = (pages: ReturnType<typeof pagesShown>, page: PageId | null = null, onPage: (p: PageId) => void = () => {}) =>
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={pages}
@@ -654,57 +657,55 @@ describe("page groups", () => {
       />,
     );
   const tools = () => pagesShown((feature) => feature === "http-client" || feature === "mongodb");
-  const head = () => screen.getByRole("button", { name: "Tools" });
 
-  test("several pages of a group stand under one folding head", () => {
-    views(tools());
-    expect(head().getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "API", "MongoDB", "Artifacts"]);
-
-    fireEvent.click(head());
-    expect(head().getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("tab", { name: "API" })).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Artifacts" })).toBeNull();
-
-    fireEvent.click(head());
-    expect(screen.getByRole("tab", { name: "API" })).toBeTruthy();
-    localStorage.removeItem("kibo-pages-group-tools");
-  });
-
-  test("a lone page of the group stays a plain row, with no head", () => {
-    views(pagesShown(() => false));
-    expect(screen.queryByRole("button", { name: "Tools" })).toBeNull();
-    expect(screen.getByRole("tab", { name: "Artifacts" })).toBeTruthy();
-  });
-
-  test("a page under the head opens by id", () => {
+  /// One tool page on screen is a plain row — there is nothing to choose
+  /// between, and a head would only add a click.
+  test("a lone tool page stays a plain row", () => {
     const calls: string[] = [];
-    views(tools(), null, (p) => calls.push(p));
-    fireEvent.click(screen.getByRole("tab", { name: "MongoDB" }));
+    views(pagesShown((feature) => feature === "http-client"), null, (id) => calls.push(id));
+    expect(screen.queryByRole("button", { name: "Tools" })).toBeNull();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Agent", "Chat", "Catalog", "API", "Artifacts"]);
+    fireEvent.click(screen.getByRole("tab", { name: "API" }));
+    expect(calls).toEqual(["http"]);
+  });
+
+  /// Several tool pages stand under one head that opens a menu of them: the
+  /// list keeps the same length whatever the features that were turned on.
+  test("several tool pages fold under one head that opens a menu of them", () => {
+    const calls: string[] = [];
+    views(tools(), null, (id) => calls.push(id));
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Agent", "Chat", "Catalog", "Artifacts"]);
+    expect(screen.getByRole("button", { name: "Tools" }).className).not.toContain("active");
+
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+    const menu = screen.getByRole("listbox");
+    expect(within(menu).getAllByRole("option").map((one) => one.textContent)).toEqual(["API", "MongoDB"]);
+    fireEvent.click(within(menu).getByRole("option", { name: "MongoDB" }));
     expect(calls).toEqual(["mongodb"]);
   });
 
-  test("the fold is remembered, and the shut head is lit over the open page", () => {
-    try {
-      const { unmount } = views(tools(), "mongodb");
-      // Open, the lit row is the page's own — the head says nothing extra.
-      expect(head().className).not.toContain("active");
-      expect(head().getAttribute("aria-current")).toBeNull();
-      fireEvent.click(head());
-      expect(screen.queryByRole("tab", { name: "MongoDB" })).toBeNull();
-      expect(head().className).toContain("active");
-      // Shut, the head is the only row that can say which page is open.
-      expect(head().getAttribute("aria-current")).toBe("page");
-      unmount();
+  /// Shut over the open tool, the head is lit as the row of that page would
+  /// be, and the menu says which page is the one on screen.
+  test("the head is lit over the open tool, and the menu marks it", () => {
+    views(tools(), "mongodb");
+    const head = screen.getByRole("button", { name: "Tools" });
+    expect(head.className).toContain("active");
+    fireEvent.click(head);
+    expect(screen.getByRole("option", { name: "MongoDB" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("option", { name: "API" }).getAttribute("aria-selected")).toBe("false");
+  });
 
-      views(tools(), "mongodb");
-      expect(head().getAttribute("aria-expanded")).toBe("false");
-      expect(head().className).toContain("active");
-      fireEvent.click(head());
-      expect(screen.getByRole("tab", { name: "MongoDB" }).getAttribute("aria-selected")).toBe("true");
-    } finally {
-      localStorage.removeItem("kibo-pages-group-tools");
-    }
+  /// On the rail the head is the one row: the same square icon opens the menu
+  /// beside it, its tooltip naming the pages — the list gains no rows.
+  test("on the rail the head is the one row, and it opens the same menu", () => {
+    const calls: string[] = [];
+    views(tools(), null, (id) => calls.push(id));
+    expect(document.querySelector(".sidebar-pages-children")).toBeNull();
+    const head = screen.getByRole("button", { name: "Tools" });
+    expect(head.getAttribute("title")).toBe("Tools — API, MongoDB, Kafka and Kubernetes");
+    fireEvent.click(head);
+    fireEvent.click(screen.getByRole("option", { name: "API" }));
+    expect(calls).toEqual(["http"]);
   });
 });
 
@@ -715,7 +716,7 @@ describe("open folders", () => {
     on: { select?: (id: string, folder: string | null) => void; newChat?: (f: string) => void; close?: (f: string) => void } = {},
   ) =>
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={[]}
@@ -768,12 +769,10 @@ describe("open folders", () => {
     }
   });
 
-  /// A folder's long list shows four chats; "Show all" gives the rest, and a
-  /// search sees through the cap.
-  test("a folder shows its first four chats, the rest behind Show all", () => {
+  test("a folder shows every chat before and after a search", () => {
     const many = Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, title: `chat ${i}`, updatedAt: 8 - i, archived: false }));
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={[]}
@@ -796,20 +795,13 @@ describe("open folders", () => {
         onToggleTheme={() => {}}
       />,
     );
-    expect(screen.getByText("chat 3")).toBeTruthy();
-    expect(screen.queryByText("chat 4")).toBeNull();
-
-    // A search finds a chat past the cap without expanding anything.
+    const titles = () => Array.from(document.querySelectorAll(".chat-rest .chat"), (row) => row.textContent);
+    expect(titles()).toEqual(many.map((chat) => chat.title));
     const box = screen.getByRole("textbox", { name: "Search chats" });
     fireEvent.change(box, { target: { value: "chat 7" } });
-    expect(screen.getByText("chat 7")).toBeTruthy();
+    expect(titles()).toEqual(["chat 7"]);
     fireEvent.change(box, { target: { value: "" } });
-    expect(screen.queryByText("chat 7")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Show all 8 chats" }));
-    expect(screen.getByText("chat 4")).toBeTruthy();
-    expect(screen.getByText("chat 7")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Show all 8 chats" })).toBeNull();
+    expect(titles()).toEqual(many.map((chat) => chat.title));
   });
 
   /// FO-1: a section's menu moves it among its neighbours; the edge one is
@@ -817,7 +809,7 @@ describe("open folders", () => {
   test("a section's menu moves it up or down, the edge one disabled", () => {
     const moves: [string, -1 | 1][] = [];
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={[]}
@@ -868,7 +860,7 @@ describe("open folders", () => {
   /// A linked worktree is a folder of its own, and its head says whose it is.
   test("a worktree's section says whose worktree it is", () => {
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={[]}
@@ -898,6 +890,49 @@ describe("open folders", () => {
     expect(head.textContent).toContain("fix-login");
     expect(head.title).toContain("A worktree of /work/api");
     expect(screen.getAllByText(/worktree of/)).toHaveLength(1);
+  });
+
+  /// A worktree's section menu removes it beside closing — offered for the
+  /// worktree only, not for the folder it was made from.
+  test("a worktree's section menu removes it, a folder's does not", () => {
+    const calls: string[] = [];
+    render(
+      <Sidebar historyOpen onHistory={() => {}}
+        mode="agent"
+        onMode={() => {}}
+        pages={[]}
+        page={null}
+        onPage={() => {}}
+        sections={[
+          { path: "/work/api", chats: [] },
+          { path: "/wt/api/fix-login", worktreeOf: "/work/api", chats: [] },
+        ]}
+        groups={[]}
+        activeFolder="/work/api"
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onCloseFolder={(folder) => calls.push("close " + folder)}
+        onRemoveWorktree={(folder) => calls.push("remove " + folder)}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+    const menu = (head: Element) => fireEvent.click(within(head as HTMLElement).getByTitle("More"));
+    const heads = Array.from(document.querySelectorAll(".chat-workspace-head"));
+    menu(heads[0]);
+    expect(screen.queryByRole("menuitem", { name: /Delete worktree/ })).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+    menu(heads[1]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Delete worktree/ }));
+    expect(calls).toEqual(["remove /wt/api/fix-login"]);
   });
 
   test("each folder heads its own chats, and the active one is lit", () => {
@@ -939,7 +974,7 @@ describe("open folders", () => {
   test("a chat of any folder moves into the shared folders", () => {
     const moves: [string, string | null][] = [];
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={[]}
@@ -990,5 +1025,406 @@ describe("open folders", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search chats" }), { target: { value: "web" } });
     expect(screen.queryByText("api")).toBeNull();
     expect(screen.getByText("web chat")).toBeTruthy();
+  });
+});
+
+test("the navigation's width switch left the foot for the title bar", () => {
+  sidebar({}, "dark", {}, chats, []);
+  expect(screen.queryByTitle("Use compact navigation")).toBeNull();
+  expect(screen.queryByTitle("Expand navigation")).toBeNull();
+});
+
+test("history search follows the keyboard and Enter opens a matching conversation", () => {
+  const picked: string[] = [];
+  sidebar({ select: (id) => picked.push(id) });
+  const input = screen.getByRole("textbox", { name: "Search chats" });
+  fireEvent.change(input, { target: { value: "kept" } });
+  fireEvent.keyDown(input, { code: "ArrowDown" });
+  expect(document.activeElement?.classList.contains("chat")).toBe(true);
+  fireEvent.keyDown(document.activeElement!, { code: "ArrowUp" });
+  expect(document.activeElement).toBe(input);
+  fireEvent.keyDown(input, { code: "Enter" });
+  expect(picked).toEqual(["a"]);
+});
+
+describe("Chat mode's history", () => {
+  const chatSidebar = (historyOpen: boolean, on: Pick<Handlers, "select"> = {}) =>
+    render(
+      <Sidebar historyOpen={historyOpen} onHistory={() => {}}
+        mode="chat"
+        onMode={() => {}}
+        pages={PAGES}
+        page={null}
+        onPage={() => {}}
+        sections={[{ path: null, chats }]}
+        groups={[]}
+        activeChat={null}
+        onSelectChat={(id) => on.select?.(id)}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+
+  test("is the sidebar's own list, not a dialog", () => {
+    chatSidebar(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".sidebar-history .sidebar-search")).toBeTruthy();
+    expect(screen.getByText("kept in view")).toBeTruthy();
+  });
+
+  /// The search narrows the list it is in, and Enter opens what it leaves on top.
+  test("searches and opens a chat without opening a dialog", () => {
+    const picked: string[] = [];
+    chatSidebar(false, { select: (id) => picked.push(id) });
+    // All brings the archived row in, so the search has something to leave out.
+    fireEvent.click(document.querySelector(".sidebar-history .sidebar-search .chip") as HTMLElement);
+    fireEvent.click(screen.getByRole("option", { name: "All" }));
+    expect(screen.getByText("filed away")).toBeTruthy();
+    const input = screen.getByRole("textbox", { name: "Search chats" });
+    fireEvent.change(input, { target: { value: "kept" } });
+    expect(screen.queryByText("filed away")).toBeNull();
+    fireEvent.keyDown(input, { code: "Enter" });
+    expect(picked).toEqual(["a"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  /// Agent mode keeps its projects in the sidebar and the list behind the title bar's button.
+  test("leaves Agent mode's history in the modal", () => {
+    render(
+      <Sidebar historyOpen={false} onHistory={() => {}}
+        mode="agent"
+        onMode={() => {}}
+        pages={PAGES}
+        page={null}
+        onPage={() => {}}
+        sections={[{ path: null, chats }]}
+        groups={[]}
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+    expect(document.querySelector(".sidebar-history")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Search chats" })).toBeNull();
+  });
+
+  /// The modal is the one list on screen while it is open in Chat mode — the
+  /// sidebar's list steps aside, so the two never share a search field.
+  test("draws no list in the sidebar while the history dialog is open", () => {
+    chatSidebar(true);
+    expect(document.querySelector(".sidebar-history")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Search chats" })).toBeTruthy();
+    expect(screen.getAllByRole("textbox", { name: "Search chats" })).toHaveLength(1);
+  });
+
+  /// A search or a filter typed for Chat mode's list does not narrow Agent mode's.
+  test("gives Agent mode's list a clean search after Chat mode's", () => {
+    const view = chatSidebar(false);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search chats" }), { target: { value: "kept" } });
+    view.rerender(
+      <Sidebar historyOpen onHistory={() => {}}
+        mode="agent"
+        onMode={() => {}}
+        pages={PAGES}
+        page={null}
+        onPage={() => {}}
+        sections={[{ path: null, chats }]}
+        groups={[]}
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+    expect((screen.getByRole("textbox", { name: "Search chats" }) as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("kept in view")).toBeTruthy();
+  });
+});
+
+describe("the folderless section", () => {
+  const clearFoldKeys = () => {
+    localStorage.removeItem("kibo-folder-folded-folderless");
+    localStorage.removeItem("kibo-folder-folded-");
+    localStorage.removeItem("kibo-folder-folded-/a");
+    localStorage.removeItem("kibo-folder-folded-/b");
+  };
+  beforeEach(clearFoldKeys);
+  afterEach(clearFoldKeys);
+
+  const row = (id: string, title = id): ChatSummary => ({ id, title, updatedAt: 1, archived: false });
+
+  const renderSections = (sections: ChatSection[], props: Partial<Parameters<typeof Sidebar>[0]> = {}) =>
+    render(
+      <Sidebar historyOpen onHistory={() => {}}
+        mode="agent"
+        onMode={() => {}}
+        pages={PAGES}
+        page={null}
+        onPage={() => {}}
+        sections={sections}
+        groups={[]}
+        activeFolder={null}
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+        {...props}
+      />,
+    );
+
+  const headOf = (label: string) =>
+    [...document.querySelectorAll(".chat-workspace-head")].find((el) => el.querySelector(".chat-workspace-name")?.textContent?.startsWith(label)) as HTMLElement;
+
+  test("sits last below projects with «+» working, no ⋮/close button, no path title and its own fold storage key", () => {
+    let newFl = 0;
+    const newIn: string[] = [];
+    renderSections(
+      [
+        { path: "/a", chats: [row("a1")] },
+        { path: "/b", chats: [row("b1")] },
+        { path: null, folderless: true, chats: [row("f1")] },
+      ],
+      {
+        onNewFolderlessChat: () => newFl++,
+        onNewChatIn: (p) => newIn.push(p),
+        onCloseFolder: () => {},
+        onMoveFolder: () => {},
+      },
+    );
+
+    const heads = [...document.querySelectorAll(".chat-workspace-head")];
+    expect(heads).toHaveLength(3);
+    const flHead = heads[2] as HTMLElement;
+    expect(flHead.querySelector(".chat-workspace-name")?.textContent).toBe("No folder");
+    expect(flHead.getAttribute("title")).toBeNull();
+    // Two buttons only: fold toggle and «+» — no ⋮ menu, no close/move.
+    expect(flHead.querySelectorAll("button")).toHaveLength(2);
+    expect(flHead.querySelector(".chat-menu-button")).toBeNull();
+    // Open project heads keep their full controls.
+    expect(heads[0]!.querySelectorAll("button")).toHaveLength(3);
+
+    fireEvent.click(within(flHead).getByRole("button", { name: "New chat" }));
+    expect(newFl).toBe(1);
+    expect(newIn).toEqual([]);
+
+    const toggle = flHead.querySelector(".chat-workspace-toggle") as HTMLElement;
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("f1")).toBeNull();
+    expect(localStorage.getItem("kibo-folder-folded-folderless")).toBe("true");
+    expect(localStorage.getItem("kibo-folder-folded-")).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText("f1")).toBeTruthy();
+  });
+
+  test("its React key is separate from a path: null section's key, so folding survives a reorder beside one", () => {
+    const plain = { path: null, chats: [row("plain1")] };
+    const folderless = { path: null, folderless: true, chats: [row("f1")] };
+    const view = renderSections([plain, folderless]);
+
+    const flToggle = headOf("No folder").querySelector(".chat-workspace-toggle") as HTMLElement;
+    fireEvent.click(flToggle);
+    expect(flToggle.getAttribute("aria-expanded")).toBe("false");
+
+    // Put the folderless section first and the path: null section second.
+    view.rerender(
+      <Sidebar historyOpen onHistory={() => {}} mode="agent" onMode={() => {}} pages={PAGES} page={null} onPage={() => {}}
+        sections={[folderless, plain]} groups={[]} activeFolder={null} activeChat={null} onSelectChat={() => {}}
+        onArchiveChat={() => {}} onPinChat={() => {}} onMoveChat={() => {}} onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})} onDeleteGroup={() => {}} onDeleteChat={() => {}} onOpenSettings={() => {}}
+        themeSide="dark" onToggleTheme={() => {}} />,
+    );
+    expect(headOf("No folder").querySelector(".chat-workspace-toggle")?.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("f1")).toBeNull();
+    expect(screen.getByText("plain1")).toBeTruthy();
+  });
+
+  test("lights its head only when activeChat is among its chats — never just because activeFolder is null", () => {
+    const sections = [
+      { path: "/a", chats: [row("a1")] },
+      { path: null, folderless: true, chats: [row("f1")] },
+    ];
+    const view = renderSections(sections, { activeFolder: null, activeChat: null, onAddProject: () => {}, onNewChatIn: () => {} });
+    expect(headOf("No folder").className).not.toContain("active");
+    expect(headOf("a").className).not.toContain("active");
+
+    view.rerender(
+      <Sidebar historyOpen onHistory={() => {}} mode="agent" onMode={() => {}} pages={PAGES} page={null} onPage={() => {}}
+        sections={sections} groups={[]} activeFolder={null} activeChat="f1" onSelectChat={() => {}}
+        onArchiveChat={() => {}} onPinChat={() => {}} onMoveChat={() => {}} onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})} onDeleteGroup={() => {}} onDeleteChat={() => {}} onOpenSettings={() => {}}
+        themeSide="dark" onToggleTheme={() => {}} />,
+    );
+    expect(headOf("No folder").className).toContain("active");
+
+    // Even if a caller still passed a folder path for a project chat, folderless stays off.
+    view.rerender(
+      <Sidebar historyOpen onHistory={() => {}} mode="agent" onMode={() => {}} pages={PAGES} page={null} onPage={() => {}}
+        sections={sections} groups={[]} activeFolder="/a" activeChat="a1" onSelectChat={() => {}}
+        onArchiveChat={() => {}} onPinChat={() => {}} onMoveChat={() => {}} onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})} onDeleteGroup={() => {}} onDeleteChat={() => {}} onOpenSettings={() => {}}
+        themeSide="dark" onToggleTheme={() => {}} onAddProject={() => {}} onNewChatIn={() => {}} />,
+    );
+    expect(headOf("No folder").className).not.toContain("active");
+    expect(headOf("a").className).toContain("active");
+    expect(screen.getByRole("button", { name: "/a" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("with a folderless chat on screen, the project tile stays unpressed with its signal and the rail's folderless tile is lit", () => {
+    renderSections(
+      [
+        { path: "/a", chats: [row("a1")] },
+        { path: null, folderless: true, chats: [row("f1")] },
+      ],
+      {
+        activeFolder: null,
+        folderlessActive: true,
+        activeChat: "f1",
+        chatActivity: { a1: "running" },
+        onAddProject: () => {},
+        onNewChatIn: () => {},
+        onNewFolderlessChat: () => {},
+        onCloseFolder: () => {},
+        onMoveFolder: () => {},
+      },
+    );
+    expect(headOf("No folder").className).toContain("active");
+    expect(headOf("a").className).not.toContain("active");
+
+    // ProjectRail tiles carry their folder path as accessible name; the
+    // folderless tile follows the projects, named «No folder».
+    const tiles = document.querySelectorAll(".project-tile:not(.add)");
+    expect(tiles).toHaveLength(2);
+    const tile = screen.getByRole("button", { name: "/a" });
+    expect(tile.getAttribute("aria-pressed")).toBe("false");
+    expect(tile.querySelector(".project-signal.running")).toBeTruthy();
+    expect(tiles[1].getAttribute("aria-label")).toBe("No folder");
+    expect(tiles[1].getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("the folderless rail tile opens history scoped to the folderless chats, like a project's", () => {
+    renderSections(
+      [
+        { path: "/a", chats: [row("a1")] },
+        { path: null, folderless: true, chats: [row("f1"), row("f2")] },
+      ],
+      {
+        activeFolder: null,
+        folderlessActive: true,
+        activeChat: "f1",
+        onAddProject: () => {},
+        onNewChatIn: () => {},
+        onNewFolderlessChat: () => {},
+      },
+    );
+    expect(headOf("a")).toBeTruthy();
+    const tile = document.querySelector(".project-rail .project-tile[aria-label='No folder']") as HTMLElement;
+    fireEvent.click(tile);
+    // Only the folderless section remains, and the scope chip names it.
+    expect(headOf("a")).toBeUndefined();
+    expect(headOf("No folder")).toBeTruthy();
+    expect(document.querySelector(".history-scope")?.textContent).toContain("No folder");
+  });
+
+  test("folder move arrows follow folder neighbours, never indices shifted by the folderless section", () => {
+    const a = { path: "/a", chats: [] };
+    const b = { path: "/b", chats: [] };
+    const fl = { path: null, folderless: true, chats: [] };
+    const layouts: ChatSection[][] = [
+      [a, b, fl], // App's real layout: folderless last.
+      [a, fl, b], // Between two folders.
+      [fl, a, b], // Before a folder.
+    ];
+
+    for (const sections of layouts) {
+      const moves: string[] = [];
+      const view = renderSections(sections, {
+        onMoveFolder: (folder, dir) => moves.push(`${folder}:${dir}`),
+        onCloseFolder: () => {},
+        onNewChatIn: () => {},
+      });
+
+      const openMenuOn = (label: string) => {
+        fireEvent.click(headOf(label).querySelector(".chat-menu-button") as HTMLElement);
+      };
+      const item = (name: RegExp) => screen.getByRole("menuitem", { name }) as HTMLButtonElement;
+
+      openMenuOn("a");
+      expect(item(/^Move up/).disabled).toBe(true);
+      expect(item(/^Move down/).disabled).toBe(false);
+      fireEvent.click(item(/^Move down/));
+
+      openMenuOn("b");
+      expect(item(/^Move up/).disabled).toBe(false);
+      expect(item(/^Move down/).disabled).toBe(true);
+      fireEvent.click(item(/^Move up/));
+
+      expect(moves).toEqual(["/a:1", "/b:-1"]);
+      view.unmount();
+    }
+  });
+
+  test("search hides a non-matching folderless section and «No chats match.» accounts for its matches; Chat mode's own section is unchanged", () => {
+    const sections = [
+      { path: "/a", chats: [row("a1", "alpha plan")] },
+      { path: null, folderless: true, chats: [row("f1", "beta sketch")] },
+    ];
+    const view = renderSections(sections);
+    const input = screen.getByRole("textbox", { name: "Search chats" });
+
+    fireEvent.change(input, { target: { value: "beta" } });
+    expect(screen.getByText("beta sketch")).toBeTruthy();
+    expect(screen.queryByText("alpha plan")).toBeNull();
+    expect(screen.queryAllByText("No chats match.")).toHaveLength(0);
+
+    fireEvent.change(input, { target: { value: "zzz-no-match" } });
+    expect(screen.queryByText("No folder")).toBeNull();
+    expect(screen.queryByText("alpha plan")).toBeNull();
+    expect(screen.getAllByText("No chats match.")).toHaveLength(1);
+
+    // Chat mode's plain path: null section still draws its one message itself.
+    view.rerender(
+      <Sidebar historyOpen onHistory={() => {}} mode="chat" onMode={() => {}} pages={PAGES} page={null} onPage={() => {}}
+        sections={[{ path: null, chats: [row("c1", "plain chat")] }]} groups={[]} activeFolder={null} activeChat={null} onSelectChat={() => {}}
+        onArchiveChat={() => {}} onPinChat={() => {}} onMoveChat={() => {}} onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})} onDeleteGroup={() => {}} onDeleteChat={() => {}} onOpenSettings={() => {}}
+        themeSide="dark" onToggleTheme={() => {}} />,
+    );
+    expect(document.querySelector(".chat-workspace-head")).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search chats" }), { target: { value: "zzz-no-match" } });
+    expect(screen.getAllByText("No chats match.")).toHaveLength(1);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { activeKubeconfig, chosenContext, chosenNamespace } from "../lib/kube";
-import { appendLog } from "../hooks/useLiveLog";
-import { namespaceOptions } from "../hooks/useKubeTarget";
+import { activeKubeconfig, chosenContext, chosenNamespace } from "../lib/pages/kube/kube";
+import { appendLog } from "../hooks/pages/kube/useLiveLog";
+import { namespaceOptions } from "../hooks/pages/kube/useKubeTarget";
 
 const prod = { name: "prod", path: "/k/prod" };
 const staging = { name: "staging", path: "/k/staging" };

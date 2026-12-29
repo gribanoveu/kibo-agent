@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { safeName } from "../lib/dialog";
+import { safeName } from "../lib/ui/dialog";
 
 // A chat is named after the first thing the user typed, which is a sentence,
 // not a file name.

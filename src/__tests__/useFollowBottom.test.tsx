@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent, render } from "@testing-library/react";
-import { FollowThread } from "../components/FollowThread";
+import { FollowThread } from "../components/chat/thread/FollowThread";
 
 // The chat thread stays at its end while the answer grows, and lets go of it
 // the moment the user scrolls up to read. The hook delegates to
@@ -50,23 +50,29 @@ function Page({ open = "chat", sendRevision = 0, queueList, rowRef }: PageProps)
 }
 
 // The frames are the test's, not the machine's: the library writes the scroll in
-// `requestAnimationFrame` and measures each step by `performance.now`, so both are
-// stubbed here and the frames are stepped by hand. A loaded runner no longer
-// changes what these tests see — and the file runs in seconds instead of a minute.
+// `requestAnimationFrame`, measures each step by `performance.now`, and gates its
+// `wait` and `duration` on `Date.now` — so all three follow the stepped clock. A
+// `wait` of one real millisecond could outlast every frame of a settle on a fast
+// runner, and the spring would never start (a queue card's wake failed on CI
+// this way). A loaded runner no longer changes what these tests see — and the
+// file runs in seconds instead of a minute.
 let clock = 0;
 const pending: FrameRequestCallback[] = [];
 const realRaf = globalThis.requestAnimationFrame;
 const realNow = globalThis.performance.now;
+const realDateNow = Date.now;
 beforeAll(() => {
   globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
     pending.push(callback);
     return pending.length;
   }) as typeof globalThis.requestAnimationFrame;
   Object.defineProperty(globalThis.performance, "now", { value: () => clock, configurable: true, writable: true });
+  Date.now = () => clock;
 });
 afterAll(() => {
   globalThis.requestAnimationFrame = realRaf;
   Object.defineProperty(globalThis.performance, "now", { value: realNow, configurable: true, writable: true });
+  Date.now = realDateNow;
 });
 
 /** One frame of the browser's clock, and the real timers that follow it — the library's 1ms scroll reads, React's own work. */
@@ -722,6 +728,16 @@ describe("following the end of the thread", () => {
 
   /// Opening a chat is not a read through it: the thread lands at its end at
   /// once, where a glide through a long history reads as a lag.
+  test("a tab switch positions the new thread before the first animation frame", async () => {
+    const { box, grow, commit, userScrollsTo, end } = setup();
+    await grow(0);
+    await userScrollsTo(100);
+    commit({ open: "next" });
+    expect(box.scrollTop).toBe(end());
+    await settle();
+    expect(box.scrollTop).toBe(end());
+  });
+
   test("an opened chat lands at the end at once", async () => {
     const { box, grow, userScrollsTo, end, openChat } = setup();
     await grow(0);

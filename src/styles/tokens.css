@@ -17,6 +17,14 @@
  * dim or low-contrast monitors.
  */
 
+:root {
+  /* Presentation chrome stays neutral across light and dark application themes. */
+  --slide-stage: #090a0d;
+  --slide-paper: #fff;
+  --slide-controls: rgb(18 20 26 / 72%);
+  --slide-control-hover: rgb(255 255 255 / 18%);
+}
+
 :root,
 [data-theme="ember"] {
   /* Ember. Built on Apple's dark-mode system colours. The surfaces are its
@@ -571,6 +579,7 @@
   /* Under a page in the Prototype preview: white, as a browser's canvas is, in
      every theme — a page that sets no background is drawn as it would be there. */
   --bg-page: #ffffff;
+  --prototype-status-dark: #111111;
   /* A shade off the page: the window round it (title bar, the columns beside it)
      and the message box at rest, which is the page itself with a touch of the
      accent round it while it is being written in. */
@@ -630,7 +639,7 @@
   --wc-close-windows: #c42b1c;
   --wc-close-windows-text: #fff;
 
-  /* The logo's own orange, the one in `logo.svg`, in every theme: a brand
+  /* The logo's own orange, the one in `docs/logo.svg`, in every theme: a brand
      mark that took each palette's accent would not be the same mark. Its
      letters are ink and do follow the text colour — the file's navy would
      vanish on a dark panel. */
@@ -887,12 +896,30 @@ textarea,
 .approval-why,
 .modal-note,
 .toast,
-.settings-pane {
+.settings-pane,
+/* A Kafka record's sheet: its key, its time and its value are what the user
+   came to read and copy, and topic names are copied to subscribe or produce
+   elsewhere. */
+.kafka-record,
+.kafka-topic,
+.kafka-topic-name,
+/* A Mongo document's fields: its keys, values and types are what the user came
+   to read and copy, and its open collection's title and tab name are what the
+   user copies to query that collection elsewhere. */
+.mongo-document,
+.mongo-namespace,
+.mongo-tab-name,
+/* A file's Preview tab (rendered Markdown, AsciiDoc or diagram) reads as the
+   document itself; its code gutters already opt out of selection. */
+.file-viewer-preview {
   -webkit-user-select: text;
   user-select: text;
 }
 /* A control's own label still does not highlight under a stray drag. */
-.settings-pane button {
+.settings-pane button,
+.kafka-record button,
+.mongo-document button,
+.file-viewer-preview button {
   -webkit-user-select: none;
   user-select: none;
 }

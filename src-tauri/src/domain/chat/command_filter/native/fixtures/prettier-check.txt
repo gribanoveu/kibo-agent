@@ -1,0 +1,20 @@
+[warn] invoice.spec.js
+[warn] invoice1.js
+[warn] invoice10.js
+[warn] invoice11.js
+[warn] invoice12.js
+[warn] invoice13.js
+[warn] invoice14.js
+[warn] invoice15.js
+[warn] invoice16.js
+[warn] invoice17.js
+[warn] invoice18.js
+[warn] invoice2.js
+[warn] invoice3.js
+[warn] invoice4.js
+[warn] invoice5.js
+[warn] invoice6.js
+[warn] invoice7.js
+[warn] invoice8.js
+[warn] invoice9.js
+[warn] Code style issues found in 19 files. Run Prettier with --write to fix.

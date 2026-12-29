@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { ToolLogFilter, ToolLogRow } from "../lib/toolLog";
+import type { ToolLogFilter, ToolLogRow } from "../lib/chat/toolLog";
 
 // The log window asks again on every opening and every filter change — the
 // log grows while a turn runs — and pages by offset.
@@ -38,8 +38,8 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useToolLog, PAGE } = await import("../hooks/useToolLog");
-const { ToolLog } = await import("../components/ToolLog");
+const { useToolLog, PAGE } = await import("../hooks/chat/useToolLog");
+const { ToolLog } = await import("../components/chat/cards/ToolLog");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 function row(id: number, extra: Partial<ToolLogRow> = {}): ToolLogRow {
@@ -142,6 +142,18 @@ describe("the log window", () => {
     fireEvent.click(screen.getByText("cargo test"));
     expect(screen.getByText("exit 101")).toBeTruthy();
     expect(screen.getByText(/local · qwen · round 1 · \/repo/)).toBeTruthy();
+  });
+
+  test("a fileEdit row has its own label and shows its path", () => {
+    view([row(1, { tool: "fileEdit", args: { tool: "fileEdit", args: { path: "src/a.ts", op: "delete" } } })]);
+    expect(screen.getByText("Change")).toBeTruthy();
+    expect(screen.getByText("src/a.ts")).toBeTruthy();
+  });
+
+  test("a fileChange row — the name older chats saved — reads the same", () => {
+    view([row(1, { tool: "fileChange", args: { tool: "fileChange", args: { path: "src/a.ts", op: "delete" } } })]);
+    expect(screen.getByText("Change")).toBeTruthy();
+    expect(screen.getByText("src/a.ts")).toBeTruthy();
   });
 
   test("clearing takes a second press", () => {

@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="ru" data-theme="ember" data-scheme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кнопки-предложения (offer cards) — витрина дизайна</title>
+<style>
+  /* Палитра Ember и Linen — из src/styles/tokens.css, чтобы карточки выглядели как в приложении. */
+  :root,
+  [data-theme="ember"] {
+    --bg-app: #000000;
+    --bg-window: #0c0c0e;
+    --bg-panel: #1c1c1e;
+    --bg-panel-soft: #232326;
+    --bg-hover: #2c2c2e;
+    --bg-active: #3a3a3c;
+    --border: #38383a;
+    --border-soft: #2c2c2e;
+    --text: #dcdce0;
+    --text-dim: #a8a8b0;
+    --text-faint: #96969d;
+    --accent: #ff7a57;
+    --green: #30d158;
+    --text-box-hint: color-mix(in srgb, var(--text-faint) 80%, var(--bg-panel));
+    color-scheme: dark;
+  }
+  [data-theme="linen"] {
+    --bg-app: #d1d1d6;
+    --bg-window: #eeeef3;
+    --bg-panel: #ffffff;
+    --bg-panel-soft: #f5f5f7;
+    --bg-hover: #ececf0;
+    --bg-active: #e5e5ea;
+    --border: #d1d1d6;
+    --border-soft: #e5e5ea;
+    --text: #262628;
+    --text-dim: #505055;
+    --text-faint: #68686e;
+    --accent: #c43c1a;
+    --green: #1f7a35;
+    --text-box-hint: color-mix(in srgb, var(--text-faint) 80%, var(--bg-panel));
+    color-scheme: light;
+  }
+  :root {
+    --radius-md: 8px;
+    --radius-sm: 6px;
+    --radius: 10px;
+    --radius-pill: 999px;
+    --tracking-label: 0.08em;
+    --font-ui: "Rubik Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "IBM Plex Sans", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-scale: 1;
+    --fs-2xs: calc(10.5px * var(--font-scale));
+    --fs-xs: calc(11.5px * var(--font-scale));
+    --fs-sm: calc(12px * var(--font-scale));
+    --fs-md: calc(13px * var(--font-scale));
+    --fs-lg: calc(14.5px * var(--font-scale));
+    --thread-width: 750px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg-window);
+    color: var(--text);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+    padding: 24px;
+  }
+  .page { max-width: var(--thread-width); margin: 0 auto; display: grid; gap: 28px; }
+
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; }
+  h1 { font-size: 18px; font-weight: 600; }
+  h2 { font-size: var(--fs-md); font-weight: 600; color: var(--text-dim); margin-bottom: 10px; }
+  .switches { display: flex; gap: 8px; }
+  .switch {
+    background: var(--bg-panel); color: var(--text-dim); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 5px 10px; font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  }
+  .switch:hover { background: var(--bg-hover); color: var(--text); }
+
+  /* Панель, на которой карточки лежат под ответом агента. */
+  .stage { background: var(--bg-panel); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 16px; }
+  .hint { color: var(--text-faint); font-size: var(--fs-xs); margin-top: 8px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+
+  /* ---- OfferCards.css, как в приложении ---- */
+  .offer-cards { display: grid; gap: 8px; margin: 14px 0 4px; }
+  .offer-cards-caption {
+    color: var(--text-box-hint);
+    font-size: var(--fs-2xs);
+    font-weight: 500;
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+  .offer-card {
+    --tint: var(--accent);
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 10px 10px 12px;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    background: var(--bg-panel);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.12s, background-color 0.12s;
+  }
+  .offer-card.commit { --tint: var(--green); }
+  .offer-card:hover,
+  .offer-card.is-hover {
+    border-color: color-mix(in srgb, var(--tint) 45%, var(--border-soft));
+    background: color-mix(in srgb, var(--tint) 6%, var(--bg-panel));
+  }
+  .offer-card:active,
+  .offer-card.is-active {
+    border-color: color-mix(in srgb, var(--tint) 60%, var(--border-soft));
+    background: color-mix(in srgb, var(--tint) 12%, var(--bg-panel));
+  }
+  .offer-card:focus-visible,
+  .offer-card.is-focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .offer-card-icon {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--tint) 14%, transparent);
+    color: var(--tint);
+  }
+  .offer-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .offer-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .offer-card-label {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden; overflow-wrap: anywhere;
+    font-size: var(--fs-md); font-weight: 500; line-height: 1.3;
+  }
+  .offer-card-base {
+    flex: none; padding: 1px 6px; border-radius: var(--radius-pill);
+    background: var(--bg-panel-soft); color: var(--text-dim);
+    font-family: var(--font-mono); font-size: var(--fs-2xs); white-space: nowrap;
+  }
+  .offer-card-reason {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden; color: var(--text-dim); font-size: var(--fs-sm); line-height: 1.4;
+  }
+  .offer-card-reason::first-letter { text-transform: uppercase; }
+  .offer-card-send {
+    display: grid; place-items: center;
+    width: 26px; height: 26px; border-radius: var(--radius-sm);
+    color: var(--text-faint); opacity: 0;
+    transition: opacity 0.12s, background-color 0.12s, color 0.12s;
+  }
+  @media (hover: none) {
+    .offer-card-send { opacity: 1; }
+  }
+  .offer-card:hover .offer-card-send,
+  .offer-card:focus-visible .offer-card-send,
+  .offer-card.is-hover .offer-card-send,
+  .offer-card.is-active .offer-card-send,
+  .offer-card.is-focus .offer-card-send {
+    background: color-mix(in srgb, var(--tint) 14%, transparent);
+    color: var(--tint);
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .offer-card, .offer-card-send { transition: none; }
+  }
+  /* ---- конец OfferCards.css ---- */
+
+  .i { flex: none; }
+  table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
+  th { color: var(--text-faint); font-weight: 500; font-size: var(--fs-xs); }
+  td.kind { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-dim); }
+  td .chip { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--tint); vertical-align: -1px; margin-right: 6px; }
+  code { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-dim); }
+</style>
+
+<!-- Иконки lucide (search-check, git-commit-horizontal, git-fork, git-pull-request,
+     refresh-cw, trash-2, list-checks, message-square-plus, corner-down-left). -->
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-review" viewBox="0 0 24 24"><path d="m8 11 2 2 4-4"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-commit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><line x1="3" x2="9" y1="12" y2="12"/><line x1="15" x2="21" y1="12" y2="12"/></symbol>
+  <symbol id="i-worktree" viewBox="0 0 24 24"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></symbol>
+  <symbol id="i-pr" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-cleanup" viewBox="0 0 24 24"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-plan" viewBox="0 0 24 24"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></symbol>
+  <symbol id="i-message" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M12 8v6"/><path d="M9 11h6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/></symbol>
+</svg>
+
+<div class="page">
+  <header>
+    <h1 data-ru="Кнопки «предложенный следующий шаг»" data-en="“Suggested next step” buttons">Кнопки «предложенный следующий шаг»</h1>
+    <div class="switches">
+      <button type="button" class="switch" id="theme">Linen</button>
+      <button type="button" class="switch" id="lang">EN</button>
+    </div>
+  </header>
+
+  <section>
+    <h2 data-ru="Все виды — как группа под ответом агента" data-en="All kinds — as the group under the agent’s answer">Все виды — как группа под ответом агента</h2>
+    <div class="stage">
+      <section class="offer-cards" id="all" aria-label="Suggested next steps"></section>
+      <p class="hint" data-ru="Наведите на карточку — рамка, фон и стрелка Enter справа окрашиваются в тинт вида; нажатие держит подсветку. У commit тинт зелёный, у остальных — акцентный." data-en="Hover a card: the frame, the fill and the Enter arrow on the right take the kind’s tint; a press holds it. Commit is green, the rest use the accent.">Наведите на карточку — рамка, фон и стрелка Enter справа окрашиваются в тинт вида; нажатие держит подсветку. У commit тинт зелёный, у остальных — акцентный.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2 data-ru="Один шаг и его состояния" data-en="A single step and its states">Один шаг и его состояния</h2>
+    <div class="cols" id="states"></div>
+  </section>
+
+  <section>
+    <h2 data-ru="Справка: вид, подпись, тинт иконки" data-en="Reference: kind, label, icon tint">Справка: вид, подпись, тинт иконки</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>kind</th>
+          <th data-ru="Подпись (ru)" data-en="Label (en)">Подпись (ru)</th>
+          <th data-ru="Что при нажатии" data-en="What pressing does">Что при нажатии</th>
+        </tr>
+      </thead>
+      <tbody id="ref"></tbody>
+    </table>
+  </section>
+</div>
+
+<script>
+  // Один список, из которого строится вся страница: вид, иконка, подписи и то,
+  // что нажатие отправляет. Соответствует OfferCards.tsx и lib/offer.ts.
+  const KINDS = [
+    {
+      kind: "review", icon: "i-review",
+      ru: "Запустить субагента на ревью", en: "Run a subagent for review",
+      ruWhy: "изменение затронуло шесть файлов, логика в двух",
+      enWhy: "the change touched six files, logic in two",
+      ruDoes: "отправляет ревью-запрос субагенту и разбирает находки",
+      enDoes: "sends a review request to a subagent and handles the findings",
+    },
+    {
+      kind: "commit", icon: "i-commit", tint: "green",
+      ru: "Закоммитить", en: "Commit",
+      ruWhy: "правки готовы, тесты зелёные",
+      enWhy: "the changes are ready and the tests pass",
+      ruDoes: "отправляет «Commit the changes.»", enDoes: "sends “Commit the changes.”",
+    },
+    {
+      kind: "worktree", icon: "i-worktree",
+      ru: "Перейти в worktree и продолжить", en: "Move to a worktree and continue",
+      ruBase: "от main", enBase: "from main",
+      ruWhy: "в текущей папке недоправленный код",
+      enWhy: "unfinished code sits in this folder",
+      ruDoes: "создаёт worktree от ветки base (если указана) и переносит туда чат",
+      enDoes: "creates a worktree from the base branch (when given) and moves the chat there",
+    },
+    {
+      kind: "pullRequest", icon: "i-pr",
+      ru: "Создать пулл-реквест", en: "Create a pull request",
+      ruWhy: "ветка запушена, база записана",
+      enWhy: "the branch is pushed, the base is recorded",
+      ruDoes: "просит запушить ветку и открыть PR в записанную базу",
+      enDoes: "asks to push the branch and open a PR into the recorded base",
+    },
+    {
+      kind: "syncBase", icon: "i-sync",
+      ru: "Обновиться из базовой ветки", en: "Update from the base branch",
+      ruWhy: "main ушёл на 12 коммитов вперёд",
+      enWhy: "main moved 12 commits ahead",
+      ruDoes: "просит подтянуть базовую ветку и разрешить конфликты",
+      enDoes: "asks to bring the base branch in and resolve conflicts",
+    },
+    {
+      kind: "cleanup", icon: "i-cleanup",
+      ru: "Удалить worktree", en: "Remove the worktree",
+      ruWhy: "работа смержена, папка больше не нужна",
+      enWhy: "the work is merged, the folder is no longer needed",
+      ruDoes: "предлагает подчистить worktree, когда работа уже смержена",
+      enDoes: "offers to clean up the worktree once the work is merged",
+    },
+    {
+      kind: "plan", icon: "i-plan",
+      ru: "Открыть план", en: "Open the plan",
+      ruWhy: "план состоит из пяти этапов", enWhy: "the plan has five stages",
+      ruDoes: "открывает план во вкладке Plan", enDoes: "opens the plan in the Plan tab",
+    },
+    {
+      kind: "message", icon: "i-message",
+      ru: "Добавить тест на отмену ревью", en: "Add a test for review cancellation",
+      ruWhy: "этот путь пока никто не проверяет", enWhy: "nothing covers that path yet",
+      ruDoes: "отправляет этот текст сообщением в чат",
+      enDoes: "sends that text to the chat as a message",
+    },
+  ];
+
+  const STATES = [
+    { cls: "", ru: "покой", en: "rest" },
+    { cls: " is-hover", ru: "наведение", en: "hover" },
+    { cls: " is-active", ru: "нажатие", en: "press" },
+    { cls: " is-focus", ru: "фокус с клавиатуры", en: "keyboard focus" },
+  ];
+
+  const isRu = () => document.documentElement.lang === "ru";
+
+  // Разметка карточки — та же, что рисует OfferCards.tsx.
+  function cardHtml(k, extra = "", withReason = true) {
+    const base = k.kind === "worktree"
+      ? `<span class="offer-card-base">${isRu() ? k.ruBase : k.enBase}</span>`
+      : "";
+    const why = withReason
+      ? `<span class="offer-card-reason">${isRu() ? k.ruWhy : k.enWhy}</span>`
+      : "";
+    return (
+      `<button type="button" class="offer-card ${k.kind}${extra}">` +
+        `<span class="offer-card-icon"><svg class="i" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#${k.icon}"/></svg></span>` +
+        `<span class="offer-card-text">` +
+          `<span class="offer-card-title"><span class="offer-card-label">${isRu() ? k.ru : k.en}</span>${base}</span>` +
+          why +
+        `</span>` +
+        `<span class="offer-card-send"><svg class="i" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></span>` +
+      `</button>`
+    );
+  }
+
+  function renderCards() {
+    document.getElementById("all").innerHTML =
+      `<span class="offer-cards-caption">${isRu() ? "Предложенные следующие шаги" : "Suggested next steps"}</span>` +
+      KINDS.map((k) => cardHtml(k)).join("");
+
+    document.getElementById("states").innerHTML = STATES.map(
+      (s) =>
+        `<div class="stage">` +
+          `<section class="offer-cards">` +
+            `<span class="offer-cards-caption">${isRu() ? "Предложенный следующий шаг" : "Suggested next step"}</span>` +
+            cardHtml(KINDS[0], s.cls, false) +
+          `</section>` +
+          `<p class="hint">${isRu() ? s.ru : s.en}</p>` +
+        `</div>`
+    ).join("");
+  }
+
+  function renderRef() {
+    document.getElementById("ref").innerHTML = KINDS.map(
+      (k) =>
+        `<tr>` +
+          `<td class="kind">${k.kind}</td>` +
+          `<td><span class="chip" style="--tint: var(--${k.tint ?? "accent"})"></span>${isRu() ? k.ru : k.en} ` +
+          `<code>ui.offer.${k.kind}</code></td>` +
+          `<td>${isRu() ? k.ruDoes : k.enDoes}</td>` +
+        `</tr>`
+    ).join("");
+  }
+
+  function renderTexts() {
+    for (const el of document.querySelectorAll("[data-ru]")) {
+      el.textContent = isRu() ? el.dataset.ru : el.dataset.en;
+    }
+  }
+
+  function renderAll() {
+    renderTexts();
+    renderCards();
+    renderRef();
+  }
+  renderAll();
+
+  document.getElementById("lang").addEventListener("click", (e) => {
+    const root = document.documentElement;
+    root.lang = isRu() ? "en" : "ru";
+    e.target.textContent = isRu() ? "EN" : "RU";
+    renderAll();
+  });
+
+  document.getElementById("theme").addEventListener("click", (e) => {
+    const root = document.documentElement;
+    const next = root.dataset.theme === "ember" ? "linen" : "ember";
+    root.dataset.theme = next;
+    root.dataset.scheme = next === "linen" ? "light" : "dark";
+    e.target.textContent = next === "ember" ? "Linen" : "Ember";
+  });
+</script>
+</html>

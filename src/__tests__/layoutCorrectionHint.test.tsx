@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Composer } from "../components/Composer";
+import { Composer } from "../components/chat/composer/Composer";
 import { IS_MAC } from "../lib/shortcuts";
-import { layoutCorrectionMetrics } from "../lib/layoutCorrection";
+import { layoutCorrectionMetrics } from "../lib/chat/layoutCorrection";
 
 const calls: { command: string; args?: Record<string, unknown> }[] = [];
 mock.module("@tauri-apps/api/core", () => ({
@@ -12,9 +12,16 @@ mock.module("@tauri-apps/api/core", () => ({
   },
   transformCallback: (callback: unknown) => callback,
 }));
+// Nothing here listens to backend events: the meter hook subscribes to
+// features being turned on and off.
+mock.module("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
+
 mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }) }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 const originalExecCommand = document.execCommand;
 afterEach(() => {
   calls.length = 0;

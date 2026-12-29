@@ -11,10 +11,10 @@
 
 ## Что уже есть
 
-- **Инструмент `offer`** — `services/ai_tools/tools/offer.rs`: матч по видам с
+- **Инструмент `offer`** — `services/agents/ai_tools/tools/offer.rs`: матч по видам с
   предпосылкой у каждого, `definition()` со схемой, тесты рядом. `OfferKind`/`OfferArgs` —
-  `domain/tools/args.rs:386`, `:398`. У `Worktree` предпосылка сегодня — **в этом checkout
-  идёт другой чат** (`deps.parallel`, `domain/tools/scope.rs:167`) и папка на git-ветке
+  `domain/chat/tools/args.rs:386`, `:398`. У `Worktree` предпосылка сегодня — **в этом checkout
+  идёт другой чат** (`deps.parallel`, `domain/chat/tools/scope.rs:167`) и папка на git-ветке
   (`offer.rs:68-75`). Проверки «чат уже в ворктри» нет — её знает только перенос
   (`WorktreeError::AlreadyInOne`, `worktree.already_in_one` в каталоге).
 - **Нажатие** — `src/lib/offer.ts` (`offerOf`/`offersOf`, `OfferKind`), `OfferCards.tsx`,
@@ -25,37 +25,37 @@
   сообщения. `pendingChat` ставят **оба** пути — и перенос оффером (`useChatRouting.ts:196`),
   и выбор чата чужой папки в сайдбаре (`:78`), так что «переехал» по одному `pendingChat`
   не отличить.
-- **Перенос** — `commands/chat_history.rs:216` `chat_move_to_worktree(id)` →
+- **Перенос** — `commands/chat/chat_history.rs:216` `chat_move_to_worktree(id)` →
   `move_to_worktree`: `base` = текущая ветка папки чата (`git_head::current_branch`),
   `add_agent_worktree(root, base, id, worktrees)` в `~/.kibo/worktrees/<repo>/<base>-…`,
   ветка `agent/…`, `chat_store::relocate(id, shown, &base)` пишет `workspace` и
-  `worktree_base` (`infra/chat_store.rs:610`). Чат обязан быть свободен
+  `worktree_base` (`infra/stores/chat_store.rs:610`). Чат обязан быть свободен
   (`ensure_chat_idle`), только Agent-чат (`record.role.is_none()`). Аргумента базы нет,
   поэтому «переедь в ворктри от `main`» из чата на другой ветке этим путём не сделать.
-- **Git-инфра** — `infra/git_branches.rs`: `add_with_prefix` (`:106`) резолвит базу через
+- **Git-инфра** — `infra/git/git_branches.rs`: `add_with_prefix` (`:106`) резолвит базу через
   `resolve` (`:277`: локальная ветка, иначе remote-ветка с именем `origin/x`), имя ворктри —
-  `worktree_name(base, stamp, n)`, префикс ветки `agent/` (`domain/git_branches.rs:183`);
+  `worktree_name(base, stamp, n)`, префикс ветки `agent/` (`domain/workspace/git_branches.rs:183`);
   `resolve` приватный. `add_with_prefix` возвращает только путь — какой локальной веткой
   оказалась база (`origin/main` → `main`), вызывающему сейчас не говорит.
-- **Промпт** — `domain/prompt.rs` `parallel_block` (`:286`): пока рядом другие чаты и есть
+- **Промпт** — `domain/agents/prompt.rs` `parallel_block` (`:286`): пока рядом другие чаты и есть
   `offer`, модель предлагает `worktree` абзацем «Until they press it, keep working in this
   folder; the move has not happened yet». Абзац о ворктри (`:266`) называет главный
   checkout и записанную базу (`TurnContext.worktree_base`).
-- **Пробуждение (`docs/74`)** — `domain::wake`: исходы и заметки (`Finished`,
+- **Пробуждение (`docs/74`)** — `domain::agents::wake`: исходы и заметки (`Finished`,
   `ProcessEnded`, `Woken`, `merged`), `Notice { subject, count, processes }`,
   `Subject` с кодом каталога (`ui.chat.woken*`), потолок `MAX_WOKEN_TURNS = 3`,
   `OFFER_TIMEOUT = 3 с`, порт `WakePort { busy, unsettled, offer, taken, withdraw, start }`.
-  `services::wake`: один поток-исполнитель, `finished` / `process` / `forget` /
+  `services::agents::wake`: один поток-исполнитель, `finished` / `process` / `forget` /
   `user_turn`, ожидание занятости и несложенного журнала, предложение хода окну
   (`TurnStarted` в `chat:turn-event`) и запуск без окна, если не подхватили.
-  `commands/wake.rs`: `AppWake` (порт), `Offers`, команда `chat_adopt_turn`, английский
+  `commands/agents/wake.rs`: `AppWake` (порт), `Offers`, команда `chat_adopt_turn`, английский
   текст уведомления для записи без окна (`woken_text`). `AppWake::prepare` отказывает
   закрытой папке (`still_open`) и помечает ход без окна.
 - **Окно** — `src/lib/chatTurnReducer.ts`: `WokenSubject` (`:157`), `wokenCode` (`:171`),
   `WOKEN_NOTICES` (`:188`: уведомление открывает ход, `textId`/`stopClock`),
   `beginAdopted` (`:225`) рисует строку-уведомление и карточки процессов;
   `useAgentTurn.ts:802` подписывается на `onTurnStarted` и подхватывает ход.
-  `TurnStarted` несёт `subject`/`count`/`processes` (`domain/turn.rs:518`).
+  `TurnStarted` несёт `subject`/`count`/`processes` (`domain/chat/turn.rs:518`).
 - **Каталог** — `src/locales/{en,ru}.json`: `ui.offer.worktree` («Move this chat to a
   worktree»), `ui.chat.woken*`; тесты полноты пары и форм чисел.
 
@@ -101,9 +101,9 @@
 ворктри в спокойном checkout; новая предпосылка «пользователь попросил» — инструмент не
 знает, что пользователь попросил.
 
-### 3. Автопродолжение — пробуждение (`services::wake`), а не сообщение из окна
+### 3. Автопродолжение — пробуждение (`services::agents::wake`), а не сообщение из окна
 
-Новый источник пробуждения: `domain::wake::Moved { chat, worktree, base }`,
+Новый источник пробуждения: `domain::agents::wake::Moved { chat, worktree, base }`,
 `Woken::Moved`, `Subject::Moved` с кодом `ui.chat.wokenWorktree`; `Wake::moved(chat,
 worktree, base)` кладёт его в `pending`, дальше — всё существующее: ожидание свободы чата
 и сложенного журнала, предложение хода окну с подхватом, запуск без окна, уведомление в
@@ -145,18 +145,18 @@ you left running … have finished») про переезд была бы неп
 
 ### 5. Что говорится модели и что видит пользователь
 
-Заметка пробуждения (уходит в историю как `LlmMessage::user`, собирается в `domain::wake`):
+Заметка пробуждения (уходит в историю как `LlmMessage::user`, собирается в `domain::agents::wake`):
 «This chat has been moved to a clean worktree at <path>, started from <base>. The previous
 folder is left as it was, and uncommitted changes there did not come with you. Continue the
 work you were doing, in this folder.» Путь и база названы потому, что модель работает уже
 в другом дереве: системный промпт этого хода собран по новому месту и сам называет базу
-(`domain/prompt.rs:266`), а правки, оставшиеся в старом checkout, — факт, о котором модель
+(`domain/agents/prompt.rs:266`), а правки, оставшиеся в старом checkout, — факт, о котором модель
 иначе узнает лишь споткнувшись.
 
 В ленте — уведомление с кодом `ui.chat.wokenWorktree` («The chat moved to a worktree — the
 agent goes on with its work» / «Чат переехал в worktree — агент продолжает работу»): строка
 открывает ход и считает его (`WOKEN_NOTICES`), как у хелпера и процесса. Для записи без
-окна — английский текст в `woken_text` (`commands/wake.rs`).
+окна — английский текст в `woken_text` (`commands/agents/wake.rs`).
 
 ### 6. Промпт и описание инструмента говорят новое поведение
 
@@ -182,23 +182,23 @@ agent goes on with its work» / «Чат переехал в worktree — аге
 
 ## Слои
 
-- `domain/tools/args.rs` — `OfferArgs.base`.
-- `services/ai_tools/tools/offer.rs` — проверка `base` (только `worktree`, резолвится),
+- `domain/chat/tools/args.rs` — `OfferArgs.base`.
+- `services/agents/ai_tools/tools/offer.rs` — проверка `base` (только `worktree`, резолвится),
   предпосылки вида (минус `parallel`, плюс `in_worktree`), текст описания, тесты рядом.
-- `infra/git_branches.rs` — публичные `resolve_base(root, base)` (локальное имя ветки,
+- `infra/git/git_branches.rs` — публичные `resolve_base(root, base)` (локальное имя ветки,
   которой резолвится база; читает, не создаёт — для оффера), `base_branch(root, base)` (то
   же имя, но удалённая ветка становится локальной с апстримом — для переноса) и
   `in_worktree(root)`; все переиспользуют `resolve`.
-- `services/chat_move.rs` — `move_to_worktree(id, base: Option<&str>, chat_idle)` и
+- `services/chat/chat_move.rs` — `move_to_worktree(id, base: Option<&str>, chat_idle)` и
   `continue_in_worktree(id, wake)` (перенесены из `commands/` ревью всей фичи, ниже);
-  `commands/chat_history.rs` — тонкие команды `chat_move_to_worktree(id, base)` и
+  `commands/chat/chat_history.rs` — тонкие команды `chat_move_to_worktree(id, base)` и
   `chat_continue_in_worktree(id)`; регистрация в `generate_handler!` (`lib.rs:383`);
   обёртки в `src/lib/savedChats.ts`.
-- `domain/wake.rs` — `Moved` с `note()`, `Woken::Moved`, `Subject::Moved` и его код,
-  `Notice::of`; `services/wake.rs` — `Wake::moved` (снимает потолок, заменяет прежний
-  переезд) и `deliver` (переезд отдельным ходом); `commands/wake.rs` — `woken_text` для
-  нового вида; `domain/git_branches.rs` — `WorktreeError::NotInWorktree`.
-- `domain/prompt.rs` — `parallel_block`.
+- `domain/agents/wake.rs` — `Moved` с `note()`, `Woken::Moved`, `Subject::Moved` и его код,
+  `Notice::of`; `services/agents/wake.rs` — `Wake::moved` (снимает потолок, заменяет прежний
+  переезд) и `deliver` (переезд отдельным ходом); `commands/agents/wake.rs` — `woken_text` для
+  нового вида; `domain/workspace/git_branches.rs` — `WorktreeError::NotInWorktree`.
+- `domain/agents/prompt.rs` — `parallel_block`.
 - Фронт: `src/lib/offer.ts` (`Offer.base`, `offerOf` читает `base`), `useChatRouting.ts`
   (`pickOffer` передаёт `base`, признак «продолжить» у `pendingChat`),
   `src/lib/savedChats.ts` (`moveChatToWorktree(id, base)`, `continueInWorktree(id)`),
@@ -248,7 +248,7 @@ agent goes on with its work» / «Чат переехал в worktree — аге
 Не проверено: живая модель и `agent_bench` (описание `offer` изменилось — прогон без ключа
 `AGENT_BENCH_*`), запущенное приложение.
 
-**WM-2. Пробуждение «чат переехал» — сделано (2026-12-15).** `domain::wake::Moved` с
+**WM-2. Пробуждение «чат переехал» — сделано (2026-12-15).** `domain::agents::wake::Moved` с
 `note()`, `Woken::Moved`, `Subject::Moved` (код `ui.chat.wokenWorktree`, на проводе
 `"moved"`), `Notice::of` считает переезд; `Wake::moved` снимает потолок и заменяет прежний
 переезд в очереди, `deliver` вынимает переезд в отдельный ход; `woken_text` для записи без
@@ -257,8 +257,8 @@ agent goes on with its work» / «Чат переехал в worktree — аге
 Сверх списка этапа, в нём же: фронт уже знает `"moved"` (`WokenSubject`, `wokenCode`,
 `WOKEN_NOTICES` — без них строка переезда рисовалась бы хелпером, а i18n-тест на
 нечитаемый ключ падал) и ключи `ui.chat.wokenWorktree` в обоих языках; WM-3 остаётся без них.
-**Мутации: 17, все пойманы** (5 `domain/wake.rs`, 5 `services/wake.rs`, 1
-`commands/wake.rs`, 2 `commands/chat_history.rs`, 1 код `WorktreeError` в `domain::ui_text`,
+**Мутации: 17, все пойманы** (5 `domain/agents/wake.rs`, 5 `services/agents/wake.rs`, 1
+`commands/agents/wake.rs`, 2 `commands/chat/chat_history.rs`, 1 код `WorktreeError` в `domain::ui::ui_text`,
 3 фронта). Первый прогон дал одного выжившего — выпадение `ui.chat.wokenWorktree` из
 `WOKEN_NOTICES` проходило тест о времени хода (в ленте уже были уведомления хелпера и
 процесса, открывавшие ход); добавлен тест `a move's own notice is what opens its turn` на
@@ -338,7 +338,7 @@ worktree. Врезка `docs/43` §Ш6 (обновление 2026-12-15), пом
 источников три; «Вне плана»), устаревшие «источник один» в `docs/62` (BB-9 и «Механизм
 появился»), `docs/README.md`, `CHANGELOG.md`, абзац живого теста в `CLAUDE.md`.
 Живой тест `worktree_offer_live_the_agent_offers_the_move_from_main_and_ends_its_turn`
-(`commands/wake.rs`, `#[ignore]`, рядом с живыми тестами пробуждения — общий харнесс
+(`commands/agents/wake.rs`, `#[ignore]`, рядом с живыми тестами пробуждения — общий харнесс
 оттуда; провайдер `AGENT_BENCH_*`): репозиторий на ветке `work` (`initial_head`, не зависит
 от `init.defaultBranch`; подпись коммита — в конфиге репозитория, не из глобального git
 config), `main` на первом коммите, просьба увести чат в worktree от `main` и продолжить
@@ -356,14 +356,14 @@ config), `main` на первом коммите, просьба увести ч
 Ревью сабагентом (чистый контекст), находки и что сделано: (1) `Frozen.parallel` зависит
 от режима, а морозится на чат+папку — чат, начатый в Agent, в Analyst получает в системном
 промпте совет `offer`, которого Analyst не даёт; проверено: `restore_standing`
-(`services/llm_chat/notes.rs`) на смене режима в том же ходу дописывает в историю заметку
+(`services/chat/llm_chat/notes.rs`) на смене режима в том же ходу дописывает в историю заметку
 «Parallel sessions» с абзацем текущего режима и словами, что она важнее системного
 промпта — тот же механизм, что для AGENTS.md; закреплено тестом
 `a_mode_change_says_the_neighbour_paragraph_as_the_mode_now_has_it` (`tests/stage.rs`) и
 мутантом; (2) живой тест коммитил из глобального git config — подпись выставлена в
 репозитории теста; (3) проверок мало — добавлены «нет меняющих вызовов» и «`offer`
 последний», убрана слабая проверка `runCommand` про `worktree`; (4) новому живому тесту
-нужен абзац в `CLAUDE.md` — добавлен (место — `commands/wake.rs` ради харнесса); (5)
+нужен абзац в `CLAUDE.md` — добавлен (место — `commands/agents/wake.rs` ради харнесса); (5)
 `docs/62` всё ещё говорил «источник один» — исправлен в двух местах; (6) вводная фраза
 описания «нажатие шлёт шаг следующим сообщением» противоречила `worktree`/`plan`/`cleanup`
 — нейтральна; (7) триггер `worktree` и `parallel_block` не говорили про отказ в самом
@@ -395,7 +395,7 @@ worktree и про чистую базу — сказано; (8) «Ниже — 
   две заметки, склеенные в одну с `count = 2`. `deliver` теперь рассказывает только
   последний переезд; тест на очередь из двух.
 - **Слой**: `move_to_worktree` и `continue_in_worktree` перенесены из
-  `commands/chat_history.rs` в новый `services/chat_move.rs`; команды — тонкие обёртки,
+  `commands/chat/chat_history.rs` в новый `services/chat/chat_move.rs`; команды — тонкие обёртки,
   признак занятости чата передаётся сервису замыканием (`AgentState::ensure_chat_movable`).
 - **Чат на карточке разрешения** (`is_paused`) переносился: журнал его хода писался в
   старой папке. `ensure_chat_movable` отказывает и паузе, текст `chat.turn_running` говорит
@@ -410,7 +410,7 @@ worktree и про чистую базу — сказано; (8) «Ниже — 
 одновременные вызовы `chat_move_to_worktree` из двух окон на бэке не заперты (окно одно,
 двойное нажатие в нём закрыто); `parallel_block` живой прогон не упражняет — он проверен
 юнит-тестами.
-**Мутации: 13, все пойманы** (фронт — 7, `services/wake.rs` — 3, `services/chat_move.rs`
+**Мутации: 13, все пойманы** (фронт — 7, `services/agents/wake.rs` — 3, `services/chat/chat_move.rs`
 и `agent_state.rs` — 3; возврат остатка до хода пойман зависанием — остаток крутился в
 очереди и предлагался снова, — что docs/11 считает поимкой). Ломали: защиту от двойного нажатия, снятие по id вместо объекта,
 устаревший `continue`, `setPendingChat(null)` в отказе переноса и в неудачном открытии
@@ -452,8 +452,8 @@ worktree и про чистую базу — сказано; (8) «Ниже — 
 `git_branch.not_a_repository` (проверка `in_worktree` идёт до разрешения базы) вместо
 прежнего `worktree.no_branch` — сообщение точнее, кнопка в такой папке не предлагается.
 **Мутации: 10, все пойманы** (фронт — 3: защита двойного нажатия, `clear()` вместо
-`delete(id)`, снятие по id в `selectChat`; `services/wake.rs` — 3: потеря остатка в
-adopted и в busy, `extend` вместо `splice(0..0)`; `services/chat_move.rs`/команды — 3:
+`delete(id)`, снятие по id в `selectChat`; `services/agents/wake.rs` — 3: потеря остатка в
+adopted и в busy, `extend` вместо `splice(0..0)`; `services/chat/chat_move.rs`/команды — 3:
 проверка `is_running`, отказ удалению на карточке; `offer.rs` — 1: предусловие по записи).
 Полные проверки: `bun run tsc --noEmit` чисто, `bun test` — 2334, `cargo test` — 3399
 (48 ignored). Не проверено: запущенное приложение и живой прогон модели (как и выше).
@@ -491,7 +491,7 @@ adopted и в busy, `extend` вместо `splice(0..0)`; `services/chat_move.rs
 предпосылки «рядом идёт другой чат» не перегонялся — сравнение с эталоном на том же
 коммите (см. «Вне плана»).
 **Мутации: 5, все пойманы** (фронт — 1: нет трима базы в `describeTool`; `offer.rs` — 1:
-`current_branch` вместо `checked_out_branch`; `services/chat_move.rs` — 3: нет повторного
+`current_branch` вместо `checked_out_branch`; `services/chat/chat_move.rs` — 3: нет повторного
 `chat_idle` перед `relocate`, нет проверки занятости в `continue_in_worktree`,
 `current_branch` вместо `checked_out_branch` в базе). Полные проверки: `bun run tsc
 --noEmit` чисто, `bun test` — 2334, `cargo test` — 3401 (48 ignored). Не проверено:

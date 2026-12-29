@@ -32,9 +32,9 @@
 - **Бандл тяжёлый.** ресурсы `models/meeting` 274 МБ, `models/potion-…` 76 МБ,
   `prototype-libs` 3.6 МБ (`bundle.resources` в `tauri.conf.json`), то есть каждое
   обновление — это сотни мегабайт.
-- **Слои и события.** `domain/settings.rs:253` (`AppSettings`), фронтовые префы —
+- **Слои и события.** `domain/ui/settings.rs:253` (`AppSettings`), фронтовые префы —
   `useStoredState` в `App.tsx:279` (`turn-alerts`), канал событий — `pub const` с тестом
-  (`commands/features.rs:17`), чтение — `useLiveRead` (`src/hooks/useLiveRead.ts`),
+  (`commands/window/features.rs:17`), чтение — `useLiveRead` (`src/hooks/useLiveRead.ts`),
   архитектурные правила — `src-tauri/src/architecture.rs:210` (`SLOW`).
 
 Чего нет: самого плагина, ключей подписи обновлений, `createUpdaterArtifacts`, `latest.json`
@@ -170,7 +170,7 @@ minisign означал бы переписать половину плагин�
 | ready{version} | installing | failed{code}`. Такое событие — сигнал перечитать
 (`app_update_status`), но payload и есть состояние, поэтому фронт подписывается, потом читает
 снапшот (порядок как у `workspace-index:event`, чтобы не пропустить конец проверки).
-Прогресс скачивания троттлится в сервисе до 100 мс — как `infra/background.rs::watch`, чтобы
+Прогресс скачивания троттлится в сервисе до 100 мс — как `infra/process/background.rs::watch`, чтобы
 IPC не возил чанк на чанк.
 
 ### 8. Проверка — при старте и раз в 6 часов, только в релизной сборке
@@ -230,17 +230,17 @@ Developer ID и нотаризация — как и DMG сегодня. В work
 
 ## Слои
 
-- `domain/updates.rs` — состояние (`UpdateState`), `AvailableUpdate { version, notes, size, link }`,
+- `domain/ui/updates.rs` — состояние (`UpdateState`), `AvailableUpdate { version, notes, size, link }`,
   `UpdateError` (`thiserror`, коды для `UiText`), трейты `UpdateSource` (check/download) и
   `Installer` — ради тестового двойника, без второго «настоящего» смысла.
-- `services/app_update.rs` — сценарий и правила: когда проверять (не чаще 6 часов, не в dev),
-  что можно качать и ставить; наружу — `domain::updates::UpdateEventSink`
+- `services/pages/app_update.rs` — сценарий и правила: когда проверять (не чаще 6 часов, не в dev),
+  что можно качать и ставить; наружу — `domain::ui::updates::UpdateEventSink`
   (одно `UpdateChanged { state }`), прогресс троттлится здесь.
 - `infra/updater.rs` — `UpdateSource`/`Installer` поверх `app.updater()`;
-  `commands/updates.rs` — тонкие команды `app_update_status`, `app_update_check`,
+  `commands/window/updates.rs` — тонкие команды `app_update_status`, `app_update_check`,
   `app_update_download`, `app_update_install`; после успешной установки — `app.restart()`
   (одна команда, правила нет). Событие — `pub const UPDATE_EVENT = "updates:changed"`
-  с тестом, адаптер — `commands/updates.rs`.
+  с тестом, адаптер — `commands/window/updates.rs`.
 - `lib.rs` — `.plugin(tauri_plugin_updater::Builder::new().build())`, `manage` сервиса в
   `setup`; `tauri.conf.json` — `plugins.updater.{pubkey, endpoints, windows.installMode:
   "passive"}`; `architecture.rs` — слово плагина в `SLOW`, чтобы синхронная команда,
@@ -272,8 +272,8 @@ Developer ID и нотаризация — как и DMG сегодня. В work
 `/Applications` на чужой машине — не проверено. Пробный код (`update_probe` в `lib.rs`,
 регистрация плагина, `cargo add tauri-plugin-updater`) не закоммичен и убран.
 
-**AU-1. Домен и сервис — сделано.** `domain/updates.rs` (`UpdateState`, `AvailableUpdate`,
-`UpdateError` с кодами `updates.*`, порты `UpdateSource` и sink) и `services/app_update.rs`
+**AU-1. Домен и сервис — сделано.** `domain/ui/updates.rs` (`UpdateState`, `AvailableUpdate`,
+`UpdateError` с кодами `updates.*`, порты `UpdateSource` и sink) и `services/pages/app_update.rs`
 с тестовым двойником. Правила и чем они держатся: проверка не чаще интервала и не поверх
 уже идущей проверки (одна блокировка на решение и переход в `checking`); dev-сборка не
 проверяет; проверка ничего не скачивает; скачивание — только из `available` (и повторно
@@ -293,7 +293,7 @@ Developer ID и нотаризация — как и DMG сегодня. В work
 `app.updater()`: `check`/`download` через `block_on` на блокирующем потоке,
 `install` как есть; размер и ссылка вынимаются из `raw_json`, платформа — по URL,
 который выбрал сам плагин: `Update::target` — это `darwin`, а ключи манифеста —
-`darwin-aarch64`), `commands/updates.rs` (четыре команды, `app.restart()` после
+`darwin-aarch64`), `commands/window/updates.rs` (четыре команды, `app.restart()` после
 установки, `UPDATE_EVENT`), `src/lib/updates.ts` (обёртки и `onUpdateChanged`),
 регистрация плагина и сервиса в `lib.rs`, `plugins.updater` в `tauri.conf.json`
 (`endpoints`, `installMode: "passive"`; `pubkey` — пустая строка до AU-4: без поля
@@ -362,7 +362,7 @@ secret `TAURI_SIGNING_PRIVATE_KEY` (пароль пуст), публичный �
 строка «GitHub: обновления приложения» в `docs/08-data-policy.md`, раздел «Обновления» в
 `docs/09-product.md`, запись в `CHANGELOG.md` (Unreleased), шаг `.github/releases/<тег>.md`
 и проверка `latest.json` в скилле релиза. Забор сетевого кода расширен: `tauri_plugin_updater::`
-теперь ловится, а разрешены только `infra/updater.rs` и `commands/updates.rs` — регистрация
+теперь ловится, а разрешены только `infra/updater.rs` и `commands/window/updates.rs` — регистрация
 плагина и фабрика `Updater` переехали туда из `lib.rs`, чтобы правило осталось узким.
 Генератор манифеста вынесен из YAML в `scripts/update-manifest.ts` (шаг job'а зовёт его),
 с пятью тестами и шестью мутантами — все пойманы; прогон на поддельном `dist` даёт верный

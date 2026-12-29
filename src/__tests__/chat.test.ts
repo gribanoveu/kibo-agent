@@ -38,8 +38,8 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const chat = await import("../lib/chat");
-const savedChats = await import("../lib/savedChats");
+const chat = await import("../lib/chat/chat");
+const savedChats = await import("../lib/chat/savedChats");
 
 afterEach(() => {
   calls.length = 0;
@@ -59,7 +59,7 @@ describe("command wrappers", () => {
     const outcome = await chat.startChat("turn-1", "c1", messages, [], "# Plan");
 
     expect(calls).toEqual([
-      { command: "chat_start", args: { turnId: "turn-1", chatId: "c1", messages, todos: [], plan: "# Plan", workspace: null } },
+      { command: "chat_start", args: { turnId: "turn-1", chatId: "c1", messages, todos: [], plan: "# Plan", workspace: null, folderless: false } },
     ]);
     expect(outcome.status).toBe("done");
   });
@@ -114,7 +114,7 @@ describe("command wrappers", () => {
     expect(calls[1]?.args).toEqual({ text: "use the helper", shown: null, images: [], chatId: "c1", turnId: null });
     expect(calls[2]?.args).toEqual({ text: "", shown: null, images: [picture], chatId: "c1", turnId: "c1/turn-3" });
     expect(calls[4]?.args).toEqual({ tool: "writeFile", chatId: "c1" });
-    expect(calls[5]?.args).toEqual({ mode: "full", chatId: null });
+    expect(calls[5]?.args).toEqual({ mode: "full", chatId: null, folderless: false });
     expect(calls[6]?.args).toEqual({ path: "/tmp/project" });
   });
 });
@@ -159,7 +159,7 @@ describe("compaction", () => {
     const shorter = await chat.compactHistory(messages, false, "compact-1", "c1");
 
     expect(calls).toEqual([
-      { command: "chat_compact", args: { messages, force: false, turnId: "compact-1", chatId: "c1" } },
+      { command: "chat_compact", args: { messages, force: false, turnId: "compact-1", chatId: "c1", folderless: false } },
     ]);
     expect(shorter?.folded).toBe(3);
   });
@@ -167,7 +167,25 @@ describe("compaction", () => {
   test("and asking for one outright says so", async () => {
     invokeResult = null;
     await chat.compactHistory([], true, "compact-2", "c1");
-    expect(calls[0].args).toEqual({ messages: [], force: true, turnId: "compact-2", chatId: "c1" });
+    expect(calls[0].args).toEqual({ messages: [], force: true, turnId: "compact-2", chatId: "c1", folderless: false });
+  });
+
+  test("approval and context wrappers pass folderless: true when the chat has no folder", async () => {
+    calls.length = 0;
+    invokeResult = "auto";
+    await chat.setApprovalMode("auto", "fl-1", true);
+    await chat.restoreApprovalMode("fl-1", true);
+    invokeResult = { instructions: 1 };
+    await chat.contextUsage("fl-1", [], true);
+    invokeResult = null;
+    await chat.compactHistory([], false, "compact-fl", "fl-1", true);
+
+    expect(calls).toEqual([
+      { command: "approval_set_mode", args: { mode: "auto", chatId: "fl-1", folderless: true } },
+      { command: "approval_restore", args: { chatId: "fl-1", folderless: true } },
+      { command: "chat_context_usage", args: { chatId: "fl-1", messages: [], folderless: true } },
+      { command: "chat_compact", args: { messages: [], force: false, turnId: "compact-fl", chatId: "fl-1", folderless: true } },
+    ]);
   });
 });
 
@@ -180,9 +198,15 @@ describe("saved chats", () => {
     const summary = await savedChats.saveChat("c1", messages, blocks, [], null);
 
     expect(calls).toEqual([
-      { command: "chat_save", args: { id: "c1", messages, blocks, todos: [], plan: null, branchedFrom: null, workspace: null, turnId: null } },
+      { command: "chat_save", args: { id: "c1", messages, blocks, todos: [], plan: null, branchedFrom: null, workspace: null, turnId: null, folderless: false } },
     ]);
     expect(summary.title).toBe("fix the parser");
+  });
+
+  test("revealing a folderless chat's folder passes only its chat id", async () => {
+    calls.length = 0;
+    await savedChats.revealFolderlessChat("fl-7");
+    expect(calls).toEqual([{ command: "chat_reveal_folder", args: { chatId: "fl-7" } }]);
   });
 
   test("a chat moves to its worktree by id, from the base named or from its own branch", async () => {
@@ -212,6 +236,12 @@ describe("saved chats", () => {
     expect(calls).toEqual([{ command: "chat_list", args: { workspace: "/repo" } }]);
     await savedChats.listChats(null);
     expect(calls[1]).toEqual({ command: "chat_list", args: { workspace: null } });
+  });
+
+  test("folderless chats are asked without sending any folder path", async () => {
+    invokeResult = [];
+    expect(await savedChats.listFolderlessChats()).toEqual([]);
+    expect(calls).toEqual([{ command: "chat_list_folderless", args: {} }]);
   });
 
   test("pinning sends the id and the value it was given", async () => {
@@ -252,6 +282,7 @@ describe("saved chats", () => {
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
     try {
       expect(await savedChats.listChats()).toEqual([]);
+      expect(await savedChats.listFolderlessChats()).toEqual([]);
       expect(calls).toEqual([]);
     } finally {
       (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = internals;

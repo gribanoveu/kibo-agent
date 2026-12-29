@@ -1,0 +1,27 @@
+vite v8.3.8 building client environment for production...
+transforming...
+✓ 23 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                    0.07 kB │ gzip: 0.09 kB
+dist/assets/invoice1-DbP2sM5Z.js   0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice2-CUJNXrTu.js   0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice3-BVjxgegH.js   0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice4-CI97BAAV.js   0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice5-BZOTmATI.js   0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice6-nFVJEnZk.js   0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice7-DD-pNbKD.js   0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice8-01AkHQFq.js   0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice9-DoXYdJNR.js   0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice10-D7DgBPN6.js  0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice11-C9ROfieg.js  0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice12-CYpKXI5R.js  0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice13-CI81c734.js  0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice14-CkkJ39na.js  0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice15-BpAPCMjr.js  0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice16-B37GYxjx.js  0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice17-hDdKbG_O.js  0.02 kB │ gzip: 0.04 kB
+dist/assets/invoice18-X8eRW9Ib.js  0.02 kB │ gzip: 0.04 kB
+dist/assets/index-DbusiRNb.js      3.38 kB │ gzip: 1.34 kB
+
+✓ built in 93ms

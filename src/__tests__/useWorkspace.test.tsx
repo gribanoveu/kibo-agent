@@ -65,7 +65,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useWorkspace } = await import("../hooks/useWorkspace");
+const { useWorkspace } = await import("../hooks/workspace/useWorkspace");
 
 afterEach(() => {
   calls.length = 0;
@@ -268,7 +268,7 @@ describe("open folders", () => {
 
 describe("keepOrder", () => {
   test("keeps the places shown, drops the closed, and puts the new at the end", async () => {
-    const { keepOrder } = await import("../hooks/useWorkspace");
+    const { keepOrder } = await import("../hooks/workspace/useWorkspace");
     expect(keepOrder(["/a", "/b", "/c"], ["/b", "/d", "/a"])).toEqual(["/a", "/b", "/d"]);
     expect(keepOrder([], ["/c", "/b", "/a"])).toEqual(["/a", "/b", "/c"]);
   });

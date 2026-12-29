@@ -1,0 +1,126 @@
+.chat-menu-wrap {
+  position: relative;
+}
+
+.chat-menu-button {
+  width: var(--control-sm);
+  height: var(--control-sm);
+  border-radius: var(--radius-sm);
+}
+.chat-menu-button.on {
+  color: var(--text);
+  background: var(--bg-active);
+}
+
+.chat-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  /* Anchored to the trigger's right edge: it sits at the end of the header. */
+  right: 0;
+  min-width: 190px;
+  max-width: 280px;
+  background: var(--bg-menu);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  z-index: 30;
+  box-shadow: var(--shadow-popover);
+}
+
+.chat-menu-item {
+  display: flex;
+  /* The icon belongs to the first label line, not to the middle of a row with a hint. */
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  /* The Dropdown's row density: 8px read as a list of cards, not a menu. */
+  padding: 6px 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  /* A length, so icon, label and smaller kbd share one line box to centre in. */
+  line-height: calc(var(--fs-sm) * 1.5);
+  color: var(--text-dim);
+  text-align: left;
+  cursor: pointer;
+}
+.chat-menu-item:hover:not(:disabled) {
+  background: var(--bg-menu-hover);
+  color: var(--text);
+}
+/* Opening a panel and acting on the chat are two different things. The line is
+   in the gap above the row, so a hovered row is as tall as the others — a small
+   gap, because the line already says what the gap was there to say. */
+.chat-menu-item.divided {
+  position: relative;
+  margin-top: 5px;
+}
+.chat-menu-item.divided::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--border-soft);
+}
+/* A line above the first row separates nothing: it is a gap under the menu's
+   own edge, which is what an item asking for one at the top of the list read
+   as. Where a submenu's Back row is drawn first, the line still separates. */
+.chat-menu-item:first-child.divided {
+  margin-top: 0;
+}
+.chat-menu-item:first-child.divided::before {
+  display: none;
+}
+.chat-menu-item:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.chat-menu-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: calc(var(--fs-sm) * 1.5);
+  color: var(--text-faint);
+}
+/* A menu where a row carries a mark gives every row its slot, so that the names line up
+   under one mark's width — an empty slot where a row has none. */
+.chat-menu-icon-slot {
+  min-width: 14px;
+}
+.chat-menu-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.chat-menu-text .hint {
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+
+.chat-menu-shortcut {
+  margin-left: auto;
+  padding-left: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+/* A row that opens a second level carries a chevron where a shortcut would sit. */
+.chat-menu-sub {
+  margin-left: auto;
+  flex: none;
+  height: calc(var(--fs-sm) * 1.5);
+  color: var(--text-faint);
+}
+/* The drilled-in level's way back — above the rows, where the heading would be. */
+.chat-menu-back {
+  color: var(--text-faint);
+}
+.chat-menu-back + .chat-menu-item {
+  margin-top: 0;
+}

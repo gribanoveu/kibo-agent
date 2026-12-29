@@ -1,0 +1,442 @@
+/* In the page's bar: kind tabs, search and Refresh; the search takes what is left. */
+.catalog-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.catalog-tabs button {
+  height: var(--control);
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+.catalog-tabs button:hover {
+  color: var(--text);
+}
+.catalog-tabs button.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+/* The two halves of a feature's sheet — Settings and Tools — read as tabs of the
+   sheet itself, a step smaller than the page's own. */
+.catalog-sheet-tabs {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.catalog-sheet-tabs button {
+  height: var(--control-sm);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-faint);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.catalog-sheet-tabs button:hover {
+  color: var(--text);
+}
+.catalog-sheet-tabs button.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+/* The long text and the facts about the build: read when wanted, not in the way
+   of the switch and the servers above them. */
+.catalog-detail-more {
+  margin-top: 14px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.catalog-detail-more summary {
+  cursor: pointer;
+}
+.catalog-detail-more .catalog-detail-text {
+  margin-top: 8px;
+}
+.catalog-detail-more .catalog-detail-facts {
+  margin: 10px 0 0;
+}
+.catalog-search {
+  flex: 0 1 260px;
+  min-width: 160px;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control);
+  padding: 0 10px;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  color: var(--text-box-hint);
+  background: var(--bg-field);
+}
+.catalog-search:focus-within {
+  border-color: var(--border-box-focus);
+  background: var(--bg-panel);
+}
+.catalog-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-md);
+}
+.catalog-refresh {
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.catalog-refresh:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.catalog-refresh:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.catalog-spin {
+  animation: catalog-spin 0.9s linear infinite;
+}
+@keyframes catalog-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.catalog-source {
+  margin-top: 12px;
+  font-size: var(--fs-sm);
+}
+.catalog-source-error {
+  margin: 4px 0;
+  color: var(--red);
+  font-size: var(--fs-sm);
+}
+.catalog-problems {
+  color: var(--text-dim);
+}
+.catalog-problems summary {
+  cursor: pointer;
+}
+.catalog-problems ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.catalog-empty {
+  margin: 24px 0;
+  color: var(--text-dim);
+  font-size: var(--fs-md);
+}
+
+.catalog-section {
+  margin-top: 24px;
+}
+.catalog-section-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.catalog-section-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--text-box-hint);
+}
+/* As many cards a row as fit at their narrowest: one in a narrow window, four on a wide one. */
+.catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+.catalog-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--bg-panel-soft);
+  cursor: pointer;
+}
+.catalog-card:hover {
+  background: var(--bg-hover);
+}
+.catalog-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.catalog-card.selected {
+  border-color: var(--accent);
+}
+/* The rest of a kind's long list: a dashed card in the grid's last cell, not a link in the head. */
+.catalog-card-all {
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px dashed var(--border);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-md);
+}
+.catalog-card-all:hover {
+  color: var(--text);
+}
+.catalog-card-ico {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-faint);
+}
+/* An update waiting: a dot on the icon, amber like the card's state for it. */
+.catalog-card-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+.catalog-card-body {
+  flex: 1;
+  min-width: 0;
+}
+.catalog-card-body h3 {
+  margin: 0 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--text);
+}
+.catalog-card-body p {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0 0 4px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.catalog-card-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+.catalog-card-add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.catalog-card-add:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.catalog-card-add:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Installed (a check) or taken (a cross) in the +'s place: a state, not a button. */
+.catalog-card-state {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  color: var(--green);
+}
+.catalog-card-state.taken {
+  color: var(--text-faint);
+}
+.catalog-card-state.update,
+.catalog-card-state.changed {
+  color: var(--amber);
+}
+
+.catalog-detail-name {
+  margin: 0 0 6px;
+  font-size: var(--fs-lg);
+  font-weight: 500;
+  color: var(--text);
+}
+.catalog-detail-desc {
+  margin: 0 0 14px;
+  color: var(--text-dim);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+.catalog-detail-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.catalog-detail-state {
+  font-size: var(--fs-sm);
+  color: var(--green);
+}
+.catalog-detail-state.taken {
+  color: var(--text-faint);
+}
+.catalog-detail-state.update,
+.catalog-detail-state.changed {
+  color: var(--amber);
+}
+.catalog-detail-note {
+  margin: 0 0 10px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.catalog-detail-error {
+  margin: 0 0 10px;
+  color: var(--red);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.catalog-detail-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 14px 0 18px;
+  font-size: var(--fs-sm);
+}
+.catalog-detail-facts dt {
+  color: var(--text-faint);
+}
+.catalog-detail-facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.catalog-detail-facts .mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.catalog-detail-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+.catalog-detail-file {
+  margin: 0 0 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-faint);
+}
+.catalog-detail-text {
+  font-size: var(--fs-md);
+  color: var(--text);
+}
+pre.catalog-detail-text {
+  margin: 0;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Prose of a dialog that carries more than a sentence — the install and
+   update screens, at the sheet's scale: it reads at --fs-md there. */
+.catalog-detail-confirm {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+/* A plain confirmation — removing an entry, deleting a feature's data. */
+.catalog-confirm {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+/* The install dialog's step strip, at the same distance as the text below. */
+.catalog-install-steps {
+  margin-bottom: 12px;
+}
+
+/* The install dialog's server entry: short, but a long one scrolls rather than pushing Install off. */
+pre.catalog-server-entry {
+  max-height: 220px;
+  margin: 10px 0 14px;
+  overflow: auto;
+}
+.catalog-hook-when {
+  margin-top: 10px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+.catalog-hook pre.catalog-server-entry {
+  margin-top: 4px;
+}
+
+/* The update dialog: a warning when it writes over an edit, then each changed file's diff. */
+.catalog-update-edited {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border-left: 2px solid var(--amber);
+  color: var(--text);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+.catalog-update-file {
+  margin-top: 12px;
+}
+.catalog-update-file .catalog-detail-file {
+  border-top: none;
+  padding-top: 0;
+}
+.catalog-update-count {
+  margin-left: 6px;
+  color: var(--text-faint);
+}

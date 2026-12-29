@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { ShellChoices } from "../lib/settings";
+import type { ShellChoices } from "../lib/settings/settings";
 
 // Settings → Agent → Shell: Windows lists what is installed and saves a pick; elsewhere there
 // is nothing to pick and nothing is drawn.
@@ -22,7 +22,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { ShellSettings } = await import("../components/ShellSettings");
+const { ShellSettings } = await import("../components/settings/ShellSettings");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { wrapAsciiTrees } from "../lib/wrapAsciiTrees";
+import { wrapAsciiTrees } from "../lib/ui/wrapAsciiTrees";
 
 describe("wrapAsciiTrees", () => {
   test("wraps an unfenced tree diagram, absorbing its root-label line", () => {

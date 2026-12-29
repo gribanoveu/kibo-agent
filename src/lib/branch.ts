@@ -1,5 +1,5 @@
 import type { Block } from "./chatTurnReducer";
-import type { LlmMessage } from "./chat";
+import type { LlmMessage } from "./chat/chat";
 
 /**
  * Where a branch can start: for each user message the model still sees, the

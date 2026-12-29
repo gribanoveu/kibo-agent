@@ -1,7 +1,9 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Block } from "../lib/chatTurnReducer";
-import { isUiError, rawError } from "../lib/i18n";
+import type { ContextUsage } from "../lib/chat/chat";
+import type { AgentPrompt } from "../lib/settings/settings";
+import { isUiError, rawError } from "../lib/ui/i18n";
 
 // When a conversation is written down, and with what. The interesting part is
 // not the call itself but its timing: a turn that ended is history, a turn
@@ -47,7 +49,8 @@ const drawn = () =>
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
   });
 
-const { useAgentTurn } = await import("../hooks/useAgentTurn");
+const { useAgentTurn } = await import("../hooks/chat/useAgentTurn");
+const { useFolderConversation } = await import("../hooks/chat/useFolderConversation");
 
 /** A turn that answers `text`: its history is what was sent, then the answer. */
 const done = (text: string) => (args: Record<string, unknown>) => ({
@@ -313,7 +316,7 @@ describe("making room before a turn", () => {
 
     expect(folded).toBeNull();
     expect(calls.filter((call) => call.command === "chat_compact")).toEqual([
-      { command: "chat_compact", args: { messages: [], force: true, turnId: expect.stringMatching(/\/compact-1$/), chatId: expect.any(String) } },
+      { command: "chat_compact", args: { messages: [], force: true, turnId: expect.stringMatching(/\/compact-1$/), chatId: expect.any(String), folderless: false } },
     ]);
   });
 });
@@ -532,8 +535,33 @@ describe("the context estimate", () => {
     await waitFor(() => expect(result.current.context?.total).toBe(4_000));
     expect(calls).toContainEqual({
       command: "chat_context_usage",
-      args: { chatId: expect.any(String), messages: [] },
+      args: { chatId: expect.any(String), messages: [], folderless: false },
     });
+  });
+
+  test("switching prompts refreshes the idle estimate and discards older readings", async () => {
+    const estimate: ContextUsage = {
+      instructions: 2_000,
+      skills: 0,
+      tools: 3_000,
+      mcp: 0,
+      conversation: 0,
+      total: 5_000,
+      limit: null,
+      compactsAt: null,
+    };
+    let finishFirst!: (usage: ContextUsage) => void;
+    results.chat_context_usage = new Promise<ContextUsage>((resolve) => { finishFirst = resolve; });
+    const { result, rerender } = renderHook(({ prompt }: { prompt: AgentPrompt }) => useAgentTurn({ agentPrompt: prompt }), {
+      initialProps: { prompt: "variant-1" },
+    });
+
+    results.chat_context_usage = estimate;
+    rerender({ prompt: "variant-2" });
+    await waitFor(() => expect(result.current.context?.total).toBe(5_000));
+
+    await act(async () => finishFirst({ ...estimate, instructions: 1_000, total: 4_000 }));
+    expect(result.current.context?.total).toBe(5_000);
   });
 
   /// A chat just opened has no estimate yet: the Overview holds the card's
@@ -565,7 +593,7 @@ describe("the context estimate", () => {
     expect(chatId).toEqual(expect.any(String));
     expect(calls).toContainEqual({
       command: "chat_context_usage",
-      args: { chatId, messages: [{ role: "user", content: "summary" }] },
+      args: { chatId, messages: [{ role: "user", content: "summary" }], folderless: false },
     });
   });
 });
@@ -1547,14 +1575,18 @@ describe("the queue", () => {
   /// The count is the chat's, not the instance's: two sessions that open the
   /// same saved chat still mint different ids on the one channel.
   test("two sessions of one saved chat mint different turn ids", async () => {
-    results.chat_load = { record: { id: "shared-chat", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
+    // A chat of this test's own: the count a chat has reached lives for the
+    // whole process, so a second run of the test — Bun's `--rerun-each` — would
+    // otherwise start it at turn-3.
+    const chatId = `shared-chat-${crypto.randomUUID()}`;
+    results.chat_load = { record: { id: chatId, title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
     results.chat_start = done("ok");
     const first = renderHook(() => useAgentTurn());
     const second = renderHook(() => useAgentTurn());
 
     await act(async () => {
-      await first.result.current.open("shared-chat");
-      await second.result.current.open("shared-chat");
+      await first.result.current.open(chatId);
+      await second.result.current.open(chatId);
     });
     await act(async () => {
       await first.result.current.send("one");
@@ -1563,7 +1595,7 @@ describe("the queue", () => {
       await second.result.current.send("two");
     });
 
-    expect(started().map((call) => call.args.turnId)).toEqual(["shared-chat/turn-1", "shared-chat/turn-2"]);
+    expect(started().map((call) => call.args.turnId)).toEqual([`${chatId}/turn-1`, `${chatId}/turn-2`]);
   });
 
   test("a message queued mid-turn is sent as the next turn once this one is done, not steered", async () => {
@@ -2733,6 +2765,29 @@ describe("rewinding", () => {
     expect(preview).toMatchObject({ unrecorded: 1, files: [{ path: "b.rs" }] });
   });
 
+  test("a partial branch of a folderless chat passes agentFolderless to rewind preview and apply before its first turn", async () => {
+    results.chat_load = { record: { ...record, workspace: "/session/kept" } };
+    results.rewind_preview = [];
+    results.rewind_apply = [];
+    const { result } = renderHook(() => useAgentTurn({ folder: null, folderlessIds: ["kept"] }));
+    await act(async () => {
+      await result.current.open("kept");
+    });
+
+    act(() => result.current.branch("user:1"));
+    const branchKey = result.current.sessionKey;
+    expect(branchKey).not.toBe("kept");
+    expect(result.current.chatId).toBeNull();
+    expect(result.current.folderless).toBe(true);
+
+    await act(async () => {
+      await result.current.previewRewind("user:0");
+      await result.current.rewind("user:0");
+    });
+    expect(calls.find((call) => call.command === "rewind_preview")?.args).toMatchObject({ agentChatId: branchKey, agentFolderless: true });
+    expect(calls.find((call) => call.command === "rewind_apply")?.args).toMatchObject({ agentChatId: branchKey, agentFolderless: true });
+  });
+
   /// In place: the same chat, cut before the message, which comes back to
   /// the box; the files first.
   test("puts the files back, cuts this chat before the message and hands it back", async () => {
@@ -3112,5 +3167,259 @@ describe("a chat the agent went on with on its own", () => {
       await result.current.send("and now?", undefined, [picture]);
     });
     expect(back).toEqual([["and now?", [picture]]]);
+  });
+});
+
+describe("switching chat tabs across folders", () => {
+  const record = (id: string) => ({
+    record: { id, title: id, createdAt: 1, updatedAt: 2, messages: [], blocks: [{ id, kind: "user", text: id }], todos: [] },
+  });
+  const target = { path: "/b", id: "b" };
+
+  async function setup() {
+    const frames: (string | null)[] = [];
+    results.chat_load = record("a");
+    const hook = renderHook((path: string) => {
+      const agent = useAgentTurn({ folder: path });
+      useFolderConversation(path, false, undefined, agent, path === "/b" ? target : null);
+      frames.push(agent.chatId);
+      return agent;
+    }, { initialProps: "/a" });
+    await act(async () => { await hook.result.current.open("a"); });
+    frames.length = 0;
+    return { ...hook, frames };
+  }
+
+  test("a slow load keeps the old conversation visible and never renders a new chat", async () => {
+    const h = await setup();
+    let finish!: (data: unknown) => void;
+    results.chat_load = () => new Promise((resolve) => { finish = resolve; });
+    await act(async () => h.rerender("/b"));
+    expect(h.result.current.chatId).toBe("a");
+    expect(h.result.current.switchingFolder).toBe(true);
+    await act(async () => finish(record("b")));
+    expect(h.result.current.chatId).toBe("b");
+    expect(h.frames).not.toContain(null);
+    expect(h.result.current.switchingFolder).toBe(false);
+  });
+
+  test("a failed load leaves an error in the new folder, not the previous folder's chat", async () => {
+    const h = await setup();
+    results.chat_load = new Error("chat unavailable");
+    await act(async () => h.rerender("/b"));
+    expect(h.result.current.chatId).toBeNull();
+    expect(h.result.current.error).toBeTruthy();
+  });
+});
+
+describe("folderless sessions", () => {
+  const starts = () => calls.filter((call) => call.command === "chat_start");
+  const contextReads = () => calls.filter((call) => call.command === "chat_context_usage");
+
+  test("Session.folderless is fixed on the first turn and survives folder/folderless prop changes mid-turn in saves, context and compact", async () => {
+    let landStart!: (outcome: unknown) => void;
+    results.chat_start = (args: Record<string, unknown>) =>
+      new Promise((resolve) => {
+        landStart = () =>
+          resolve({
+            status: "done",
+            value: { text: "answer", truncated: false, todos: [], history: [...(args.messages as unknown[]), { role: "assistant", content: "answer" }] },
+          });
+      });
+    results.chat_context_usage = { tokens: 10, limit: 100 };
+    results.chat_compact = { history: [{ role: "user", content: "summary" }], folded: 1 };
+
+    const hook = renderHook(
+      ({ folder, folderless }: { folder: string | null; folderless: boolean }) => useAgentTurn({ folder, folderless }),
+      { initialProps: { folder: null as string | null, folderless: true } },
+    );
+
+    let sending: Promise<void> = Promise.resolve();
+    act(() => {
+      sending = hook.result.current.send("hello scratch");
+    });
+    await waitFor(() => expect(starts()).toHaveLength(1));
+    expect(starts()[0].args).toMatchObject({ workspace: null, folderless: true });
+
+    // A project folder opens in the window while the first turn is still running.
+    hook.rerender({ folder: "/proj", folderless: false });
+    expect(hook.result.current.folderless).toBe(true);
+
+    await act(async () => {
+      landStart(undefined);
+      await sending;
+    });
+    await waitFor(() => expect(saved().length).toBeGreaterThan(0));
+    expect(saved().length).toBeGreaterThan(0);
+    for (const save of saved()) {
+      expect(save.args).toMatchObject({ workspace: null, folderless: true });
+    }
+    expect(contextReads().some((call) => call.args.folderless === true)).toBe(true);
+
+    // Later turns of the same chat keep folderless too.
+    results.chat_start = done("again");
+    await act(async () => {
+      await hook.result.current.send("again");
+    });
+    expect(starts().at(-1)?.args).toMatchObject({ workspace: null, folderless: true });
+
+    await act(async () => {
+      expect(await hook.result.current.compact(true)).toBe(true);
+    });
+    expect(calls.filter((call) => call.command === "chat_compact").at(-1)?.args).toMatchObject({ folderless: true });
+    for (const save of saved()) {
+      expect(save.args).toMatchObject({ workspace: null, folderless: true });
+    }
+  });
+
+  test("a folderless branch inherits folderless: true with no folder, even when a project folder is open in the window", async () => {
+    results.chat_start = done("answer");
+    results.chat_context_usage = { tokens: 10, limit: 100 };
+    const hook = renderHook(
+      ({ folder, folderless }: { folder: string | null; folderless: boolean }) => useAgentTurn({ folder, folderless }),
+      { initialProps: { folder: null as string | null, folderless: true } },
+    );
+
+    await act(async () => {
+      await hook.result.current.send("first");
+    });
+    await waitFor(() => expect(saved().length).toBeGreaterThan(0));
+    expect(saved().at(-1)?.args).toMatchObject({ workspace: null, folderless: true });
+
+    hook.rerender({ folder: "/proj", folderless: false });
+    act(() => hook.result.current.branch("user:0"));
+    expect(hook.result.current.folderless).toBe(true);
+
+    results.chat_start = done("branched answer");
+    await act(async () => {
+      await hook.result.current.send("branch question");
+    });
+    expect(starts().at(-1)?.args).toMatchObject({ workspace: null, folderless: true });
+    expect(saved().at(-1)?.args).toMatchObject({ workspace: null, folderless: true });
+  });
+
+  test("an ordinary project chat still sends folderless: false with its folder, and an opened folderless id gets folderless: true", async () => {
+    results.chat_start = done("ok");
+    const project = renderHook(() => useAgentTurn({ folder: "/repo", folderless: false }));
+    await act(async () => {
+      await project.result.current.send("project turn");
+    });
+    await waitFor(() => expect(saved().length).toBeGreaterThan(0));
+    expect(starts().at(-1)?.args).toMatchObject({ workspace: "/repo", folderless: false });
+    expect(saved().at(-1)?.args).toMatchObject({ workspace: "/repo", folderless: false });
+
+    results.chat_load = {
+      record: { id: "fl1", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] },
+    };
+    // Stable reference, as useChatHistory's memoized folderlessIds is in App.
+    const ids = ["fl1"];
+    const reopened = renderHook(() => useAgentTurn({ folder: null, folderlessIds: ids }));
+    await act(async () => {
+      expect(await reopened.result.current.open("fl1")).toBe(true);
+    });
+    expect(reopened.result.current.folderless).toBe(true);
+
+    results.chat_start = done("next");
+    await act(async () => {
+      await reopened.result.current.send("continue");
+    });
+    expect(starts().at(-1)?.args).toMatchObject({ workspace: null, folderless: true });
+  });
+
+  test("a chat adopted in the background and later listed in folderlessIds opens from cache with folderless: true and saves folderless", async () => {
+    const record = {
+      schemaVersion: 1,
+      id: "fl-adopt",
+      workspace: "/session/fl-adopt",
+      title: "t",
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [{ role: "user", content: "hi" }],
+      blocks: [{ kind: "user", id: "user:0", text: "hi" }],
+      todos: [],
+      plan: null,
+    };
+    results.chat_load = { record, paused: false };
+    results.chat_adopt_turn = {
+      status: "done",
+      value: {
+        text: "woken answer",
+        truncated: false,
+        todos: [],
+        history: [...record.messages, { role: "assistant", content: "woken answer" }],
+      },
+    };
+
+    const hook = renderHook(
+      ({ folderlessIds }: { folderlessIds: string[] }) => useAgentTurn({ folder: "/proj", folderlessIds }),
+      { initialProps: { folderlessIds: [] as string[] } },
+    );
+
+    // A background turn is adopted before the sidebar's folderless list has arrived.
+    await act(async () => {
+      emit({ turnId: "fl-adopt/wake-1", seq: 0, round: 0, type: "turnStarted", payload: { chatId: "fl-adopt", subject: "helpers", count: 1, processes: [] } });
+    });
+    await waitFor(() => expect(calls.some((call) => call.command === "chat_adopt_turn")).toBe(true));
+    await waitFor(() => expect(saved().length).toBeGreaterThan(0));
+
+    // Now the folderless list learns the id; opening the cached session must flag it.
+    hook.rerender({ folderlessIds: ["fl-adopt"] });
+    await act(async () => {
+      await hook.result.current.open("fl-adopt");
+    });
+    expect(hook.result.current.chatId).toBe("fl-adopt");
+    expect(hook.result.current.folderless).toBe(true);
+
+    // A session already open on screen also learns a later-arriving folderless id
+    // without being reopened.
+    hook.rerender({ folderlessIds: [] });
+    results.chat_load = { record: { ...record, id: "fl-on-screen", workspace: "/session/fl-on-screen" }, paused: false };
+    await act(async () => {
+      await hook.result.current.open("fl-on-screen");
+    });
+    expect(hook.result.current.folderless).toBe(false);
+    hook.rerender({ folderlessIds: ["fl-on-screen"] });
+    expect(hook.result.current.folderless).toBe(true);
+
+    results.chat_start = done("follow-up");
+    await act(async () => {
+      await hook.result.current.send("continue");
+    });
+    expect(starts().at(-1)?.args).toMatchObject({ workspace: null, folderless: true });
+    expect(saved().at(-1)?.args).toMatchObject({ folderless: true, workspace: null });
+  });
+
+  test("an adopted folderless chat known to folderlessIds saves its background turn as folderless, not in the window's project folder", async () => {
+    const record = {
+      schemaVersion: 1,
+      id: "fl-known",
+      workspace: "/session/fl-known",
+      title: "t",
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [{ role: "user", content: "hi" }],
+      blocks: [{ kind: "user", id: "user:0", text: "hi" }],
+      todos: [],
+      plan: null,
+    };
+    results.chat_load = { record, paused: false };
+    results.chat_adopt_turn = {
+      status: "done",
+      value: {
+        text: "woken",
+        truncated: false,
+        todos: [],
+        history: [...record.messages, { role: "assistant", content: "woken" }],
+      },
+    };
+    renderHook(() => useAgentTurn({ folder: "/proj", folderlessIds: ["fl-known"] }));
+
+    await act(async () => {
+      emit({ turnId: "fl-known/wake-1", seq: 0, round: 0, type: "turnStarted", payload: { chatId: "fl-known", subject: "helpers", count: 1, processes: [] } });
+    });
+    await waitFor(() => expect(saved().length).toBeGreaterThan(0));
+    for (const save of saved()) {
+      expect(save.args).toMatchObject({ workspace: null, folderless: true });
+    }
   });
 });

@@ -37,7 +37,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { usePlainChat, chatBlocks } = await import("../hooks/usePlainChat");
+const { usePlainChat, chatBlocks } = await import("../hooks/chat/usePlainChat");
 
 afterEach(() => {
   calls.length = 0;
@@ -357,7 +357,7 @@ describe("room in the window", () => {
       const { result } = renderHook(() => usePlainChat());
       act(() => void result.current.setRole("prototype"));
       await act(async () => {
-        await result.current.send("put it in the header", [{ image: picture, name: "Our Logo.png" }], null, sees);
+        await result.current.send("put it in the header", [{ image: picture, name: "Our Logo.png" }], [], sees);
       });
       const added = called("prototype_asset_add");
       expect(added.map((c) => c.args)).toEqual([{ chatId: result.current.chatId, name: "Our Logo.png", image: picture }]);
@@ -639,6 +639,62 @@ describe("a Prototype chat's folder put back", () => {
     expect(lastSent()).toBe("and the footer");
   });
 
+  test("canvas comments cannot be sent twice during asset storage", async () => {
+    results.plain_chat_send = done;
+    let finish!: () => void;
+    results.prototype_asset_add = new Promise(resolve => {
+      finish = () => resolve({ name: "shot.png", bytes: 3, width: 2, height: 2 });
+    });
+    const { result } = renderHook(() => usePlainChat());
+    act(() => void result.current.setRole("prototype"));
+    const points = [{ frame: "home", page: "a", selector: "nav", text: "", html: "<nav/>", comment: "Edit" }];
+    const image = { mediaType: "image/png" as const, data: "PNG", width: 2, height: 2 };
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.send("", [{ image, name: "shot.png" }], points); });
+    expect(result.current.busy).toBe(true);
+    await act(async () => result.current.send("", [], points));
+    expect(called("plain_chat_send")).toHaveLength(0);
+    await act(async () => { finish(); await pending; });
+    expect(called("plain_chat_send")).toHaveLength(1);
+    expect(lastSent()).toContain("User comment: Edit");
+    expect(lastSent()).toContain("shot.png");
+  });
+
+  test("canvas comments alone send one note per frame and clear after acceptance", async () => {
+    results.plain_chat_send = done;
+    const { result } = renderHook(() => usePlainChat());
+    act(() => void result.current.setRole("prototype"));
+    const first = { page: "a", frame: "home", source: "components/nav.jsx:4:5", sharedWith: ["menu"], comment: "Wider", selector: "nav", html: "<nav/>", text: "" };
+    const second = { page: "b", frame: "menu", comment: "Bold", selector: "h1", html: "<h1/>", text: "" };
+    const points = [first, second];
+    const accepted: unknown[] = [];
+    const acknowledge = (sent: unknown) => accepted.push(sent);
+    results.prototype_asset_add = new Error("disk full");
+    const picture = { mediaType: "image/png" as const, data: "PNG", width: 2, height: 2 };
+    await act(async () => result.current.send("", [{ image: picture, name: "x.png" }], points, true, acknowledge));
+    expect(accepted).toEqual([]);
+    expect(called("plain_chat_send")).toHaveLength(0);
+    await act(async () => result.current.send("", [], points, true, acknowledge));
+    expect(accepted).toEqual([points]);
+    const sent = lastSent()!;
+    expect(sent.match(/Comment #/g)).toHaveLength(2);
+    expect(sent).toContain("Comment #1 on frame home, element nav");
+    expect(sent).toContain("Source: components/nav.jsx:4:5");
+    expect(sent).toContain("Shared component: edits may also affect frames menu");
+    expect(sent).toContain("<nav/>");
+    expect(sent).toContain("User comment: Wider");
+    expect(sent).toContain("Comment #2 on frame menu, element h1");
+    expect(sent).toContain("<h1/>");
+    expect(sent).toContain("User comment: Bold");
+    expect(sent).toContain("separate line");
+    expect(result.current.turn.blocks[0]).toMatchObject({ canvasComments: [
+      { number: 1, selector: "nav", frame: "home", comment: "Wider" },
+      { number: 2, selector: "h1", frame: "menu", comment: "Bold" },
+    ] });
+    expect(sent).not.toContain("undefined");
+    expect(result.current.turn.blocks[0]).toMatchObject({ text: "#1 home · Wider\n#2 menu · Bold", element: "nav, h1" });
+  });
+
   test("an element pointed at goes to the model with the message, and shows on the bubble by its selector", async () => {
     results.plain_chat_send = done;
     results.prototype_restore = { from: 1, version: 3, before: null };
@@ -652,7 +708,7 @@ describe("a Prototype chat's folder put back", () => {
     });
     const pointed = { page: "index.html", selector: "main > h1", html: "<h1>Coffee</h1>", text: "Coffee" };
     await act(async () => {
-      await result.current.send("make it bigger", [], pointed);
+      await result.current.send("make it bigger", [], [pointed]);
     });
     // What was typed, the element, then the restore — each said once.
     const sent = lastSent();
@@ -868,5 +924,100 @@ describe("deleting a chat", () => {
       removed = await result.current.remove("gone");
     });
     expect(removed).toBe(true);
+  });
+});
+
+describe("a closed tab's session in Chat mode", () => {
+  const done = { status: "done", value: { text: "ok", history: [], todos: [] } };
+  const card = {
+    status: "pendingApproval",
+    value: { history: [], round: 1, budgetUsed: 1, eventSeq: 3, calls: [{ id: "c1", name: "deleteFile", arguments: "{}", requiresConfirmation: true }], todos: [], reads: {} },
+  };
+  const twoChats = async () => {
+    results.chat_load = (args: Record<string, unknown>) => ({ record: { id: args.id, messages: [], blocks: [], role: "assistant", kube: null } });
+    const { result } = renderHook(() => usePlainChat());
+    await act(async () => { await result.current.open("a"); });
+    await act(async () => { await result.current.open("b"); });
+    return result;
+  };
+  const loadsOf = (id: string) => called("chat_load").filter((c) => c.args.id === id).length;
+  /** A kept session is not read again on reopen; a dropped one is. */
+  const survivesDrop = async (result: Awaited<ReturnType<typeof twoChats>>, id: string) => {
+    const before = loadsOf(id);
+    act(() => result.current.drop(id));
+    await act(async () => { await result.current.open(id); });
+    expect(loadsOf(id)).toBe(before);
+  };
+
+  test("a running turn keeps its session", async () => {
+    results.plain_chat_send = () => new Promise(() => {});
+    const result = await twoChats();
+    act(() => { void result.current.send("hi"); });
+    await waitFor(() => expect(result.current.chatActivity["b"]).toBe("running"));
+    await act(async () => { await result.current.open("a"); });
+    await survivesDrop(result, "b");
+  });
+
+  test("a turn waiting on its card keeps its session", async () => {
+    results.plain_chat_send = card;
+    const result = await twoChats();
+    await act(async () => { await result.current.send("delete it"); });
+    expect(result.current.chatActivity["b"]).toBe("awaitingApproval");
+    await act(async () => { await result.current.open("a"); });
+    await survivesDrop(result, "b");
+  });
+
+  test("a fold under way keeps its session", async () => {
+    results.plain_chat_compact = () => new Promise(() => {});
+    const result = await twoChats();
+    act(() => { void result.current.compact(true); });
+    await waitFor(() => expect(result.current.busy).toBe(true));
+    await act(async () => { await result.current.open("a"); });
+    await survivesDrop(result, "b");
+  });
+
+  test("an unwritten save keeps its session", async () => {
+    results.plain_chat_send = done;
+    let saves = 0;
+    // The first save is the chat's own before the turn; the one at rest is held.
+    results.plain_chat_save = () => (saves++ === 0 ? Promise.resolve(null) : new Promise(() => {}));
+    const result = await twoChats();
+    await act(async () => { await result.current.send("hi"); });
+    await waitFor(() => expect(result.current.turn.status).toBe("done"));
+    await act(async () => { await result.current.open("a"); });
+    await survivesDrop(result, "b");
+  });
+
+  test("the saved chat on screen survives a new chat", async () => {
+    const result = await twoChats();
+    const before = loadsOf("b");
+    act(() => result.current.newChat());
+    await act(async () => { await result.current.open("b"); });
+    // Kept, not swept: reopening reads nothing.
+    expect(loadsOf("b")).toBe(before);
+  });
+
+  test("a finished chat survives a new chat", async () => {
+    let release: ((value: unknown) => void) | undefined;
+    results.plain_chat_send = () => new Promise((resolve) => { release = resolve; });
+    const result = await twoChats();
+    act(() => { void result.current.send("hi"); });
+    await waitFor(() => expect(result.current.chatActivity["b"]).toBe("running"));
+    await act(async () => { await result.current.open("a"); });
+    // The turn ends in the background: its chat wears the finished mark.
+    await act(async () => { release?.(done); });
+    await waitFor(() => expect(result.current.chatActivity["b"]).toBe("finished"));
+    act(() => result.current.newChat());
+    // The saved chat is not the empty fresh one the sweep takes.
+    expect(result.current.chatActivity["b"]).toBe("finished");
+    expect(result.current.chatId).toBeNull();
+  });
+
+  test("dropping a background session redraws the sidebar's marks", async () => {
+    const result = await twoChats();
+    await act(async () => { await result.current.open("a"); });
+    const before = result.current;
+    act(() => result.current.drop("b"));
+    expect(result.current).not.toBe(before);
   });
 });

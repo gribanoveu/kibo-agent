@@ -1,6 +1,6 @@
 // Postman's own `pm`, for a collection's scripts (docs/45-http-client.md, decision 8):
 // `postman-sandbox`'s browser bootcode, uvm's bridge and flatted, out of their packages
-// into `src-tauri/postman-sandbox/`, which `infra/postman_sandbox.rs` embeds. The files
+// into `src-tauri/postman-sandbox/`, which `infra/http/postman_sandbox.rs` embeds. The files
 // are kept in Git: `cargo test` runs scripts, and needs no `bun` before it. Run this only
 // to change the version — the packages are devDependencies, reached from here alone.
 //

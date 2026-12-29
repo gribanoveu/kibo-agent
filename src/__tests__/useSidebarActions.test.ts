@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { STAY, useSidebarActions } from "../hooks/useSidebarActions";
+import { STAY, useSidebarActions } from "../hooks/chat/useSidebarActions";
 
 /** The stores as recording doubles: every call in order, every refusal said. */
 function setup(agentMode: boolean, opts: { discard?: boolean; removed?: boolean; fail?: string } = {}) {

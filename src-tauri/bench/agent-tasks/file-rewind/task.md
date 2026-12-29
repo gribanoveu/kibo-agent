@@ -1,0 +1,1 @@
+Change the color in settings.txt to green, keeping the size. Rename draft.txt to published.txt without changing the contents, delete obsolete.txt, and create status.txt containing just the word ready followed by a newline. Leave everything else alone.

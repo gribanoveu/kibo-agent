@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tauri_plugin_updater::{Update, Updater};
 
-use crate::domain::updates::{AvailableUpdate, UpdateError, UpdateSource};
+use crate::domain::ui::updates::{AvailableUpdate, UpdateError, UpdateSource};
 
 /// Builds the configured updater, or says why it cannot — a missing `pubkey`
 /// is the usual reason, and a build of `main` before the key was added.
