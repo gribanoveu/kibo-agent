@@ -1,17 +1,64 @@
 //! OC-25.1 experiment. Recognize a small grammar, never strip a suffix
 //! from arbitrary shell source. Keep the producer's exact spelling.
 use super::native;
-use crate::domain::chat::command_exec::CommandRequest;
+use crate::domain::chat::{command_exec::CommandRequest, command_parser};
+use tree_sitter::Node;
 
-fn parse(line: &str) -> Option<(&str, usize)> {
-    if line.contains(['\n', '\r']) {
+/// Unlike risk assessment, rewriting also requires plain, unquoted spelling.
+/// Inspect every child so assignments, redirects and comments cannot vanish.
+fn words<'a>(line: &'a str, command: Node) -> Option<Vec<&'a str>> {
+    if command.kind() != "command" {
         return None;
     }
-    let (producer, suffix) = line.split_once('|')?;
-    let suffix: Vec<_> = suffix
-        .split([' ', '\t'])
-        .filter(|s| !s.is_empty())
-        .collect();
+    let mut words = Vec::new();
+    for child in command.children(&mut command.walk()) {
+        let text = &line[child.byte_range()];
+        if !matches!(child.kind(), "command_name" | "word" | "number")
+            || command_parser::literal(line, child)?.as_str() != text
+        {
+            return None;
+        }
+        words.push(text);
+    }
+    Some(words)
+}
+
+fn parse(line: &str) -> Option<(&str, usize)> {
+    // The shell and Bash grammar need not agree on invisible separators.
+    if !line
+        .bytes()
+        .all(|c| c.is_ascii_graphic() || matches!(c, b' ' | b'\t'))
+    {
+        return None;
+    }
+    let tree = command_parser::parse(line)?;
+    let root = tree.root_node();
+    if root.has_error() || root.child_count() != 1 {
+        return None;
+    }
+    let pipeline = root.child(0)?;
+    if pipeline.kind() != "pipeline"
+        || pipeline.child_count() != 3
+        || pipeline.child(1)?.kind() != "|"
+    {
+        return None;
+    }
+    let left = pipeline.child(0)?;
+    let command = match left.kind() {
+        "command" => left,
+        "redirected_statement" if left.child_count() == 2 => {
+            let redirect = left.child(1)?;
+            if redirect.kind() != "file_redirect"
+                || &line[redirect.byte_range()] != "2>&1"
+                || !line[..redirect.start_byte()].ends_with([' ', '\t'])
+            {
+                return None;
+            }
+            left.child(0)?
+        }
+        _ => return None,
+    };
+    let suffix = words(line, pipeline.child(2)?)?;
     let count = match suffix.as_slice() {
         ["tail", "-n", n] => *n,
         ["tail", arg] => arg.strip_prefix("-n").or_else(|| arg.strip_prefix('-'))?,
@@ -21,18 +68,9 @@ fn parse(line: &str) -> Option<(&str, usize)> {
         return None;
     }
     let count = count.parse::<usize>().ok()?;
-    let producer = producer.trim_end_matches([' ', '\t']);
-    let plain = producer
-        .strip_suffix("2>&1")
-        .filter(|s| s.ends_with([' ', '\t']))
-        .unwrap_or(producer);
-    if !plain
-        .bytes()
-        .all(|c| c.is_ascii_alphanumeric() || b" ./_-\t".contains(&c))
-    {
-        return None;
-    }
-    let words: Vec<_> = plain.split_ascii_whitespace().collect();
+    let producer = &line[..left.end_byte()];
+    let plain = &line[command.byte_range()];
+    let words = words(line, command)?;
     let supported = match words.as_slice() {
         ["cargo", "test" | "build" | "check", args @ ..]
         | ["cargo", "nextest", "run", args @ ..] => args.iter().all(|a| {
@@ -98,6 +136,7 @@ fn tail_only_rewrites_known_foreground_checks() {
     for line in [
         "mvn -o verify -q 2>&1 | tail -60",
         "cargo test | tail -60",
+        "  cargo\ttest 2>&1|tail -n 10  ",
         "cargo nextest run --no-fail-fast 2>&1|tail -n 20",
         "vitest run | tail -n40",
         "mvn -o -q verify 2>&1 | tail -60",
@@ -131,6 +170,23 @@ fn tail_only_rewrites_known_foreground_checks() {
     }
     for line in [
         "git log | tail -10",
+        "cargo test |& tail -10",
+        "cargo test && echo ok | tail -10",
+        "cargo test | tail -10;",
+        "cargo test | tail -10 &",
+        "cargo test | tail -10 # ignore",
+        "cargo test | tail -10 >file",
+        "cargo test 2>&1 2>&1 | tail -10",
+        "cargo test | tail -n $N",
+        "cargo test | tail -n $(echo 10)",
+        "cargo test | tail -n '10'",
+        "cargo 'test' | tail -10",
+        "FOO=x cargo test | tail -10",
+        "(cargo test) | tail -10",
+        "cargo test | tail -10 |",
+        "cargo test | tail -10 &&",
+        "cargo test | tail -10\n",
+        "cargo test | tail -10\0",
         "mvn deploy | tail -30",
         "mvn verify deploy -q | tail -50",
         "mvn verify | grep FAIL | head -40",
