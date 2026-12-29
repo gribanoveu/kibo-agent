@@ -1,5 +1,5 @@
 //! OC-25. Test builds only. Vary the spelling and guidance independently,
-//! keeping the default, execution and output filter identical across variants.
+//! except Tail, which varies only execution and fallback rendering.
 use crate::domain::chat::command_exec::CommandRequest;
 use crate::domain::llm::llm::LlmToolDefinition;
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,7 @@ pub(crate) enum Variant {
     FlagHint,
     Tool,
     System,
+    Tail,
 }
 
 thread_local! {
@@ -31,6 +32,7 @@ impl Variant {
             Some("flag-hint") => Self::FlagHint,
             Some("tool") => Self::Tool,
             Some("system") => Self::System,
+            Some("tail") => Self::Tail,
             Some(other) => panic!("unknown AGENT_BENCH_COMMAND: {other}"),
         }
     }
@@ -91,6 +93,7 @@ fn command_experiment_changes_only_the_requested_schema_dimensions() {
         Variant::FlagHint,
         Variant::Tool,
         Variant::System,
+        Variant::Tail,
     ] {
         VARIANT.set(variant);
         let definition = definition_of(ToolName::RunCommand).unwrap();

@@ -40,11 +40,27 @@ pub(crate) fn render(
     } else {
         (&output.stdout, &output.stderr)
     };
+    let fallback = |original: String| {
+        #[cfg(test)]
+        if let Some(tail) = command_filter::tail::fallback(request, stdout)
+            .filter(|_| output.full_output.is_some())
+        {
+            let (stdout, cut) = truncate_output(tail, MAX_OUTPUT_CHARS);
+            let result = CommandOutput {
+                stdout,
+                truncated: cut || output.truncated,
+                ..output.clone()
+            };
+            let short = preview.then(|| command_preview::preview(&result)).flatten();
+            return model_text::command(short.as_ref().unwrap_or(&result), Some("tail"));
+        }
+        original
+    };
     let Some(filtered) = command_filter::filter(&request.command, stdout, stderr, exit) else {
-        return original;
+        return fallback(original);
     };
     if filtered.stdout == *stdout && filtered.stderr == *stderr {
-        return original;
+        return fallback(original);
     }
 
     // Always truncate *after* filtering. Never save a filtered stream as the
@@ -73,7 +89,7 @@ pub(crate) fn render(
             render_at(&path.to_string_lossy())
         }),
     }
-    .unwrap_or(original)
+    .unwrap_or_else(|| fallback(original))
 }
 
 #[cfg(test)]
@@ -104,6 +120,33 @@ mod tests {
 
     fn logs() -> PathBuf {
         crate::infra::app_dir::dir().unwrap().join("command-output")
+    }
+
+    #[test]
+    fn tail_uses_full_stream_for_filter_then_falls_back_to_requested_lines() {
+        let request = CommandRequest {
+            original_command: Some("cargo test | tail -2".into()),
+            ..request()
+        };
+        let mut output = result(100);
+        output.full_output = Some("report.log".into());
+        for preview in [true, false] {
+            let text = render(&output, Some(&request), None, preview, true);
+            assert!(text.contains("Compressed by cargo-test."), "{text}");
+        }
+        output.exit_code = Some(1);
+        output.truncated = true;
+        output.stdout = "bounded preview".into();
+        for ending in ["", "\n"] {
+            let complete = CommandStreams {
+                stdout: format!("hidden\nα\nβ{ending}"),
+                stderr: output.stderr.clone(),
+            };
+            let text = render(&output, Some(&request), Some(&complete), true, true);
+            assert!(text.contains("Exit code 1") && text.contains("Compressed by tail."));
+            assert!(text.contains("stdout:\nα\nβ\nstderr:\nwarning:"));
+            assert!(!text.contains("hidden") && text.contains("Complete output: report.log"));
+        }
     }
 
     #[test]

@@ -678,3 +678,38 @@ fn prepared_command_checks_wrapped_calls_and_honours_bypasses_before_approval() 
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn tail_experiment_approves_the_producer_and_returns_its_exit_code_on_resume() {
+    use crate::services::agents::ai_tools::command_experiment::{Variant, VARIANT};
+    use std::os::unix::fs::PermissionsExt;
+    crate::testing::with_app_dir("tail-turn", || {
+        VARIANT.set(Variant::Tail);
+        let actual = "./node_modules/.bin/vitest run 2>&1";
+        let original = format!("{actual} | tail -1");
+        let args = serde_json::json!({"command":original}).to_string();
+        let mut h = harness("tail-command", vec![asks(vec![wants("t", "runCommand", &args)]), text("done")]);
+        h.approval = asking();
+        h.features = Features::from_settings(&Default::default());
+        let bin = h.root.join("node_modules/.bin/vitest");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::write(&bin, "#!/bin/sh\necho \"$*\" >> attempts\necho first\necho last >&2\nexit 7\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let result = h.run(|turn| stream(turn, vec![LlmMessage::user("test")], vec![])).unwrap();
+        let ChatStreamOutcome::PendingApproval(pending) = result else { panic!("expected approval") };
+        let shown: serde_json::Value = serde_json::from_str(&pending.calls[0].arguments).unwrap();
+        assert_eq!(shown["command"], actual);
+        assert_eq!(shown["originalCommand"], original);
+        assert!(!h.root.join("attempts").exists());
+        h.run(|turn| resume(turn, pending, vec![ToolCallDecision {
+            id: "t".into(), approved: true, reason: None,
+        }])).unwrap();
+        assert_eq!(std::fs::read_to_string(h.root.join("attempts")).unwrap(), "run\n");
+        let said = tool_contents(&h.provider.requests()[1]).pop().unwrap();
+        assert!(said.contains("Exit code 7") && said.contains("stdout:\nlast"), "{said}");
+        assert!(!said.contains("first") && said.contains("Complete output:"));
+        assert!(said.contains(&format!("Executed by Kibo: {actual}")));
+        VARIANT.set(Variant::Control);
+    });
+}

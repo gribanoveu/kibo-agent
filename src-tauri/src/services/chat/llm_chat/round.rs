@@ -511,7 +511,17 @@ fn prepare_command(turn: &Turn, requested: &LlmToolCall) -> Result<LlmToolCall, 
     let enabled = turn
         .features
         .is_on(crate::domain::ui::features::Feature::CommandCompression);
-    let Some(command) = command_filter::prepare(&request, enabled) else {
+    let prepared = command_filter::prepare(&request, enabled);
+    #[cfg(test)]
+    let prepared = prepared.or_else(|| {
+        use crate::services::agents::ai_tools::command_experiment::{Variant, VARIANT};
+        if VARIANT.get() == Variant::Tail && turn.shell.program == "/bin/sh" {
+            command_filter::tail::prepare(&request, enabled)
+        } else {
+            None
+        }
+    });
+    let Some(command) = prepared else {
         return Ok(requested.clone());
     };
     // Never rewrite leniently parsed arguments with trailing noise.

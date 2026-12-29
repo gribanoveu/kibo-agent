@@ -269,7 +269,7 @@ are available only in the bench test build.
 In each JSONL row, check `commandVariant` and `commandChoices` alongside
 `trace`. The trace uses normalized `raw`. The choices record the exposed
 boolean after schema repair, with null for no explicit boolean. A prepared
-command gained a reporter flag. This alone does not measure output savings.
+command gained a reporter flag or had its terminal tail removed in OC-25.1. This alone does not measure output savings.
 Check `measurements.firstBytes`, task success, rounds, tool errors and tokens.
 
 Count build/test commands separately from log inspection. The pipe markers
@@ -278,6 +278,23 @@ truncation tools and direct invocations of head or tail in the trace. Count
 a flag used together with a pipe separately from a flag used on its own.
 Report the fraction of tasks with a pipeline on the first verification as
 well as the fraction of piped checks across all attempts.
+
+### OC-25.1 terminal tail experiment
+
+Run the loop above with `control tail` on Unix. Both variants use the
+same tool schema and prompt. In `tail`, before approval, Kibo can replace
+a simple foreground check ending in `| tail -N`, `| tail -n N` or
+`| tail -nN` with its producer, retaining optional final `2>&1`.
+See [the exact allowlist](../../src/domain/chat/command_filter/tail.rs).
+Only the test binary enables this behavior. The result reports the
+producer's exit code. When semantic compression cannot shorten the normal
+reply, the requested last N stdout lines are used if the log is available.
+Normal stream and preview limits still apply.
+
+Compare `originalCommand` and `command` in the same trace entry. Check
+the failure details in the final answer independently of the hidden tests.
+A smaller reply alone cannot distinguish a semantic filter from the
+last-lines fallback.
 
 ### OC-25 reasoning and verification
 
