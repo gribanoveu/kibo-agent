@@ -7,6 +7,7 @@ import { KubeSettings } from "../pages/kube/KubeSettings";
 import { WebSearchSettings } from "./WebSearchSettings";
 import { CodeHostServers } from "../workspace/git/CodeHostServers";
 import { ShellSettings } from "./ShellSettings";
+import { LayoutCorrectionSettings } from "./LayoutCorrectionSettings";
 import { UsagePane } from "../usage/UsageHeatmap";
 import { DataPolicy } from "./DataPolicy";
 import { ItemList } from "../ui/ItemList";
@@ -264,6 +265,7 @@ export function Settings({
                 ))}
               </div>
             </div>
+            <LayoutCorrectionSettings />
           </>
         )}
 

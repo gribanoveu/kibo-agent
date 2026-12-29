@@ -374,7 +374,6 @@ function FeatureDetails({
   error,
   onSet,
   onSetTools,
-  onSetLayoutSwitch,
   onDeleteData,
   onClose,
 }: {
@@ -384,7 +383,6 @@ function FeatureDetails({
   error: string | null;
   onSet: (id: string, on: boolean) => void;
   onSetTools: (on: boolean) => void;
-  onSetLayoutSwitch: (on: boolean) => void;
   onDeleteData: (id: string) => void;
   onClose: () => void;
 }) {
@@ -465,12 +463,6 @@ function FeatureDetails({
                 {t("ui.feature.delete_data")}
               </button>
             </div>
-          )}
-          {feature.id === "layout-correction" && feature.layoutSwitchSupported && (
-            <label className="catalog-detail-switch">
-              <span>{t("ui.feature.layout_switch")}</span>
-              <Switch label={t("ui.feature.layout_switch")} on={feature.layoutSwitchOn} onChange={onSetLayoutSwitch} />
-            </label>
           )}
           {/* Its long text and the facts about the build: read when wanted, out of the
               way of the switch above. */}
@@ -875,7 +867,6 @@ export function CatalogPage({ item }: PageContext) {
             error={features.error}
             onSet={(id, on) => void features.set(id, on)}
             onSetTools={(on) => void features.setTools(shownFeature.id, on)}
-            onSetLayoutSwitch={(on) => void features.setLayoutSwitch(on)}
             onDeleteData={(id) => void features.deleteData(id)}
             onClose={() => setOpenFeature(null)}
           />

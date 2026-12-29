@@ -94,7 +94,7 @@ pub fn set_tools(id: &str, on: bool) -> Result<(), FeatureError> {
 
 /// Whether Fix also selects the corrected text's dominant system keyboard layout.
 pub fn set_layout_switch(on: bool) -> Result<(), FeatureError> {
-    settings_store::update(|s| s.layout_correction_switch = on)?;
+    settings_store::update(|s| s.layout_correction_switch_off = !on)?;
     Ok(())
 }
 
@@ -152,7 +152,7 @@ fn views(settings: &AppSettings, app_dir: Option<&Path>) -> Vec<FeatureView> {
                 always_on: manifest.always_on,
                 tools,
                 tools_on: manifest.always_on || settings.feature_tools.is_enabled(manifest.id),
-                layout_switch_on: settings.layout_correction_switch,
+                layout_switch_on: settings.layout_correction_switch(),
                 layout_switch_supported: crate::infra::keyboard_layout::SUPPORTED,
                 places: places(manifest.tools),
                 data: manifest.data.map(|file| format!("~/.kibo/{file}")),
@@ -208,14 +208,14 @@ mod tests {
         assert!(on[0].on && on[0].has_data);
     }
 
-    /// Voice memory is a switch inside Meeting notes, not a card of its own.
+    /// Meeting notes is always on and has no card, so Remember voices is a card of its own.
     #[test]
-    fn voice_memory_is_a_setting_of_meeting_notes() {
+    fn voice_memory_has_its_own_card() {
         let plain = views(&AppSettings::default(), None);
         let view = |id: &str| plain.iter().find(|v| v.id == id).unwrap();
-        assert_eq!(view("voice-memory").within.as_deref(), Some("meeting-notes"));
-        assert_eq!(view("meeting-notes").within, None);
-        assert_eq!(plain.iter().filter(|v| v.within.is_some()).map(|v| v.id.as_str()).collect::<Vec<_>>(), ["voice-memory"]);
+        assert_eq!(view("voice-memory").within, None);
+        assert!(!view("voice-memory").default_on && !view("voice-memory").on, "still off until chosen");
+        assert!(plain.iter().all(|v| v.within.is_none()), "no switch left inside a panel without a card");
     }
 
     /// The features of the app's own are on for everyone, and a choice to turn
@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn the_always_on_features_are_on_and_refuse_a_choice() {
         crate::testing::with_app_dir("features-always-on", || {
-            for id in ["board", "deepseek-api", "pull-requests", "opencode-go"] {
+            for id in ["board", "deepseek-api", "meeting-notes", "voice-input", "layout-correction", "pull-requests", "opencode-go"] {
                 assert!(set(id, false).unwrap_err().to_string().contains("always on"), "{id}");
                 assert!(set_tools(id, false).unwrap_err().to_string().contains("always on"), "{id}");
                 let one = list().into_iter().find(|f| f.id == id).unwrap();
@@ -246,7 +246,7 @@ mod tests {
             assert!(enabled().offers(ToolName::PullRequestStatus), "the stored opt-out does not keep its tools");
             assert!(enabled().offers(ToolName::DeepseekSearch), "the stored opt-out does not keep its tools");
             let kept = list();
-            assert!(kept.iter().filter(|f| ["board", "pull-requests", "deepseek-api", "opencode-go"].contains(&f.id.as_str())).all(|f| f.tools_on));
+            assert!(kept.iter().filter(|f| ["board", "meeting-notes", "voice-input", "layout-correction", "pull-requests", "deepseek-api", "opencode-go"].contains(&f.id.as_str())).all(|f| f.tools_on));
         });
     }
 
@@ -318,14 +318,14 @@ mod tests {
     }
 
     #[test]
-    fn the_layout_switch_is_off_until_chosen_and_its_choice_is_saved() {
+    fn the_layout_switch_is_on_until_chosen_and_its_choice_is_saved() {
         crate::testing::with_app_dir("features-layout-switch", || {
             let current = || list().into_iter().find(|f| f.id == "layout-correction").unwrap();
+            assert!(current().layout_switch_on, "on until chosen");
+            set_layout_switch(false).unwrap();
             assert!(!current().layout_switch_on);
             set_layout_switch(true).unwrap();
             assert!(current().layout_switch_on);
-            set_layout_switch(false).unwrap();
-            assert!(!current().layout_switch_on);
         });
     }
 
@@ -356,10 +356,15 @@ mod tests {
             assert!(set("board", false).unwrap_err().to_string().contains("always on"));
             assert!(delete_data("board").unwrap_err().contains("turn Board off"), "always on, so nothing is deleted through the Catalog");
 
+            std::fs::create_dir_all(dir.join("http")).unwrap();
+            std::fs::write(dir.join("http").join("a.json"), "{}").unwrap();
+            delete_data("http-client").unwrap();
+            assert!(!dir.join("http").exists(), "a folder goes with what is in it");
+            // Meeting notes is always on: its data is not deleted through the Catalog either.
             std::fs::create_dir_all(dir.join("meetings")).unwrap();
-            std::fs::write(dir.join("meetings").join("a.json"), "{}").unwrap();
-            delete_data("meeting-notes").unwrap();
-            assert!(!dir.join("meetings").exists(), "a folder goes with what is in it");
+            assert!(delete_data("meeting-notes").unwrap_err().contains("turn Meeting notes off"));
+            assert!(dir.join("meetings").exists());
+            std::fs::remove_dir_all(dir.join("meetings")).unwrap();
 
             // Through the book's lock: not while a change to it is under way.
             std::fs::write(dir.join("voices.json"), "{}").unwrap();
