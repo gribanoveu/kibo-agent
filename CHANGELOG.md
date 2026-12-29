@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-29 Agent mode can run without a project folder: each such chat works in its own session folder under `agent-chats/` and is listed in a «No folder» section below open projects, with Ask/Auto approvals, file changes, background commands and Rewind of its own folder, «Open working folder» in Finder, and its folder removed when the chat is deleted — while open projects stay open and unmixed with it.
 - 2026-12-28 MongoDB: an open collection's title and tab name can be selected and copied.
 - 2026-12-28 File viewer: text in a file's Preview tab (rendered Markdown or AsciiDoc) can be selected and copied.
 - 2026-12-28 Kafka: topic names in the topic list and in an open topic's heading can be selected and copied.
