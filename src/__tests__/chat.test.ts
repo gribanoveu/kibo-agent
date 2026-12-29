@@ -238,6 +238,12 @@ describe("saved chats", () => {
     expect(calls[1]).toEqual({ command: "chat_list", args: { workspace: null } });
   });
 
+  test("folderless chats are asked without sending any folder path", async () => {
+    invokeResult = [];
+    expect(await savedChats.listFolderlessChats()).toEqual([]);
+    expect(calls).toEqual([{ command: "chat_list_folderless", args: {} }]);
+  });
+
   test("pinning sends the id and the value it was given", async () => {
     await savedChats.setChatPinned("c1", true);
     await savedChats.setChatPinned("c1", false);
@@ -276,6 +282,7 @@ describe("saved chats", () => {
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
     try {
       expect(await savedChats.listChats()).toEqual([]);
+      expect(await savedChats.listFolderlessChats()).toEqual([]);
       expect(calls).toEqual([]);
     } finally {
       (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = internals;

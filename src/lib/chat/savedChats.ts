@@ -82,6 +82,12 @@ export async function listChats(workspace: string | null): Promise<ChatSummary[]
   return invoke<ChatSummary[]>("chat_list", { workspace });
 }
 
+/** Folderless chats (`<app_dir>/agent-chats/<id>`), in the sidebar's order; outside the app, an empty list like `listChats`. */
+export async function listFolderlessChats(): Promise<ChatSummary[]> {
+  if (!inTauri()) return [];
+  return invoke<ChatSummary[]>("chat_list_folderless", {});
+}
+
 export async function loadChat(id: string): Promise<LoadedChat> {
   requireBackend();
   return invoke<LoadedChat>("chat_load", { id });

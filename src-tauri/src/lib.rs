@@ -428,6 +428,7 @@ pub fn run() {
             commands::chat::plain_chat::plain_chat_context_usage,
             commands::chat::plain_chat::plain_chat_compact,
             commands::chat::chat_history::chat_list,
+            commands::chat::chat_history::chat_list_folderless,
             commands::chat::chat_history::chat_load,
             commands::chat::chat_history::chat_save,
             commands::chat::chat_history::chat_journal_blocks,

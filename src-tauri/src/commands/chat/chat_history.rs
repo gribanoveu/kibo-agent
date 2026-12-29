@@ -37,6 +37,18 @@ pub async fn chat_list(
     blocking(move || chat_store::list(&workspace.display().to_string())).await
 }
 
+/// Folderless chats (direct children of `<app_dir>/agent-chats`) in the
+/// sidebar's order. Takes no folder from the window: the store's own root
+/// decides what belongs here.
+#[tauri::command]
+pub async fn chat_list_folderless() -> Result<Vec<ChatSummary>, UiError> {
+    blocking(|| {
+        let root = crate::infra::stores::agent_chat_dir::root_dir().map_err(UiError::from)?;
+        chat_store::list_folderless(&root).map_err(UiError::from)
+    })
+    .await
+}
+
 /// One conversation, restored. A turn that died with the app left its
 /// journal: with no turn of this chat running, the journal is replayed over
 /// the record and saved back at once (`services::chat::chat_recovery`). A turn that
@@ -404,6 +416,25 @@ mod tests {
     use crate::domain::chat::turn::PausedTurn;
     use crate::testing::temp_dir;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn chat_list_folderless_reads_the_session_root_without_a_window_folder() {
+        crate::testing::with_app_dir("cmd-chat-list-folderless", || {
+            let root = crate::infra::stores::agent_chat_dir::root_dir().unwrap();
+            let direct = root.join("s-one");
+            let nested = root.join("nest").join("s-deep");
+            for (id, ws) in [
+                ("s-one", direct.display().to_string()),
+                ("s-deep", nested.display().to_string()),
+                ("p-proj", "/repo".to_string()),
+            ] {
+                chat_store::save(id, &ws, &[LlmMessage::user("hi")], &serde_json::json!([{ "kind": "user", "id": "u0", "text": "hi" }]), &[], None, None, None).unwrap();
+            }
+
+            let listed = tauri::async_runtime::block_on(chat_list_folderless()).unwrap();
+            assert_eq!(listed.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["s-one"]);
+        });
+    }
 
     /// A card waiting for its answer: the checkpoint a pause leaves in the
     /// chat's handle, with the turn its resume goes on writing.
