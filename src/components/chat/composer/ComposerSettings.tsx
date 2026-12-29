@@ -54,6 +54,7 @@ export function ComposerPanel({
   summary,
   className,
   left,
+  onOpen,
   children,
 }: {
   title: string;
@@ -62,6 +63,8 @@ export function ComposerPanel({
   className: string;
   /** Hangs from the box's left corner, for a button on the left of the line. */
   left?: boolean;
+  /** Called each time the button opens the panel (not when it closes). */
+  onOpen?: () => void;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -92,7 +95,10 @@ export function ComposerPanel({
         title={title}
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen(!open);
+        }}
       >
         <span className="composer-settings-summary">{summary}</span>
         <ChevronDown className="composer-settings-chev" size={10} />
@@ -114,7 +120,7 @@ type Props = {
   onEffort: (effort: string | null) => void;
   /** Asks the providers what they serve; called when the model menu opens. */
   onLoadModels: () => void;
-  /** Mid-turn the history is the turn's: the provider's meter waits for the answer. */
+  /** Mid-turn automatic meter reads wait for the answer; opening the panel still refreshes. */
   running: boolean;
   /** The folder's index, at the panel's end: read, not set. */
   status?: ReactNode;
@@ -126,7 +132,7 @@ type Props = {
  *  (`docs/88-go-allowance.md`) and stands as rows beside the model. */
 export function ComposerSettings({ models, onModel, onEffort, onLoadModels, running, status }: Props) {
   useT();
-  const { meter, error } = useProviderMeter(models.current?.providerId ?? null, running);
+  const { meter, error, refresh } = useProviderMeter(models.current?.providerId ?? null, running);
   const effort = models.effort ?? "";
   // The levels on offer, a level typed by hand in Settings included as one more
   // pill; the line under the box says the chosen one's words.
@@ -147,6 +153,7 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, runn
   return (
     <ComposerPanel
       title={t("ui.composer.panel.title")}
+      onOpen={refresh}
       className="composer-settings"
       summary={
         <>

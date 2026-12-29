@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   allowanceRows,
   balanceText,
@@ -17,11 +17,13 @@ import {
 
 let answer: Meter | null | Error;
 let asked: unknown[] = [];
+let hold: ((id: string) => Promise<Meter | null>) | null = null;
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: Record<string, unknown>) => {
     if (command !== "provider_meter") return Promise.resolve(null);
     asked.push(args?.id);
+    if (hold) return hold(String(args?.id));
     return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
   },
   transformCallback: (callback: unknown) => callback,
@@ -84,6 +86,7 @@ const openPanel = () => fireEvent.click(screen.getByTitle("Model and thinking"))
 
 beforeEach(() => {
   asked = [];
+  hold = null;
   answer = balance("110.00");
 });
 
@@ -118,17 +121,19 @@ describe("ProviderMeterRows", () => {
     const view = panel();
     await settle();
     openPanel();
+    await settle();
     expect(screen.getByText("¥110.00")).toBeTruthy();
+    const reads = asked.length; // mount and opening the panel have both read
 
     answer = balance("109.50");
     view.rerenderPanel(true);
     await settle();
-    expect(asked).toHaveLength(1);
+    expect(asked).toHaveLength(reads);
     expect(screen.getByText("¥110.00")).toBeTruthy();
 
     view.rerenderPanel(false);
     await settle();
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(reads + 1);
     expect(screen.getByText("¥109.50")).toBeTruthy();
   });
 
@@ -248,6 +253,86 @@ describe("ProviderMeterRows", () => {
     expect(row.textContent).toContain("Provider limit");
     // The reason is reachable from the keyboard: an ⓘ beside the name carries it.
     expect(screen.getByRole("button", { name: "More info" })).toBeTruthy();
+  });
+
+  test("re-reads the meter every time the panel opens, even mid-turn, and not on close", async () => {
+    const view = panel();
+    await settle();
+    expect(asked).toEqual(["go"]); // mount
+
+    // Opening asks again although neither provider nor turn changed.
+    openPanel();
+    await settle();
+    expect(asked).toEqual(["go", "go"]);
+
+    // Closing the panel does not ask.
+    fireEvent.click(screen.getByTitle("Model and thinking"));
+    answer = balance("95.00");
+    await settle();
+    expect(asked).toEqual(["go", "go"]);
+    expect(screen.queryByText("¥95.00")).toBeNull();
+
+    // Reopening brings the window's new figures, and opening mid-turn asks too.
+    openPanel();
+    await waitFor(() => expect(screen.getByText("¥95.00")).toBeTruthy());
+    fireEvent.click(screen.getByTitle("Model and thinking"));
+    view.rerenderPanel(true);
+    answer = balance("90.00");
+    openPanel();
+    await waitFor(() => expect(screen.getByText("¥90.00")).toBeTruthy());
+    expect(asked).toEqual(["go", "go", "go", "go"]);
+  });
+
+  test("switching the provider mid-turn never leaves the old provider's quota or error on screen", async () => {
+    answer = allowance();
+    const view = panel();
+    await settle();
+    openPanel();
+    await settle();
+    expect(screen.getByRole("group", { name: "Quota remaining" })).toBeTruthy();
+    const reads = asked.length;
+
+    // Mid-turn nothing new is read — and Go's windows are gone for DeepSeek at once.
+    view.rerenderPanel(true, "ds");
+    expect(asked).toHaveLength(reads);
+    expect(screen.queryByRole("group", { name: "Quota remaining" })).toBeNull();
+
+    // An error read for one provider is hidden the moment another provider is chosen.
+    answer = new Error("403 Forbidden");
+    view.rerenderPanel(false, "ds");
+    await waitFor(() => expect(screen.getByTitle("Provider limit: 403 Forbidden")).toBeTruthy());
+    view.rerenderPanel(true, "go");
+    expect(screen.queryByTitle("Provider limit: 403 Forbidden")).toBeNull();
+    expect(asked).toHaveLength(reads + 1);
+  });
+
+  test("a read already under way still lands when a turn starts before it answers", async () => {
+    const view = panel();
+    await settle();
+    openPanel();
+    await settle();
+
+    let release!: (m: Meter) => void;
+    hold = () =>
+      new Promise<Meter>((resolve) => {
+        release = resolve;
+      });
+    view.rerenderPanel(false, "ds");
+    const dsReads = () => asked.filter((id) => id === "ds").length;
+    expect(dsReads()).toBe(1);
+
+    // The turn starts before the provider's answer arrives; the read is not aborted.
+    view.rerenderPanel(true, "ds");
+    expect(dsReads()).toBe(1);
+    act(() => release(balance("77.00")));
+    await waitFor(() => expect(screen.getByText("¥77.00")).toBeTruthy());
+
+    // The turn end still brings a fresh read of its own.
+    hold = null;
+    answer = balance("76.00");
+    view.rerenderPanel(false, "ds");
+    await waitFor(() => expect(screen.getByText("¥76.00")).toBeTruthy());
+    expect(dsReads()).toBe(2);
   });
 
   test("nothing is read without a provider", async () => {
