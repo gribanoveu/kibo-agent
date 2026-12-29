@@ -116,6 +116,10 @@ type Session = {
    * while a folder opens. Unused once the chat is saved — its record says.
    */
   folder: string | null;
+  /** Works in its own session directory instead of a project folder. Fixed
+      when the first turn starts (or picked on a draft); never moves a started
+      chat between project and folderless. */
+  folderless: boolean;
   /** The provider and model this chat speaks with — its own pin; `null` until
    * the first save stamps it, and for chats saved before pins existed. */
   chatModel: ChatModel | null;
@@ -184,6 +188,7 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   writeTail: Promise.resolve(),
   finished: false,
   folder: null,
+  folderless: false,
   chatModel: null,
   pausedTurnId: null,
   stale: false,
@@ -230,12 +235,19 @@ export function useAgentTurn({
   agentPrompt = "variant-1",
   providerModels = {},
   folder = null,
+  folderless = false,
+  folderlessIds = [],
   onSaved,
   onGiveBack,
   spentShown = false,
 }: {
   /** The folder the window shows — where a new chat's message is typed. */
   folder?: string | null;
+  /** Whether a new draft is folderless even with a project folder open. */
+  folderless?: boolean;
+  /** Ids listed in the sidebar's folderless section: an opened one of these
+   * keeps `session.folderless` true from the moment it opens. */
+  folderlessIds?: readonly string[];
   /** The global model choice — its pair is what the first save stamps a new
    * chat with, and its provider answers when the chat has no pin yet. */
   choice?: ModelChoice | null;
@@ -267,6 +279,10 @@ export function useAgentTurn({
   providerModelsRef.current = providerModels;
   const folderRef = useRef(folder);
   folderRef.current = folder;
+  const folderlessRef = useRef(folderless);
+  folderlessRef.current = folderless;
+  const folderlessIdsRef = useRef(folderlessIds);
+  folderlessIdsRef.current = folderlessIds;
 
   // Background deltas need no render of the chat on screen. A status change
   // does: it is what the sidebar's per-chat indicator is derived from.
@@ -463,7 +479,9 @@ export function useAgentTurn({
           snapshot.todos,
           snapshot.plan,
           snapshot.branchedFrom,
-          snapshot.folder,
+          snapshot.folderless ? null : snapshot.folder,
+          null,
+          snapshot.folderless,
         )
           .then(() => {
             savedRef.current?.();
@@ -503,7 +521,7 @@ export function useAgentTurn({
       }
       trackWrite(
         session,
-        (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, snapshot.plan, snapshot.branchedFrom, snapshot.folder, turnId)
+        (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, snapshot.plan, snapshot.branchedFrom, snapshot.folderless ? null : snapshot.folder, turnId, snapshot.folderless)
           .then(() => savedRef.current?.())
           .catch((e) => {
             session.error = errorText(e);
@@ -518,7 +536,7 @@ export function useAgentTurn({
   const refreshContext = useCallback(
     (session: Session) => {
       const request = ++session.contextRequest;
-      contextUsage(session.key, session.history).then(
+      contextUsage(session.key, session.history, session.folderless).then(
         (context) => {
           if (request !== session.contextRequest) return;
           session.context = context;
@@ -581,7 +599,7 @@ export function useAgentTurn({
         setTurn(session, (state) => compactionEnded(state, result));
       };
       try {
-        const shorter = await compactHistory(session.history, force, id, session.key);
+        const shorter = await compactHistory(session.history, force, id, session.key, session.folderless);
         end(shorter && { folded: shorter.folded });
         if (!shorter) return null;
         session.history = shorter.history;
@@ -648,6 +666,12 @@ export function useAgentTurn({
       // A note the last turn never read is that turn's: it goes back to the
       // chat before this one takes the queue.
       handBackEnded(session);
+      // Folderless is fixed on the first turn and stays for every later one:
+      // opening a folder mid-turn must not move this chat under it.
+      if (session.chatId === null) {
+        session.folderless ||= folderlessRef.current || folderRef.current === null;
+        session.folder = session.folderless ? null : (session.folder ?? folderRef.current);
+      }
       session.error = null;
       session.turnFailed = false;
       const answered = session.journaled;
@@ -663,12 +687,9 @@ export function useAgentTurn({
       const id = mint(session, "turn");
       session.currentTurn = id;
       session.lastTurn = { id, user: trimmed };
-      // Where a new chat is typed is where it lives (F-8): taken now, with the
-      // window still on that folder.
-      if (session.chatId === null) session.folder ??= folderRef.current;
       try {
         await listen(session, id);
-        finish(session, await startChat(id, session.key, session.history, session.todos, session.plan, session.folder));
+        finish(session, await startChat(id, session.key, session.history, session.todos, session.plan, session.folderless ? null : session.folder, session.folderless));
       } catch (e) {
         const refused = isChanged(e);
         session.stale ||= refused;
@@ -742,6 +763,38 @@ export function useAgentTurn({
     [stop],
   );
 
+  /** Marks the current unsaved draft folderless (or back to a folder's)
+      before its first message; saved sessions never take this and answer
+      `false`, as they do when the draft was refused. */
+  const setDraftFolderless = useCallback(
+    (next: boolean): boolean => {
+      const session = active.current;
+      if (session.chatId !== null) return false;
+      if (session.folderless !== next) {
+        session.folderless = next;
+        if (next) session.folder = null;
+        changed(session, true);
+      }
+      return true;
+    },
+    [changed],
+  );
+
+  // `folderlessIds` is read from the sidebar's list and can land after a chat
+  // was already opened or adopted in the background; every cached session
+  // listed there works without a project folder, never with an old folder.
+  useEffect(() => {
+    if (folderlessIds.length === 0) return;
+    const listed = new Set(folderlessIds);
+    for (const session of sessions.current.values()) {
+      if (session.chatId !== null && listed.has(session.chatId) && !session.folderless) {
+        session.folderless = true;
+        session.folder = null;
+        changed(session);
+      }
+    }
+  }, [folderlessIds, changed]);
+
   const reset = useCallback(() => {
     active.current.journaled = null;
     // An empty fresh chat left behind — by "+" or a folder switch — has no
@@ -766,6 +819,10 @@ export function useAgentTurn({
       const request = ++openRequest.current;
       const existing = sessions.current.get(id);
       if (existing && !existing.stale) {
+        if (folderlessIdsRef.current.includes(id)) {
+          existing.folderless = true;
+          existing.folder = null;
+        }
         activate(existing);
         return true;
       }
@@ -780,6 +837,10 @@ export function useAgentTurn({
         // What this window held of a chat the agent went on with is older
         // than the record: the record replaces it.
         const session = existing?.stale ? restored(record, paused) : sessions.current.get(id) ?? restored(record, paused);
+        if (folderlessIdsRef.current.includes(id)) {
+          session.folderless = true;
+          session.folder = null;
+        }
         sessions.current.set(id, session);
         activate(session);
         return true;
@@ -814,6 +875,10 @@ export function useAgentTurn({
           // No chat to take over here: the backend starts the turn itself.
           return;
         }
+      }
+      if (folderlessIdsRef.current.includes(chatId)) {
+        session.folderless = true;
+        session.folder = null;
       }
       // Busy since the offer — the user wrote, or the turn is already ours.
       if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return;
@@ -1060,9 +1125,11 @@ export function useAgentTurn({
       from.journaled = null;
       const session = fresh();
       session.branchedFrom = from.chatId;
+      session.folderless = from.folderless;
       // Saved at once when whole: in the folder on screen, not the backend's
-      // active one, which an open on its way may have moved already.
-      session.folder = folderRef.current;
+      // active one, which an open on its way may have moved already. A
+      // folderless branch has no folder of its own until it runs.
+      session.folder = session.folderless ? null : folderRef.current;
       session.history = cut.history;
       session.todos = whole ? from.todos : [];
       session.plan = whole ? from.plan : writtenPlan(cut.blocks);
@@ -1146,7 +1213,7 @@ export function useAgentTurn({
       if (!session.chatId || session.turn.status === "running") return;
       trackWrite(
         session,
-        (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, value, snapshot.branchedFrom, snapshot.folder).catch((e) => {
+        (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, value, snapshot.branchedFrom, snapshot.folderless ? null : snapshot.folder, null, snapshot.folderless).catch((e) => {
           session.error = errorText(e);
           changed(session);
         }),
@@ -1160,7 +1227,7 @@ export function useAgentTurn({
     if (!session.chatId || session.turn.status === "running") return;
     trackWrite(
       session,
-      (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, snapshot.plan, snapshot.branchedFrom, snapshot.folder)
+      (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, snapshot.plan, snapshot.branchedFrom, snapshot.folderless ? null : snapshot.folder, null, snapshot.folderless)
         .then(() => savedRef.current?.())
         .catch((e) => {
           session.error = errorText(e);
@@ -1212,6 +1279,8 @@ export function useAgentTurn({
     turn: current.turn,
     switchingFolder: leavingFolder.current,
     chatId: current.chatId,
+    folderless: current.folderless,
+    setDraftFolderless,
     sendRevision: current.sendRevision,
     /** The session's identity: `chatId` is null until a fresh chat is first saved. */
     sessionKey: current.key,
