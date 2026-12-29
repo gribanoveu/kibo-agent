@@ -118,7 +118,7 @@ test("switching and renaming preserve tab elements and the user's horizontal scr
   expect(strip.scrollLeft).toBe(32);
 });
 
-function WithTools({ active }: { active: string | null }) {
+function WithTools({ active, column }: { active: string | null; column?: HTMLElement }) {
   const pageTabs = usePages(false, pagesShown(() => true));
   return (
     <>
@@ -143,6 +143,81 @@ test("tool tabs share the strip without evicting chats or resetting a draft", ()
   fireEvent.click(screen.getByTitle("Close tab Catalog"));
   expect(labels()).toHaveLength(10);
   expect(draft.getAttribute("aria-pressed")).toBe("true");
+});
+
+test("switching between chat and catalog measures from the previous tab position", () => {
+  const layout = document.createElement("div");
+  const chat = layout.appendChild(document.createElement("main"));
+  const wrapper = layout.appendChild(document.createElement("div"));
+  wrapper.className = "page-kept";
+  const catalog = wrapper.appendChild(document.createElement("section"));
+  catalog.className = "page";
+  chat.getBoundingClientRect = () => new DOMRect(238, 38, 500, 500);
+  catalog.getBoundingClientRect = () => new DOMRect(238, 38, 700, 500);
+  const { container, rerender } = render(<WithTools active="1" />);
+  const bar = container.querySelector<HTMLElement>(".chat-switcher")!;
+  // Reading layout commits the starting position of the CSS transition.
+  const measurements: string[][] = [];
+  bar.getBoundingClientRect = () => {
+    measurements.push(["--tabs-left", "--tabs-width"].map(key => bar.style.getPropertyValue(key)));
+    return new DOMRect(150, 0, 900, 38);
+  };
+  rerender(<WithTools active="1" column={chat} />);
+  fireEvent.click(screen.getByText("Open catalog"));
+  expect(measurements.at(-1)).toEqual(["88px", "500px"]);
+  fireEvent.click(screen.getByTitle("Chat 1"));
+  expect(measurements.at(-1)).toEqual(["88px", "700px"]);
+});
+
+test("a wider catalog only temporarily clamps the scroll at the end of the strip", () => {
+  const RealObserver = globalThis.ResizeObserver;
+  let resize: () => void;
+  globalThis.ResizeObserver = class {
+    constructor(callback: () => void) { resize = callback; }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  try {
+    localStorage.setItem(key, JSON.stringify(chats.slice(0, 9).map(chat => chat.id)));
+    render(<WithTools active="8" />);
+    const strip = document.querySelector<HTMLElement>(".chat-tab-strip")!;
+    let width = 514;
+    Object.defineProperties(strip, {
+      clientWidth: { get: () => width },
+      scrollWidth: { value: 1667 },
+    });
+    strip.getBoundingClientRect = () => new DOMRect(0, 0, width, 38);
+    fireEvent.click(screen.getByText("Open catalog"));
+    Array.from(strip.children).forEach((tab, index) => {
+      tab.getBoundingClientRect = () => new DOMRect(index * 167 - strip.scrollLeft, 0, 164, 38);
+    });
+    const fit = (next: number) => {
+      width = next;
+      strip.scrollLeft = Math.min(strip.scrollLeft, strip.scrollWidth - width);
+      resize();
+    };
+    const chat = screen.getByTitle("Chat 8");
+    strip.scrollLeft = 1153;
+    fireEvent.click(chat);
+    fireEvent.click(screen.getByTitle("Catalog"));
+    fit(714);
+    expect(strip.scrollLeft).toBe(953);
+    fireEvent.click(chat);
+    fit(614);
+    expect(strip.scrollLeft).toBe(1053);
+    fit(514);
+    expect(strip.scrollLeft).toBe(1153);
+
+    fireEvent.click(screen.getByTitle("Catalog"));
+    fit(714);
+    fireEvent.wheel(strip, { deltaY: -30 });
+    fireEvent.click(chat);
+    fit(514);
+    expect(strip.scrollLeft).toBe(923);
+  } finally {
+    globalThis.ResizeObserver = RealObserver;
+  }
 });
 
 test("dismissing the background chat keeps the tool in front", () => {
