@@ -1,0 +1,46 @@
+.meeting-agenda {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.meeting-agenda header,
+.meeting-agenda small {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.meeting-agenda header {
+  font-size: var(--fs-md);
+}
+.meeting-agenda small {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.meeting-agenda p {
+  margin: 0;
+  color: var(--text-dim);
+}
+.meeting-agenda [role="alert"] {
+  color: var(--red);
+}
+.meeting-agenda article {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+.meeting-agenda .current strong {
+  color: var(--accent);
+}
+.meeting-agenda .btn {
+  justify-self: start;
+  white-space: normal;
+  max-width: 100%;
+  font-size: var(--fs-sm);
+}

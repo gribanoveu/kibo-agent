@@ -5,7 +5,7 @@ import type { CalendarDay } from "../lib/pages/meetings/calendar";
 let day: CalendarDay;
 const calls: string[] = [];
 const listeners = new Set<() => void>();
-const empty = (): CalendarDay => ({ connected: false, updated: null, events: [], issue: null, syncing: false, incomplete: false });
+const empty = (): CalendarDay => ({ marked: [], connected: false, updated: null, events: [], issue: null, syncing: false, incomplete: false });
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args?: { consent: boolean }) => {
     calls.push(name);
@@ -57,7 +57,7 @@ test("calendar connects only with explicit consent and clears the password on cl
 
 test("last saved events remain visible offline and only a change signal triggers another read", async () => {
   day = { ...empty(), connected: true, updated: Date.now(), issue: "calendar.network",
-    events: [{ id: "slot", subject: "Standup", start: 10000, end: 20000, allDay: false, recurring: true, version: "a", meeting: true }] };
+    events: [{ id: "slot", subject: "Standup", start: 10000, end: 20000, allDay: false, recurring: true, version: "a", meeting: true, eligible: true, excluded: false }] };
   const page = render(<MeetingCalendar />);
   fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
   await screen.findByText("Standup");

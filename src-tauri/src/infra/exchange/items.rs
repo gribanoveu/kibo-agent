@@ -1,6 +1,6 @@
 //! Project only calendar fields. Attendees, location and body never reach the store.
 use super::{wbxml::Node, Result, BAD};
-use crate::domain::pages::calendar::{Entry, Exception, Rule};
+use crate::domain::pages::calendar::{Entry, Exception, Participation, Rule};
 use chrono::NaiveDateTime;
 
 fn time(n: &Node, tag: u16) -> Result<Option<NaiveDateTime>> {
@@ -31,6 +31,16 @@ fn rule(n: &Node) -> Result<Rule> {
         limit: n.get(0x41e).map(|_| num(n, 0x41e, 0)).transpose()?,
     })
 }
+fn participation(n: &Node) -> Result<Participation> {
+    let optional = |tag| n.get(tag).map(|_| num(n, tag, 0)).transpose();
+    Ok(Participation {
+        status: optional(0x418)?,
+        all_day: optional(0x406)?.map(|v| v == 1),
+        response: optional(0x436)?,
+        attendees: n.get(0x407).map(|list| list.get(0x408).is_some()),
+    })
+}
+
 pub fn entry(n: &Node) -> Result<Entry> {
     let start = time(n, 0x427)?.ok_or(BAD)?;
     let end = time(n, 0x412)?.ok_or(BAD)?;
@@ -41,6 +51,7 @@ pub fn entry(n: &Node) -> Result<Entry> {
     if let Some(list) = n.get(0x414) {
         for ex in list.children.iter().filter(|x| x.tag == 0x413) {
             exceptions.push(Exception {
+                participation: participation(ex)?,
                 original: time(ex, 0x416)?.ok_or(BAD)?,
                 removed: num(ex, 0x415, 0)? == 1 || num(ex, 0x418, 0)? & 4 != 0,
                 start: time(ex, 0x427)?,
@@ -53,8 +64,7 @@ pub fn entry(n: &Node) -> Result<Entry> {
         start,
         end,
         subject: n.get(0x426).map(|s| s.text.clone()).unwrap_or_default(),
-        status: num(n, 0x418, 0)?.try_into().map_err(|_| BAD)?,
-        all_day: num(n, 0x406, 0)? == 1,
+        participation: participation(n)?,
         // An unsupported zone marks this series incomplete, without dropping other events.
         zone: super::timezone::parse(n.get(0x405).map(|s| s.text.as_str())).ok(),
         rule: n.get(0x41b).map(rule).transpose()?,

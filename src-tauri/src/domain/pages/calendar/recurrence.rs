@@ -1,4 +1,4 @@
-use super::{CalendarError::Protocol as BAD, Entry, Occurrence, Result, Rule};
+use super::{CalendarError::Protocol as BAD, Entry, Occurrence, Participation, Result, Rule};
 use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime};
 use std::collections::HashSet;
 
@@ -64,8 +64,16 @@ impl Entry {
         source: (&str, &str, &str),
         date: NaiveDate,
     ) -> Result<Vec<Occurrence>> {
+        self.range(source, date, date)
+    }
+    pub(super) fn range(
+        &self,
+        source: (&str, &str, &str),
+        date: NaiveDate,
+        last: NaiveDate,
+    ) -> Result<Vec<Occurrence>> {
         let mut result = Vec::new();
-        if self.status & 4 != 0 {
+        if self.participation.status.unwrap_or_default() & 4 != 0 {
             return Ok(result);
         }
         let start = self.start;
@@ -76,14 +84,15 @@ impl Entry {
         let mut emit = |original: Option<NaiveDateTime>,
                         from: NaiveDateTime,
                         to: NaiveDateTime,
-                        title: &str|
+                        title: &str,
+                        details: &Participation|
          -> Result<()> {
             if to < from {
                 return Err(BAD);
             }
             let local = |v: NaiveDateTime| v.and_utc().with_timezone(&Local);
             let stop = local(to);
-            if local(from).date_naive() > date
+            if local(from).date_naive() > last
                 || stop.date_naive() < date
                 || (stop.date_naive() == date
                     && stop.time() == chrono::NaiveTime::MIN
@@ -91,11 +100,27 @@ impl Entry {
             {
                 return Ok(());
             }
+            let base = &self.participation;
+            let response = details.response.or(base.response);
+            let status = details.status.or(base.status).unwrap_or_default();
+            let all_day = details.all_day.or(base.all_day).unwrap_or_default();
+            let attendees = details.attendees.or(base.attendees).unwrap_or_default();
+            let meeting = status & 1 != 0;
+            let eligible = meeting
+                && !all_day
+                && to > from
+                && match response {
+                    Some(1) => attendees,
+                    Some(3) => true,
+                    _ => false,
+                };
             let fingerprint = |value: Vec<u8>| blake3::hash(&value).to_hex().to_string();
             let id = fingerprint(serde_json::to_vec(&(source, original)).map_err(|_| BAD)?);
             let version = fingerprint(
-                serde_json::to_vec(&(from, to, title, self.status, self.all_day, &self.zone))
-                    .map_err(|_| BAD)?,
+                serde_json::to_vec(&(
+                    from, to, title, status, all_day, response, attendees, &self.zone,
+                ))
+                .map_err(|_| BAD)?,
             );
             result.push(Occurrence {
                 id,
@@ -103,14 +128,16 @@ impl Entry {
                 subject: title.to_string(),
                 start: from.and_utc().timestamp_millis(),
                 end: to.and_utc().timestamp_millis(),
-                meeting: self.status & 1 != 0,
-                all_day: self.all_day,
+                meeting,
+                eligible,
+                excluded: false,
+                all_day,
                 recurring: original.is_some(),
             });
             Ok(())
         };
         let Some(rule) = &self.rule else {
-            emit(None, start, end, &self.subject)?;
+            emit(None, start, end, &self.subject, &self.participation)?;
             return Ok(result);
         };
         rule.validate()?;
@@ -134,12 +161,13 @@ impl Entry {
                     moved,
                     ex.end.unwrap_or(moved + (end - start)),
                     ex.subject.as_deref().unwrap_or(&self.subject),
+                    &ex.participation,
                 )?;
             }
         }
         // A series and the viewer can be more than one day apart across the date line.
         let low = date - Duration::days(duration.num_days() + 3);
-        let high = date + Duration::days(2);
+        let high = last + Duration::days(2);
         let first = wall.date();
         let mut current = if limit == u32::MAX {
             first.max(low)
@@ -169,7 +197,13 @@ impl Entry {
                         } else {
                             zone.utc(local + duration)?
                         };
-                        emit(Some(instant), instant, finish, &self.subject)?;
+                        emit(
+                            Some(instant),
+                            instant,
+                            finish,
+                            &self.subject,
+                            &self.participation,
+                        )?;
                     }
                 }
             }
@@ -193,13 +227,37 @@ mod tests {
         utc(day).and_utc().with_timezone(&Local).date_naive()
     }
     #[test]
+    fn old_snapshots_preserve_all_day_and_unknown_responses_are_manual() {
+        let mut event: Entry = serde_json::from_value(serde_json::json!({
+            "start":utc(1), "end":utc(2), "status":1, "all_day":true,
+            "subject":"Team", "exceptions":[]
+        }))
+        .unwrap();
+        let source = ("account", "calendar", "one");
+        let read = |event: &Entry| event.occurrences(source, local(1)).unwrap().remove(0);
+        assert!(read(&event).all_day);
+        assert!(!read(&event).eligible);
+        event.participation.all_day = Some(false);
+        assert!(!read(&event).eligible);
+        event.participation.response = Some(1);
+        assert!(!read(&event).eligible);
+        event.participation.attendees = Some(true);
+        assert!(read(&event).eligible);
+        event.participation.response = Some(4);
+        assert!(!read(&event).eligible);
+    }
+
+    #[test]
     fn moved_instance_keeps_identity_and_cancelled_instance_disappears() {
         let mut entry = Entry {
             subject: "Series".into(),
             start: utc(1),
             end: utc(1) + Duration::hours(1),
-            status: 1,
-            all_day: false,
+            participation: Participation {
+                status: Some(3),
+                response: Some(3),
+                ..Default::default()
+            },
             zone: Some(Default::default()),
             rule: Some(Rule {
                 kind: 1,
@@ -218,6 +276,10 @@ mod tests {
         let old = entry.occurrences(source, local(22)).unwrap().remove(0);
         entry.exceptions.push(Exception {
             original: utc(22),
+            participation: Participation {
+                response: Some(2),
+                ..Default::default()
+            },
             removed: false,
             start: Some(utc(23)),
             end: None,
@@ -225,6 +287,8 @@ mod tests {
         });
         assert!(entry.occurrences(source, local(22)).unwrap().is_empty());
         let moved = entry.occurrences(source, local(23)).unwrap().remove(0);
+        assert!(old.eligible);
+        assert!(!moved.eligible);
         assert_eq!(old.id, moved.id);
         assert_ne!(old.version, moved.version);
         assert_ne!(old.id, entry.occurrences(source, local(29)).unwrap()[0].id);

@@ -4,7 +4,7 @@ pub mod zone;
 use crate::domain::ui::ui_text::UiText;
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{atomic::AtomicBool, Arc};
 use zeroize::Zeroize;
 
@@ -114,10 +114,22 @@ impl Drop for Account {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Cache {
+    #[serde(default)]
+    pub excluded: BTreeSet<String>,
+    #[serde(default)]
+    pub participation_loaded: bool,
     pub folder: String,
     pub cursor: String,
     pub updated: i64,
     pub entries: BTreeMap<String, Entry>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Participation {
+    pub response: Option<u32>,
+    pub attendees: Option<bool>,
+    pub status: Option<u32>,
+    pub all_day: Option<bool>,
 }
 
 // Times are UTC. The original slot, not the replacement time, identifies an exception.
@@ -126,14 +138,16 @@ pub struct Entry {
     pub start: NaiveDateTime,
     pub end: NaiveDateTime,
     pub subject: String,
-    pub status: u8,
-    pub all_day: bool,
+    #[serde(flatten)]
+    pub participation: Participation,
     pub zone: Option<zone::Zone>,
     pub rule: Option<Rule>,
     pub exceptions: Vec<Exception>,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Exception {
+    #[serde(flatten)]
+    pub participation: Participation,
     pub original: NaiveDateTime,
     pub removed: bool,
     pub start: Option<NaiveDateTime>,
@@ -162,12 +176,15 @@ pub struct Occurrence {
     pub end: i64,
     pub subject: String,
     pub meeting: bool,
+    pub eligible: bool,
+    pub excluded: bool,
     pub all_day: bool,
     pub recurring: bool,
 }
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarDay {
+    pub marked: BTreeSet<NaiveDate>,
     pub connected: bool,
     pub updated: Option<i64>,
     pub events: Vec<Occurrence>,
@@ -177,6 +194,34 @@ pub struct CalendarDay {
 }
 
 impl Cache {
+    // Expand each series once for the visible month, even if a different
+    // month is selected. Midnight at the end is exclusive.
+    pub fn marked(&self, device: &str, first: NaiveDate) -> BTreeSet<NaiveDate> {
+        let last = first + chrono::Months::new(1) - chrono::Days::new(1);
+        let mut dates = BTreeSet::new();
+        for (id, event) in &self.entries {
+            if let Ok(items) = event.range((device, &self.folder, id), first, last) {
+                for item in items {
+                    let local = |ms| {
+                        chrono::DateTime::from_timestamp_millis(ms)
+                            .map(|at| at.with_timezone(&chrono::Local).date_naive())
+                    };
+                    if let (Some(start), Some(end)) =
+                        (local(item.start), local(item.start.max(item.end - 1)))
+                    {
+                        dates.extend(
+                            start
+                                .max(first)
+                                .iter_days()
+                                .take_while(|d| *d <= end.min(last)),
+                        );
+                    }
+                }
+            }
+        }
+        dates
+    }
+
     pub fn day(&self, device: &str, date: NaiveDate) -> CalendarDay {
         let mut day = CalendarDay {
             connected: true,
@@ -189,7 +234,11 @@ impl Cache {
                 Err(_) => day.incomplete = true,
             }
         }
-        day.events.sort_by_key(|e| e.start);
+        for event in &mut day.events {
+            event.excluded = self.excluded.contains(&event.id);
+        }
+        day.events
+            .sort_by(|a, b| (a.start, &a.subject).cmp(&(b.start, &b.subject)));
         day
     }
 }

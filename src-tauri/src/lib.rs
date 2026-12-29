@@ -535,6 +535,7 @@ pub fn run() {
             commands::agents::calendar::meeting_calendar_resume,
             commands::agents::calendar::meeting_calendar_disconnect,
             commands::agents::calendar::meeting_calendar_day,
+            commands::agents::calendar::meeting_calendar_exclude,
             commands::agents::meeting::meeting_list,
             commands::agents::meeting::meeting_get,
             commands::agents::meeting::meeting_delete,

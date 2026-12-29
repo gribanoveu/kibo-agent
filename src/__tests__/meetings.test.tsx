@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { withoutTopics, monthDays, type Meeting, type MeetingEvent } from "../lib/pages/meetings/meeting";
 import { localDay } from "../lib/pages/board/board";
 
@@ -8,6 +8,8 @@ import { localDay } from "../lib/pages/board/board";
 // the page follows the one it started and ignores the rest.
 
 let stored: Meeting[];
+let scheduledDate: string | null = null;
+const calendarListeners = new Set<() => void>();
 let calls: { command: string; args?: Record<string, unknown> }[] = [];
 let finishProcess: (result: { id?: string; error?: string }) => void = () => {};
 let voiceMemoryOn = false;
@@ -106,6 +108,18 @@ mock.module("@tauri-apps/api/core", () => ({
       m.documents = (m.documents ?? []).filter((d) => d.topic !== args!.topic);
       return Promise.resolve(structuredClone(m));
     }
+    if (command === "meeting_calendar_day") {
+      const start = Date.parse(at(1, 15));
+      return Promise.resolve({
+        connected: !!scheduledDate, marked: scheduledDate ? [scheduledDate] : [],
+        issue: scheduledDate ? "calendar.network" : null, updated: scheduledDate ? Date.now() : null,
+        events: args?.date === scheduledDate ? Array.from({ length: 5 }, (_, i) => ({
+          id: String(i), subject: "Workshop " + i, start, end: start + 3600000, eligible: i === 0,
+          excluded: calls.some((c) => c.command === "meeting_calendar_exclude" && c.args?.id === String(i)),
+        })) : [],
+      });
+    }
+    if (command === "meeting_calendar_exclude") calendarListeners.forEach((f) => f());
     if (command === "meeting_list") return Promise.resolve(stored.map(info));
     if (command === "meeting_get") return Promise.resolve(structuredClone(stored.find((m) => m.id === args!.id)));
     if (command === "meeting_delete") {
@@ -133,6 +147,11 @@ mock.module("@tauri-apps/api/core", () => ({
 const listeners = new Set<(event: { payload: MeetingEvent }) => void>();
 mock.module("@tauri-apps/api/event", () => ({
   listen: (channel: string, handler: (event: { payload: MeetingEvent }) => void) => {
+    if (channel === "meeting-calendar:changed") {
+      const changed = () => handler({ payload: {} as MeetingEvent });
+      calendarListeners.add(changed);
+      return Promise.resolve(() => calendarListeners.delete(changed));
+    }
     if (channel === "meeting:event") listeners.add(handler);
     return Promise.resolve(() => listeners.delete(handler));
   },
@@ -187,6 +206,7 @@ const late = (day: number) => {
 };
 
 beforeEach(() => {
+  scheduledDate = null;
   calls = [];
   stored = [structuredClone(call)];
   voiceMemoryOn = false;
@@ -942,6 +962,30 @@ describe("the meetings page", () => {
     expect(screen.getByText("planning.wav")).toBeTruthy();
   });
 
+  test("an empty archive still shows the selected offline schedule and excludes only one slot", async () => {
+    stored = [];
+    scheduledDate = localDay(new Date(at(1, 15)));
+    render(<MeetingsPage openPane={() => {}} />);
+    const calendar = within(screen.getByRole("group", { name: "Calendar" }));
+    fireEvent.click(calendar.getByRole("button", { name: "Next month" }));
+    const date = await calendar.findByLabelText(/15.*Exchange events/);
+    expect(screen.queryByText("Workshop 0")).toBeNull();
+    fireEvent.click(date);
+    await screen.findByText("Workshop 0");
+    expect(screen.getByRole("alert").textContent).toContain("Cannot reach Exchange");
+    expect(screen.queryByText("Workshop 4")).toBeNull();
+    fireEvent.click(screen.getByText("Show all"));
+    expect(screen.getByText("Workshop 4")).toBeTruthy();
+    fireEvent.click(screen.getByText("Skip auto-recording"));
+    await screen.findByText("Undo exclusion");
+    expect(calls.find((c) => c.command === "meeting_calendar_exclude")?.args).toEqual({
+      date: scheduledDate, id: "0", excluded: true,
+    });
+    fireEvent.click(date);
+    await waitFor(() => expect(calls.filter((c) => c.command === "meeting_calendar_day").at(-1)?.args?.date).toBe(localDay()));
+    expect(screen.queryByText("Workshop 0")).toBeNull();
+  });
+
   test("the calendar shows the previous, the current or the next month, and keeps the day picked", async () => {
     stored = [
       { ...structuredClone(call), id: "m1", created: at(0, 10) },
@@ -990,13 +1034,14 @@ describe("the meetings page", () => {
     expect(screen.queryByText("retro.wav")).toBeNull();
     expect(within(screen.getByRole("group", { name: "Calendar" })).getByText("10").getAttribute("aria-pressed")).toBe("true");
 
-    // Nothing to filter: the empty page has no calendar either.
+    // The schedule stays available even before the first recording.
     cleanup();
     stored = [];
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
     expect(screen.getByText(/No meetings yet/)).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Calendar" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Calendar" })).toBeTruthy();
+    expect(await screen.findByText("Connect calendar")).toBeTruthy();
   });
 
   test("a call stopped while a past day is picked is there to see", async () => {

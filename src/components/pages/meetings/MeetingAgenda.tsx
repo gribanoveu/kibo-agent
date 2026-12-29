@@ -1,0 +1,58 @@
+import type { useMeetingAgenda } from "../../../hooks/pages/meetings/useMeetingAgenda";
+import { locale, useT } from "../../../lib/ui/i18n";
+import { RefreshCw } from "../../icons";
+import { MeetingCalendar } from "./MeetingCalendar";
+import "./MeetingAgenda.css";
+
+export function MeetingAgenda({ agenda }: { agenda: ReturnType<typeof useMeetingAgenda> }) {
+  const t = useT();
+  const { date, day, error, rows, pending } = agenda;
+  const issue = error ?? (day?.issue && t(day.issue));
+  const when = new Date(date + "T12:00:00").toLocaleDateString(locale(), { day: "numeric", month: "long" });
+  const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
+  const full = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return (
+    <section className="meeting-agenda" aria-label={t("ui.calendar.title")}>
+      <header>
+        <strong>{agenda.today ? t("ui.meet.today") + ", " : ""}{when}</strong>
+        {day?.connected && (
+          <button type="button" className="iconbtn" aria-label={t("ui.calendar.refresh")} title={t("ui.calendar.refresh")}
+            disabled={pending || day.syncing} onClick={agenda.refresh}>
+            <RefreshCw size={14} />
+          </button>
+        )}
+      </header>
+      {day?.updated != null && <small>{t("ui.calendar.updated", { time: full.format(day.updated) })}</small>}
+      {issue && <p role="alert">{issue}</p>}
+      {day?.incomplete && <p>{t("ui.calendar.incomplete")}</p>}
+      {((!day && !issue) || day?.syncing) && <small role="status">{t("ui.calendar.loading")}</small>}
+      {day && !day.connected && !day.syncing && <MeetingCalendar connect />}
+      {day?.connected && !day.syncing && !issue && !day.incomplete && !rows.length &&
+        <p>{t(agenda.today ? "ui.calendar.empty" : "ui.calendar.emptyDay")}</p>}
+      {rows.map(({ event, future, current, crosses }) => {
+        const format = crosses ? full : time;
+        const subject = event.subject || t("ui.calendar.untitled");
+        return (
+          <article key={event.id} className={current ? "current" : undefined}>
+            <small>
+              {event.allDay ? t("ui.calendar.allDay") : format.format(event.start) + " – " + format.format(event.end)}
+              {current && !event.allDay && <strong>{t("ui.calendar.now")}</strong>}
+            </small>
+            <span>{subject}</span>
+            {future && event.eligible ? (
+              <button type="button" className="btn btn-ghost" disabled={pending}
+                aria-pressed={event.excluded} onClick={() => agenda.exclude(event)}>
+                {t(event.excluded ? "ui.calendar.restore" : "ui.calendar.exclude")}
+              </button>
+            ) : future && <small>{t("ui.calendar.manual")}</small>}
+          </article>
+        );
+      })}
+      {agenda.canExpand && (
+        <button type="button" className="btn btn-ghost" aria-expanded={agenda.expanded} onClick={agenda.toggle}>
+          {t(agenda.expanded ? "ui.calendar.less" : "ui.calendar.more")}
+        </button>
+      )}
+    </section>
+  );
+}

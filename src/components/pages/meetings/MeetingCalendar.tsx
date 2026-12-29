@@ -6,7 +6,7 @@ import { Modal } from "../../ui/Modal";
 import { Switch } from "../../ui/Switch";
 import "./MeetingCalendar.css";
 
-export function MeetingCalendar() {
+export function MeetingCalendar({ connect = false }: { connect?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   return (
@@ -14,7 +14,7 @@ export function MeetingCalendar() {
       <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}
         title={t("ui.calendar.title")}>
         <Calendar size={14} />
-        {t("ui.meet.calendar")}
+        {t(connect ? "ui.calendar.connect" : "ui.meet.calendar")}
       </button>
       {open && <CalendarDialog close={() => setOpen(false)} />}
     </>

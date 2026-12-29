@@ -88,7 +88,14 @@ impl CalendarSource for ActiveSync {
             account.policy_key = policy::negotiate(&post)?;
         }
         let mut send = |cmd: &str, b: &[u8]| post(cmd, b, &account.policy_key);
-        refresh_cache(&mut account.cache, &mut send)
+        // EX-1 snapshots lack invitation responses. Rebuild once so unchanged
+        // series also acquire these fields. The service restores local exclusions.
+        if !account.cache.participation_loaded {
+            account.cache = Cache::default();
+        }
+        refresh_cache(&mut account.cache, &mut send)?;
+        account.cache.participation_loaded = true;
+        Ok(())
     }
 }
 
@@ -299,6 +306,11 @@ mod tests {
         let mut bytes = add("A", "meeting");
         bytes.truncate(bytes.len() - 4);
         field(&mut bytes, 0x19, "private@example.org");
+        field(&mut bytes, 0x18, "1");
+        field(&mut bytes, 0x36, "1");
+        bytes.extend([0x47, 0x48]);
+        field(&mut bytes, 0x09, "private-attendee@example.org");
+        bytes.extend([1, 1]);
         bytes.extend([0, 17]);
         field(&mut bytes, 0xb, "private body");
         bytes.extend([1, 1, 0, 0]);
@@ -310,6 +322,9 @@ mod tests {
         ]
         .into_iter();
         refresh_cache(&mut cache, &mut |_, _| Ok(pages.next().unwrap())).unwrap();
+        let event = &cache.entries["A"];
+        assert_eq!(event.participation.response, Some(1));
+        assert_eq!(event.participation.attendees, Some(true));
         let saved = serde_json::to_string(&cache).unwrap();
         assert!(!saved.contains("private"));
         assert!(saved.contains("meeting"));

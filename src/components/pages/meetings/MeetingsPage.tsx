@@ -8,6 +8,8 @@ import { ErrorNote } from "../../ui/ErrorNote";
 import { Modal } from "../../ui/Modal";
 import { Switch } from "../../ui/Switch";
 import { Dropdown } from "../../ui/Dropdown";
+import { MeetingAgenda } from "./MeetingAgenda";
+import { useMeetingAgenda } from "../../../hooks/pages/meetings/useMeetingAgenda";
 import { MeetingCalendar } from "./MeetingCalendar";
 import { useMeetings, type Job } from "../../../hooks/pages/meetings/useMeetings";
 import { sizeLabel } from "../../../lib/pages/artifacts/prototype";
@@ -189,15 +191,13 @@ export function MeetingsPage({ item }: PageContext) {
               picked={picked}
               onPick={setPicked}
             />
-            {(meetings.list.length > 0 || meetings.recordings.length > 0) && (
-              <MeetingsCalendar
-                created={[...meetings.list.map((m) => m.created), ...meetings.recordings.map((r) => r.created)]}
-                shift={shift}
-                picked={picked}
-                onShift={(by) => setShift(shift + by)}
-                onPick={setPicked}
-              />
-            )}
+            <MeetingsCalendar
+              created={[...meetings.list.map((m) => m.created), ...meetings.recordings.map((r) => r.created)]}
+              shift={shift}
+              picked={picked}
+              onShift={(by) => setShift(shift + by)}
+              onPick={setPicked}
+            />
           </div>
         ) : (
           meeting && (
@@ -578,51 +578,54 @@ function MeetingsCalendar({
   onShift: (by: number) => void;
   onPick: (day: string | null) => void;
 }) {
-  const now = new Date();
-  const month = (by: number) => new Date(now.getFullYear(), now.getMonth() + by, 1);
+  const agenda = useMeetingAgenda(picked, shift);
   const counts = new Map<string, number>();
   for (const at of created) {
     const key = localDay(new Date(at));
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return (
-    <div className="meetings-calendar" role="group" aria-label={t("ui.meet.calendar")}>
-      <div className="meetings-calendar-head">
-        <button type="button" className="iconbtn" disabled={shift <= -1} aria-label={t("ui.meet.calendar.prev")} onClick={() => onShift(-1)}>
-          <ChevronLeft size={14} />
-        </button>
-        <span className="meetings-calendar-month">{monthName(month(shift))}</span>
-        <button type="button" className="iconbtn" disabled={shift >= 1} aria-label={t("ui.meet.calendar.next")} onClick={() => onShift(1)}>
-          <ChevronRight size={14} />
-        </button>
+    <aside className="meetings-sidebar">
+      <div className="meetings-calendar" role="group" aria-label={t("ui.meet.calendar")}>
+        <div className="meetings-calendar-head">
+          <button type="button" className="iconbtn" disabled={shift <= -1} aria-label={t("ui.meet.calendar.prev")} onClick={() => onShift(-1)}>
+            <ChevronLeft size={14} />
+          </button>
+          <span className="meetings-calendar-month">{monthName(agenda.month)}</span>
+          <button type="button" className="iconbtn" disabled={shift >= 1} aria-label={t("ui.meet.calendar.next")} onClick={() => onShift(1)}>
+            <ChevronRight size={14} />
+          </button>
+        </div>
+        <div className="meetings-calendar-week" aria-hidden>
+          {/* A Monday, and the six days after it. */}
+          {Array.from({ length: 7 }, (_, i) => (
+            <span key={i}>{new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: "short" })}</span>
+          ))}
+        </div>
+        <div className="meetings-calendar-days">
+          {monthDays(agenda.month).map((date, i) => {
+            // A place before the first day of the month, so that day stands under its weekday.
+            if (date === null) return <span key={`lead${i}`} />;
+            const key = localDay(date);
+            const count = counts.get(key) ?? 0;
+            const scheduled = agenda.day?.marked.includes(key);
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`meetings-calendar-day${count > 0 ? " has" : ""}${scheduled ? " scheduled" : ""}`}
+                aria-pressed={picked === key}
+                aria-label={`${date.toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" })}, ${t("ui.meet.meetings" as PluralBase, { count })}${scheduled ? ", " + t("ui.calendar.marked") : ""}`}
+                onClick={() => onPick(picked === key ? null : key)}
+              >
+                {date.getDate()}
+              </button>
+            );
+          })}
+        </div>
       </div>
-      <div className="meetings-calendar-week" aria-hidden>
-        {/* A Monday, and the six days after it. */}
-        {Array.from({ length: 7 }, (_, i) => (
-          <span key={i}>{new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: "short" })}</span>
-        ))}
-      </div>
-      <div className="meetings-calendar-days">
-        {monthDays(month(shift)).map((date, i) => {
-          // A place before the first day of the month, so that day stands under its weekday.
-          if (date === null) return <span key={`lead${i}`} />;
-          const key = localDay(date);
-          const count = counts.get(key) ?? 0;
-          return (
-            <button
-              key={key}
-              type="button"
-              className={`meetings-calendar-day${count > 0 ? " has" : ""}`}
-              aria-pressed={picked === key}
-              aria-label={`${date.toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" })}, ${t("ui.meet.meetings" as PluralBase, { count })}`}
-              onClick={() => onPick(picked === key ? null : key)}
-            >
-              {date.getDate()}
-            </button>
-          );
-        })}
-      </div>
-    </div>
+      <MeetingAgenda key={agenda.date} agenda={agenda} />
+    </aside>
   );
 }
 

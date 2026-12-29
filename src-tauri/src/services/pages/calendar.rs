@@ -153,19 +153,65 @@ impl Calendar {
         self.changed();
     }
 
-    pub fn day(&self, date: Option<NaiveDate>) -> Result<CalendarDay> {
+    fn checked_date(date: Option<NaiveDate>) -> Result<NaiveDate> {
         let today = Local::now().date_naive();
         let date = date.unwrap_or(today);
         let month = |d: NaiveDate| d.year() * 12 + d.month() as i32;
         if (month(date) - month(today)).abs() > 1 {
             return Err(Error::Range);
         }
+        Ok(date)
+    }
+
+    pub fn exclude(&self, date: NaiveDate, id: &str, excluded: bool) -> Result<()> {
+        let date = Self::checked_date(Some(date))?;
+        let mut state = self.lock();
+        let (device, cache) = state.snapshot.as_ref().ok_or(Error::Detached)?;
+        let now = Utc::now().timestamp_millis();
+        if !cache
+            .day(device, date)
+            .events
+            .iter()
+            .any(|e| e.id == id && e.eligible && e.start > now)
+        {
+            return Err(Error::Cursor);
+        }
+        let mut account = self.store.load()?.ok_or(Error::Detached)?;
+        if account.device != *device {
+            return Err(Error::Detached);
+        }
+        if excluded {
+            account.cache.excluded.insert(id.to_owned());
+        } else {
+            account.cache.excluded.remove(id);
+        }
+        self.store.save(&account)?;
+        state.snapshot = Some((
+            account.device.clone(),
+            Arc::new(std::mem::take(&mut account.cache)),
+        ));
+        drop(state);
+        self.changed();
+        Ok(())
+    }
+
+    pub fn day(&self, date: Option<NaiveDate>, month: Option<NaiveDate>) -> Result<CalendarDay> {
+        let date = Self::checked_date(date)?;
+        let first = month
+            .map(|m| Self::checked_date(Some(m))?.with_day(1).ok_or(Error::Range))
+            .transpose()?;
         let (snapshot, issue, syncing) = {
             let state = self.lock();
             (state.snapshot.clone(), state.issue, state.active.is_some())
         };
         let mut day = match snapshot {
-            Some((device, cache)) => cache.day(&device, date),
+            Some((device, cache)) => {
+                let mut day = cache.day(&device, date);
+                if let Some(first) = first {
+                    day.marked = cache.marked(&device, first);
+                }
+                day
+            }
             None => CalendarDay::default(),
         };
         day.issue = issue.map(|e| e.code());
@@ -251,6 +297,10 @@ impl Calendar {
         state.active = None;
         state.next = Utc::now().timestamp() + 300;
         let result = result.and_then(|(mut account, next)| {
+            // A local edit may have landed during the network request.
+            if let Some((_, current)) = &state.snapshot {
+                account.cache.excluded.clone_from(&current.excluded);
+            }
             self.store.save(&account)?;
             state.next = next;
             state.snapshot = Some((
@@ -342,9 +392,9 @@ mod tests {
         assert_eq!(c.connect(login(), false), Err(Error::Policy));
         assert!(store.load().unwrap().is_none());
         c.connect(login(), true).unwrap();
-        let before = c.day(None).unwrap();
+        let before = c.day(None, None).unwrap();
         assert_eq!(c.sync(), Err(Error::Network));
-        let after = c.day(None).unwrap();
+        let after = c.day(None, None).unwrap();
         assert_eq!(after.updated, before.updated);
         assert!(after.connected);
         assert_eq!(after.issue, Some("calendar.network"));
@@ -369,13 +419,13 @@ mod tests {
         let worker = c.clone();
         let task = std::thread::spawn(move || worker.sync());
         block.wait();
-        assert!(c.day(None).unwrap().syncing);
+        assert!(c.day(None, None).unwrap().syncing);
         c.sync().unwrap();
         c.disconnect().unwrap();
         block.wait();
         assert_eq!(task.join().unwrap(), Err(Error::Detached));
         assert_eq!(count.load(Ordering::SeqCst), 2);
-        assert!(!c.day(None).unwrap().connected);
+        assert!(!c.day(None, None).unwrap().connected);
         assert!(store.load().unwrap().is_none());
     }
 
@@ -404,17 +454,44 @@ mod tests {
             Entry {
                 start: start.naive_utc(),
                 end: start.naive_utc() + chrono::Duration::minutes(30),
-                status: 1,
+                participation: Default::default(),
                 subject: "Meeting".into(),
                 zone: None,
                 exceptions: vec![],
-                all_day: false,
+
                 rule: None,
             },
         );
         assert_eq!(next_refresh(&cache, "account", at - 180), at - 60);
         assert_eq!(next_refresh(&cache, "account", at - 60), at + 240);
         assert_eq!(next_refresh(&cache, "account", at - 720), at - 420);
+    }
+
+    #[test]
+    fn local_exclusion_survives_rebuild_and_reload_and_rejects_unknown_ids() {
+        let store = Arc::new(Memory::default());
+        let start = Utc::now() + chrono::Duration::hours(2);
+        let date = start.with_timezone(&Local).date_naive();
+        let c = calendar(store.clone(), move |a| {
+            a.cache = Cache::default();
+            a.cache.entries.insert("id".into(), serde_json::from_value(serde_json::json!({
+                "start":start.naive_utc(), "end":(start+chrono::Duration::minutes(30)).naive_utc(),
+                "status":1,"response":1,"attendees":true,
+                "subject":"Team", "exceptions":[]
+            })).unwrap());
+            Ok(())
+        });
+        c.connect(login(), true).unwrap();
+        let read = || c.day(Some(date), Some(date)).unwrap();
+        assert!(read().marked.contains(&date));
+        let id = read().events[0].id.clone();
+        assert_eq!(c.exclude(date, "missing", true), Err(Error::Cursor));
+        c.exclude(date, &id, true).unwrap();
+        c.sync().unwrap();
+        assert!(read().events[0].excluded);
+        assert!(store.load().unwrap().unwrap().cache.excluded.contains(&id));
+        c.exclude(date, &id, false).unwrap();
+        assert!(!read().events[0].excluded);
     }
 
     #[test]
@@ -431,7 +508,7 @@ mod tests {
         assert_eq!(c.sync(), Err(Error::Auth));
         c.resume(true);
         assert!(!c.lock().automatic());
-        assert_eq!(c.day(None).unwrap().issue, Some("calendar.auth"));
-        assert!(c.day(None).unwrap().connected);
+        assert_eq!(c.day(None, None).unwrap().issue, Some("calendar.auth"));
+        assert!(c.day(None, None).unwrap().connected);
     }
 }

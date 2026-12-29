@@ -53,9 +53,10 @@ pub async fn meeting_calendar_disconnect(
 pub async fn meeting_calendar_day(
     calendar: State<'_, Arc<Calendar>>,
     date: Option<chrono::NaiveDate>,
+    month: Option<chrono::NaiveDate>,
 ) -> Result<CalendarDay, UiError> {
     let calendar = calendar.inner().clone();
-    blocking(move || calendar.day(date)).await
+    blocking(move || calendar.day(date, month)).await
 }
 
 #[tauri::command]
@@ -69,6 +70,17 @@ pub async fn meeting_calendar_resume(
         Ok::<(), UiError>(())
     })
     .await
+}
+
+#[tauri::command]
+pub async fn meeting_calendar_exclude(
+    calendar: State<'_, Arc<Calendar>>,
+    date: chrono::NaiveDate,
+    id: String,
+    excluded: bool,
+) -> Result<(), UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || calendar.exclude(date, &id, excluded)).await
 }
 
 #[test]
