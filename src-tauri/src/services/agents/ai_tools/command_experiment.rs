@@ -1,9 +1,11 @@
 //! OC-25. Test builds only. Vary the spelling and guidance independently,
-//! keeping the default, execution and output filter identical in all four arms.
+//! keeping the default, execution and output filter identical across variants.
 use crate::domain::chat::command_exec::CommandRequest;
 use crate::domain::llm::llm::LlmToolDefinition;
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
+
+pub(crate) const HINT: &str = "For builds and tests, run the command directly. Kibo automatically compresses supported reports. Piping to tail or head just to shorten output disables compression and can hide failures and the exit code.";
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -12,6 +14,8 @@ pub(crate) enum Variant {
     Hint,
     Flag,
     FlagHint,
+    Tool,
+    System,
 }
 
 thread_local! {
@@ -25,6 +29,8 @@ impl Variant {
             Some("hint") => Self::Hint,
             Some("flag") => Self::Flag,
             Some("flag-hint") => Self::FlagHint,
+            Some("tool") => Self::Tool,
+            Some("system") => Self::System,
             Some(other) => panic!("unknown AGENT_BENCH_COMMAND: {other}"),
         }
     }
@@ -47,8 +53,7 @@ impl Variant {
         if matches!(self, Self::Hint | Self::FlagHint) {
             // The integrated profile replaces the top-level description.
             let field = &mut properties["command"]["description"];
-            let hint = "For builds and tests, run the command directly. Kibo automatically compresses supported reports. Piping to tail or head just to shorten output disables compression and can hide failures and the exit code.";
-            *field = format!("{} {hint}", field.as_str().unwrap()).into();
+            *field = format!("{} {HINT}", field.as_str().unwrap()).into();
         }
     }
 }
@@ -84,6 +89,8 @@ fn command_experiment_changes_only_the_requested_schema_dimensions() {
         Variant::Hint,
         Variant::Flag,
         Variant::FlagHint,
+        Variant::Tool,
+        Variant::System,
     ] {
         VARIANT.set(variant);
         let definition = definition_of(ToolName::RunCommand).unwrap();

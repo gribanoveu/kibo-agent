@@ -246,7 +246,7 @@ real tokens. Alternate the order on successive repetitions.
 ```sh
 export AGENT_BENCH_TOOLS=integrated AGENT_BENCH_OUTPUT=compressed
 export AGENT_BENCH_RUNS=1
-for variant in control flag hint flag-hint; do
+for variant in control hint tool system flag flag-hint; do
   AGENT_BENCH_COMMAND="$variant" cargo test --lib services::bench::agent_bench::agent_bench -- --exact --ignored --nocapture
 done
 ```
@@ -255,8 +255,10 @@ done
 |---|---|---|
 | control (default) | raw | no |
 | flag | compressOutput | no |
-| hint | raw | yes |
-| flag-hint | compressOutput | yes |
+| hint | raw | command field |
+| tool | raw | integrated runCommand description |
+| system | raw | Agent system message |
+| flag-hint | compressOutput | command field |
 
 All arms compress eligible foreground output by default. In the flag arms,
 `compressOutput: false` maps to `raw: true`. The two options are never offered
@@ -276,3 +278,30 @@ truncation tools and direct invocations of head or tail in the trace. Count
 a flag used together with a pipe separately from a flag used on its own.
 Report the fraction of tasks with a pipeline on the first verification as
 well as the fraction of piped checks across all attempts.
+
+### OC-25 reasoning and verification
+
+For a placement comparison, rotate `control`, `hint`, `tool`, and `system`
+across runs of the same task. The hint is identical and appears once in
+each guided variant. Keep the provider, reasoning effort and base prompt
+fixed. Use the same free-form task in every arm. Compare the flag arms
+separately so a field rename cannot explain a placement effect.
+
+From `src-tauri`, pass only the JSONL files for the comparison.
+
+```sh
+bun bench/command-metrics.ts "$FIRST_RUN" "$SECOND_RUN"
+bun test bench/command-metrics.test.ts
+```
+
+The report contains numeric usage and action counts only. Reasoning tokens
+come from main-agent per-round usage and are already included in output
+tokens. A missing or entirely zero series is reported as null. Exclude
+transport failures from comparisons and show their count separately.
+Compare total reasoning, reasoning after the first attempted check, and
+the last round. These measures overlap. Do not add them together.
+The check patterns target the three build tasks. Review the trace for failed
+launchers, shell wrappers and parallel calls. The log count uses the standard
+command-output directory. Check public answers for expressed uncertainty,
+unsupported claims of success, and missed diagnostics. Extra checks and
+reasoning tokens alone are insufficient evidence of uncertainty.

@@ -29,7 +29,7 @@
 //!   the provider setting does.
 //! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `variant-1` or `variant-2` (integrated tools);
 //!   `default` with integrated tools is Variant 1, the prompt the app sends.
-//! - `AGENT_BENCH_COMMAND` — OC-25: control, hint, flag or flag-hint (integrated + compressed).
+//! - `AGENT_BENCH_COMMAND` — OC-25: control, hint, tool, system, flag or flag-hint (integrated + compressed).
 //! - `AGENT_BENCH_OUTPUT` — `default`, `preview` or `compressed` (preview plus command filters).
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
 //! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
@@ -966,6 +966,9 @@ fn run_bench() {
     assert!(command == CommandVariant::Control || (integrated && output == BenchOutput::Compressed),
         "AGENT_BENCH_COMMAND variants require integrated tools and compressed output");
     COMMAND_VARIANT.set(command);
+    crate::domain::agents::prompt::BENCH_COMMAND_HINT.set(
+        (command == CommandVariant::System).then_some(crate::services::agents::ai_tools::command_experiment::HINT),
+    );
     preview::ENABLED.set(output != BenchOutput::Default);
     COMPACT.set(match var("AGENT_BENCH_DESCRIPTIONS").as_deref() {
         None => integrated,
