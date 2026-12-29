@@ -296,6 +296,25 @@ the failure details in the final answer independently of the hidden tests.
 A smaller reply alone cannot distinguish a semantic filter from the
 last-lines fallback.
 
+### OC-25.3 offline replay
+
+From `src-tauri` on Unix, run the following command. It needs `/bin/sh`,
+`head`, `tail` and `grep`. No API key or project toolchain for the sample
+projects is required.
+
+```sh
+cargo test --offline --lib output_filter::replay -- --nocapture --test-threads=1
+```
+
+The tab-separated rows beginning with `OC25.3` show the producer, its
+exit code, variant, rendered bytes, Kibo's token estimate and whether
+all the expected details survived. The plain pipeline variants check
+the shell status separately. The direct and normalized variants use
+a fixed log path and zero duration to make the comparison reproducible.
+The fixture inputs are merged nextest and Vitest reports and generated
+Maven output. Only the Maven reports also run through the grep/head
+expression observed in the benchmark.
+
 ### OC-25 reasoning and verification
 
 For a placement comparison, rotate `control`, `hint`, `tool`, and `system`

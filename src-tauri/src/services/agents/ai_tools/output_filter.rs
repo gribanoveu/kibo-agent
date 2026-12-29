@@ -7,7 +7,25 @@ use crate::domain::chat::command_exec::{
 use crate::domain::chat::command_filter;
 use crate::infra::stores::command_output_store;
 
-pub(crate) fn render(
+#[cfg(all(test, unix))]
+mod replay;
+
+pub(crate) fn for_model(
+    output: &CommandOutput,
+    request: Option<&CommandRequest>,
+    complete: Option<&CommandStreams>,
+    preview: bool,
+    enabled: bool,
+) -> String {
+    let mut text = render(output, request, complete, preview, enabled);
+    // Provider history keeps the original schema-valid call.
+    if let Some(request) = request.filter(|r| r.original_command.is_some()) {
+        text.push_str(&format!("\nExecuted by Kibo: {}", request.command));
+    }
+    text
+}
+
+fn render(
     output: &CommandOutput,
     request: Option<&CommandRequest>,
     complete: Option<&CommandStreams>,
