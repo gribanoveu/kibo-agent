@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 2026-12-29 The model panel now refreshes the provider's quota or balance every time it is opened, even mid-turn, so a quota window that reset between turns shows current figures without polling on a timer.
+- 2026-12-29 Switching models mid-turn no longer leaves the previous provider's quota or balance error under the new model, and a balance/quota read that is already on its way when a turn starts is kept instead of thrown away.
+- 2026-12-29 The model and thinking panel is simpler and easier to scan: the thinking level is picked with a compact ‹ level › stepper on its own row, coloured by level instead of an animated slider; OpenCode Go's quotas sit under one «Quota remaining» heading with how long until each window resets beside its name and no repeated clock or label; and a divider separates quota and index statuses from the model settings.
 - 2026-12-29 Agent mode can run without a project folder: each such chat works in its own session folder under `agent-chats/` and is listed in a «No folder» section below open projects, with Ask/Auto approvals, file changes, background commands and Rewind of its own folder, «Open working folder» in Finder, and its folder removed when the chat is deleted — while open projects stay open and unmixed with it.
 - 2026-12-29 Kibo preserves exit codes and full logs for supported builds and tests piped to tail on Linux and macOS, and flags incomplete results from head.
 - 2026-12-28 The agent shortens Bun, npm, pnpm and Yarn Classic reports while keeping package versions, dependency nesting and warnings.

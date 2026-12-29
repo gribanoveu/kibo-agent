@@ -159,3 +159,65 @@
 .composer-settings-switch.warn > svg {
   color: var(--amber);
 }
+/* The thinking level as one row ‹ Low ›, in the panel's row shape; the stepper
+   sits where a dropdown's value sits on the model row. */
+.composer-settings-effort {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 9px;
+  font-size: var(--fs-sm);
+}
+.composer-settings-effort > svg {
+  flex: none;
+  color: var(--text-faint);
+}
+.composer-settings-stepper {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.composer-settings-step {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.composer-settings-step:hover:not(:disabled) {
+  background: var(--bg-menu-hover);
+  color: var(--text);
+}
+.composer-settings-step:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.composer-settings-step-value {
+  min-width: 64px;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  color: var(--text);
+}
+/* A tone per level (semantic tokens, readable on both light and dark themes),
+   never --red: red in this panel is left for a spent quota or balance. A custom
+   level keeps plain text. */
+.composer-settings-effort[data-level="default"] .composer-settings-step-value {
+  color: var(--text-dim);
+}
+.composer-settings-effort[data-level="low"] .composer-settings-step-value {
+  color: var(--green);
+}
+.composer-settings-effort[data-level="medium"] .composer-settings-step-value {
+  color: var(--accent);
+}
+.composer-settings-effort[data-level="high"] .composer-settings-step-value {
+  color: var(--amber);
+}
