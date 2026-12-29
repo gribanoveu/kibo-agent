@@ -5,6 +5,7 @@ import {
   balanceText,
   balanceTitle,
   resetAt,
+  resetInText,
   type Allowance,
   type ProviderMeter as Meter,
 } from "../lib/settings/providerMeter";
@@ -57,7 +58,7 @@ const allowance = (over: Partial<Record<keyof Allowance, Partial<Allowance[keyof
 
 const model = { providerId: "go", model: "m1", label: "go/m1" };
 
-const panel = (over: { providerId?: string | null; running?: boolean } = {}) => {
+const panel = (over: { providerId?: string | null; running?: boolean; status?: boolean } = {}) => {
   const at = (running: boolean, providerId: string | null) => (
     <ComposerSettings
       models={{
@@ -69,7 +70,7 @@ const panel = (over: { providerId?: string | null; running?: boolean } = {}) => 
       onEffort={() => {}}
       onLoadModels={() => {}}
       running={running}
-      status={<span>Indexed</span>}
+      status={over.status === false ? undefined : <span>Indexed</span>}
     />
   );
   const view = render(at(over.running ?? false, over.providerId === undefined ? "go" : over.providerId));
@@ -102,6 +103,10 @@ describe("ProviderMeterRows", () => {
     expect(row.parentElement?.firstElementChild).toBe(row);
     const index = screen.getByText("Index").closest(".composer-settings-status")!;
     expect(row.compareDocumentPosition(index) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The divider stands after the last status (the index) and before the model's settings.
+    const divider = row.parentElement!.querySelector(".composer-settings-line")!;
+    expect(divider.previousElementSibling).toBe(index);
+    expect(divider.nextElementSibling?.querySelector('button[title="Model"]')).toBeTruthy();
     expect(screen.getByText("Balance on the account")).toBeTruthy();
     const value = screen.getByText("¥110.00");
     expect(value.className).toBe("provider-meter-value");
@@ -170,18 +175,33 @@ describe("ProviderMeterRows", () => {
     expect(value.closest(".provider-meter-row")!.getAttribute("title")).toContain("top up");
   });
 
-  test("Go's allowance is a row a window — the share left, the reset in the title — and the limited one is marked", async () => {
+  test("Go's allowance is a group of three windows under one heading saying what is left, the limited one marked", async () => {
     answer = allowance();
     panel();
     await settle();
     openPanel();
-    for (const label of ["Quota · 5 hours", "Quota · Week", "Quota · Month"]) {
-      expect(screen.getByText(label)).toBeTruthy();
-    }
-    // A window wears a clock that fades with what is left of it — not the generic gauge.
-    const windowIcon = screen.getByText("Quota · 5 hours").closest(".provider-meter-row")!.querySelector("svg")!;
-    expect(windowIcon.getAttribute("class")).toContain("icon-clock-fading");
+    const group = screen.getByRole("group", { name: "Quota remaining" });
+    // The heading says the figures are what is left, once, with the group's one clock.
+    const head = group.querySelector(".provider-meter-group-head")!;
+    expect(head.textContent).toBe("Quota remaining");
+    expect(screen.getAllByText("Quota remaining")).toHaveLength(1);
+    expect(head.querySelector("svg")!.getAttribute("class")).toContain("icon-clock-fading");
+    const windowRows = [...group.querySelectorAll(".provider-meter-row")];
+    expect(windowRows.map((r) => r.querySelector(".provider-meter-name")?.firstChild?.textContent)).toEqual(["5 hours", "Week", "Month"]);
+    // No clock or "Quota" repeated on each window row.
+    for (const r of windowRows) expect(r.querySelector("svg")).toBeNull();
+    expect(screen.queryByText(/Quota ·/)).toBeNull();
+    // The group is part of the status block above the divider.
+    const panelEl = group.closest(".composer-settings-panel")!;
+    const divider = panelEl.querySelector(".composer-settings-line")!;
+    expect(group.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     for (const value of ["70%", "0%", "88%"]) expect(screen.getByText(value)).toBeTruthy();
+    // Each window says beside its name how long until its reset; the figure at
+    // the right stays the share left alone.
+    const resets = [...group.querySelectorAll(".provider-meter-reset")].map((el) => el.textContent);
+    expect(resets).toHaveLength(3);
+    for (const text of resets) expect(text?.startsWith("resets in ")).toBe(true);
+    expect(screen.getByText("70%").closest(".provider-meter-row")!.querySelector(".provider-meter-name .provider-meter-reset")).toBeTruthy();
     expect(screen.queryByRole("progressbar")).toBeNull();
 
     const open = screen.getByText("70%");
@@ -236,14 +256,24 @@ describe("ProviderMeterRows", () => {
     openPanel();
     expect(asked).toEqual([]);
   });
+
+  test("with no meter and no index row there is no stray divider above the model", async () => {
+    answer = null;
+    const { container } = panel({ status: false });
+    await settle();
+    openPanel();
+    expect(container.querySelector(".composer-settings-line")).toBeNull();
+  });
 });
 
 describe("the meter's words", () => {
   test("Go's three windows come in order, as the share left of the server's used percent", () => {
-    const rows = allowanceRows(allowance() as Extract<Meter, { kind: "allowance" }>);
+    const now = new Date("2026-11-21T12:00:00.000Z").getTime();
+    const rows = allowanceRows(allowance() as Extract<Meter, { kind: "allowance" }>, now);
     expect(rows.map((r) => r.key)).toEqual(["rolling", "weekly", "monthly"]);
     expect(rows.map((r) => r.label)).toEqual(["5 hours", "Week", "Month"]);
     expect(rows.map((r) => r.value)).toEqual(["70%", "0%", "88%"]);
+    expect(rows.map((r) => r.resetIn)).toEqual(["3h 0m", "1d 12h", "9d 12h"]);
     expect(rows.map((r) => r.spent)).toEqual([false, true, false]);
     expect(rows[0]!.title).toContain("70% of the limit left");
     expect(rows[1]!.title).toContain("The limit is used up");
@@ -251,6 +281,17 @@ describe("the meter's words", () => {
     // A server that says more than 100% used does not draw a negative share.
     const over = allowanceRows({ ...allowance(), rolling: { percent: 120, resetsAt: "2026-11-21T15:00:00.000Z", rateLimited: true } } as Extract<Meter, { kind: "allowance" }>);
     expect(over[0]!.value).toBe("0%");
+  });
+
+  test("the countdown to a reset picks minutes, hours or days, clamps the past and skips a non-date", () => {
+    const now = new Date("2026-11-21T12:00:00.000Z").getTime();
+    expect(resetInText("2026-11-21T12:45:00.000Z", now)).toBe("45 min");
+    // A partial minute rounds up, so a reset in 1m12s does not read as 1m.
+    expect(resetInText("2026-11-21T12:01:12.000Z", now)).toBe("2 min");
+    expect(resetInText("2026-11-21T15:12:00.000Z", now)).toBe("3h 12m");
+    expect(resetInText("2026-11-23T05:00:00.000Z", now)).toBe("1d 17h");
+    expect(resetInText("2026-11-21T11:00:00.000Z", now)).toBe("0 min");
+    expect(resetInText("soon", now)).toBe("");
   });
 
   test("a reset the server wrote as something that is not a date is shown as written", () => {

@@ -821,9 +821,9 @@ describe("the model row", () => {
     expect(picked).toEqual(["OpenRouter|openai/gpt-5"]);
   });
 
-  /// A level typed by hand in Settings is still the one in force: it stands as
-  /// a stop of its own at the end of the scale, and the row says it.
-  test("the thinking row shows the active provider's level and reports the pick", () => {
+  /// A level typed by hand in Settings is still the one in force: the stepper
+  /// stands on it past High, with the next arrow at its end.
+  test("the thinking row steps back from a level typed by hand", () => {
     const models = modelChoices(
       { ...settings, providers: settings.providers.map((p) => ({ ...p, reasoningEffort: "max" })) },
       {},
@@ -850,14 +850,13 @@ describe("the model row", () => {
     );
 
     openSettings();
-    const scale = screen.getByRole("slider", { name: "Thinking level" });
-    expect(scale.getAttribute("aria-valuetext")).toBe("max");
-    expect(document.querySelector(".thinking-level")?.textContent).toBe("max");
-    // Every stop before the one in force is lit: the scale reads as a path taken.
-    expect(document.querySelectorAll(".thinking-stop.passed").length).toBe(4);
+    const group = screen.getByRole("group", { name: "Thinking level" });
+    expect(group.querySelector(".composer-settings-step-value")?.textContent).toBe("max");
+    expect(document.querySelector(".composer-settings-effort")?.getAttribute("data-level")).toBe("other");
+    expect(screen.getByRole("button", { name: "Next thinking level" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Previous thinking level" }).hasAttribute("disabled")).toBe(false);
 
-    // One stop back is the level under it.
-    fireEvent.keyDown(scale, { key: "ArrowLeft", code: "ArrowLeft" });
+    fireEvent.click(screen.getByRole("button", { name: "Previous thinking level" }));
     expect(picked).toEqual(["high"]);
   });
 
@@ -890,43 +889,63 @@ describe("the model row", () => {
     expect(first?.textContent).toContain("Index");
   });
 
-  /// The scale is its stops: the level in force is read on the row above, and
-  /// nothing is written under the track.
-  test("the scale is four stops with the knob on the one in force", () => {
-    render(
-      <Composer
-        draftKey="draft"
-        onSend={() => {}}
-        onStop={() => {}}
-        running={false}
-        conversation="agent"
-        onConversation={() => {}}
-        approvalMode="ask"
-        onApprovalMode={() => {}} folderOpen
-        models={modelChoices(settings, {})}
-        onModel={() => {}}
-        onEffort={() => {}}
-        onLoadModels={() => {}}
-        context={null}
-        usage={null}
-        onCompact={() => {}}
-      />,
-    );
+  /// One row ‹ Low ›: steps one level per press, stops at Default, and Default
+  /// sends nothing.
+  test("the thinking level is a ‹ level › stepper with disabled ends", () => {
+    const picked: (string | null)[] = [];
+    const at = (effort: string | null) => {
+      const m = modelChoices(settings, {});
+      return (
+        <Composer
+          draftKey="draft"
+          onSend={() => {}}
+          onStop={() => {}}
+          running={false}
+          conversation="agent"
+          onConversation={() => {}}
+          approvalMode="ask"
+          onApprovalMode={() => {}} folderOpen
+          models={{ ...m, effort }}
+          onModel={() => {}}
+          onEffort={(e) => picked.push(e)}
+          onLoadModels={() => {}}
+          context={null}
+          usage={null}
+          onCompact={() => {}}
+        />
+      );
+    };
+    const view = render(at(null));
     openSettings();
-    expect(document.querySelectorAll(".thinking-stop").length).toBe(4);
-    expect(document.querySelector(".thinking-stop.on")).toBeTruthy();
-    expect(document.querySelector(".thinking-ends")).toBeNull();
-    expect(document.querySelector(".thinking-level")?.textContent).toBe("Default");
-    // The life of the scale is an impulse from the knob, not a band crossing it.
-    expect(document.querySelector(".thinking-pulse")).toBeTruthy();
-    // The light is clipped to the selected part: the band lives in a rounded
-    // clipper inside the track, and the dot field lives inside the band.
-    expect(document.querySelector(".thinking-aurora")).toBeNull();
-    expect(document.querySelector(".thinking-track > .thinking-clip")).toBeTruthy();
-    expect(document.querySelector(".thinking-clip > .thinking-fill")).toBeTruthy();
-    expect(document.querySelector(".thinking-fill > .thinking-field")).toBeTruthy();
-    // At the model's own default nothing is selected, so no stop is passed.
-    expect(document.querySelectorAll(".thinking-stop.passed").length).toBe(0);
+    expect(screen.getByText("Thinking")).toBeTruthy();
+    expect(document.querySelector('[role="slider"]')).toBeNull();
+    const group = screen.getByRole("group", { name: "Thinking level" });
+    const value = group.querySelector(".composer-settings-step-value");
+    const prev = () => screen.getByRole("button", { name: "Previous thinking level" });
+    const next = () => screen.getByRole("button", { name: "Next thinking level" });
+
+    expect(value?.textContent).toBe("Default");
+    const effortBox = group.closest(".composer-settings-effort")!;
+    expect(effortBox.getAttribute("data-level")).toBe("default");
+    expect(prev().hasAttribute("disabled")).toBe(true);
+    fireEvent.click(prev());
+    expect(picked).toEqual([]);
+
+    expect(next().hasAttribute("disabled")).toBe(false);
+    fireEvent.click(next());
+    expect(picked).toEqual(["low"]);
+
+    // Stepping back from Low returns to Default — and sends nothing.
+    view.rerender(at("low"));
+    expect(value?.textContent).toBe("Low");
+    fireEvent.click(prev());
+    expect(picked).toEqual(["low", null]);
+
+    // Each named level carries its own tone for the colour rule.
+    for (const level of ["low", "medium", "high"]) {
+      view.rerender(at(level));
+      expect(effortBox.getAttribute("data-level")).toBe(level);
+    }
   });
 
   /// A fresh chat's row is already four controls: a ring reading zero is one

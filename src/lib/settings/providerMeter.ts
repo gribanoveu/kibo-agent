@@ -55,8 +55,8 @@ export function balanceTitle(balance: ProviderBalance): string {
   return lines.join("\n");
 }
 
-/** One row of Go's allowance: the window, what is left of it, and what the title says. */
-export type AllowanceRow = { key: keyof Allowance; label: string; value: string; title: string; spent: boolean };
+/** One row of Go's allowance: the window, what is left of it, the reset's countdown and what the title says. */
+export type AllowanceRow = { key: keyof Allowance; label: string; value: string; resetIn: string; title: string; spent: boolean };
 
 const WINDOWS: { key: keyof Allowance; label: "ui.allowance.rolling" | "ui.allowance.weekly" | "ui.allowance.monthly" }[] = [
   { key: "rolling", label: "ui.allowance.rolling" },
@@ -74,12 +74,27 @@ export function resetAt(iso: string): string {
 /** Go's three windows as the meter's rows: one per window in the order the window
     shows — the 5-hour one, the week's, the month's. The server reports what is used;
     the row shows what is left, and the reset when it is spelled out. */
-export function allowanceRows(allowance: Allowance): AllowanceRow[] {
+export function allowanceRows(allowance: Allowance, now: number = Date.now()): AllowanceRow[] {
   return WINDOWS.map(({ key, label }) => {
     const window = allowance[key];
     const left = Math.max(0, 100 - window.percent);
     const lines = [t("ui.allowance.line", { percent: left, at: resetAt(window.resetsAt) })];
     if (window.rateLimited) lines.push(t("ui.allowance.reached"));
-    return { key, label: t(label), value: `${left}%`, title: lines.join("\n"), spent: window.rateLimited };
+    return { key, label: t(label), value: `${left}%`, resetIn: resetInText(window.resetsAt, now), title: lines.join("\n"), spent: window.rateLimited };
   });
+}
+
+/** How long until a reset, in compact units (`3h 12m`, `2d 4h`); `""` when the
+    server's reset is not a date. The short units read the same for every number
+    («ч», «мин», «д» and `h`/`m`/`d`), so no plural forms are needed. Computed when
+    the rows are drawn or re-read — a clock timer just for this would be polling. */
+export function resetInText(iso: string, now: number = Date.now()): string {
+  const at = new Date(iso).getTime();
+  if (Number.isNaN(at)) return "";
+  const minutes = Math.max(0, Math.ceil((at - now) / 60_000));
+  const days = Math.floor(minutes / (24 * 60));
+  const hours = Math.floor((minutes % (24 * 60)) / 60);
+  if (days > 0) return t("ui.allowance.dur_dh", { d: days, h: hours });
+  if (hours > 0) return t("ui.allowance.dur_hm", { h: hours, m: minutes % 60 });
+  return t("ui.allowance.dur_m", { m: minutes });
 }
