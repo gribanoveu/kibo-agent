@@ -1,7 +1,7 @@
 //! OC-25.3. Replay one merged stream through the actual shell selectors and
 //! model renderer. No project build, stored chat, network or provider required.
 use super::{for_model, CommandOutput, CommandRequest};
-use crate::domain::chat::{command_filter::tail, compaction::estimate_text_tokens};
+use crate::domain::chat::{command_filter::pipeline, compaction::estimate_text_tokens};
 use std::process::Command;
 
 macro_rules! fixture {
@@ -34,14 +34,14 @@ impl Report {
         };
         let (stdout, exit_code, full_output) = if normalize || selector.is_empty() {
             if normalize {
-                let actual = tail::prepare(&request, true).expect("supported tail");
+                let actual = pipeline::prepare(&request, true).expect("supported tail");
                 assert_eq!(actual, line);
                 request.original_command = Some(std::mem::replace(&mut request.command, actual));
             }
             // Fixed path length so the results do not depend on the machine.
             (self.stream.clone(), self.exit, Some("report.log".into()))
         } else {
-            assert!(tail::prepare(&request, true).is_none() || selector.starts_with("tail "));
+            assert!(pipeline::prepare(&request, true).is_none() || selector.starts_with("tail "));
             // Only constant selectors from this test enter shell source.
             // Pass the recording as data, and let /bin/sh report pipeline status.
             let output = Command::new("/bin/sh")
@@ -174,12 +174,14 @@ fn replay_command_selectors() {
             report.measure(&format!("auto {selector}"), &auto);
         }
         let head = report.replay("head -n 40", false);
+        assert!(head.contains("Pipeline status only."));
         report.measure("head", &head);
         if report.command == "mvn -o verify" {
             let selected = report.replay(
                 "grep -E 'Tests run|BUILD|Reactor Summary|SUCCESS|FAILURE|ERROR' | head -n 40",
                 false,
             );
+            assert!(selected.contains("Pipeline status only."));
             assert!(!report.intact(&selected));
             assert!(!report.intact(&head));
             report.measure("grep-head", &selected);
@@ -202,4 +204,33 @@ fn replay_unrecognized_report_matches_shell_tail_but_keeps_failure_status() {
         auto.contains("Compressed by tail.\nstdout:\nunknown failure\nlast line\nComplete output:")
     );
     report.measure("fallback", &auto);
+}
+
+#[test]
+fn empty_grep_selection_does_not_confirm_a_build() {
+    let report = maven(true);
+    let text = report.replay("grep -E 'NoSuchTest' | head -40", false);
+    assert!(text.contains("(no output)") && text.contains("Pipeline status only."));
+}
+
+#[test]
+fn tauri_tail_preserves_the_bundle_and_the_stream_boundary() {
+    let mut request = CommandRequest {
+        command: "cargo tauri build | tail -20".into(),
+        ..Default::default()
+    };
+    let actual = pipeline::prepare(&request, true).unwrap();
+    request.original_command = Some(std::mem::replace(&mut request.command, actual));
+    let output = CommandOutput {
+        stdout: fixture!("tauri-vite").into(),
+        stderr: fixture!("tauri-build").into(),
+        exit_code: Some(0),
+        full_output: Some("report.log".into()),
+        ..Default::default()
+    };
+    let text = for_model(&output, Some(&request), None, true, true);
+    assert!(
+        text.contains("Compressed by tauri-build.") && text.contains("Invoice_0.1.0_arm64.deb")
+    );
+    assert!(text.contains("stderr:") && text.contains("Executed by Kibo: cargo tauri build"));
 }

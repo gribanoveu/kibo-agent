@@ -511,12 +511,10 @@ fn prepare_command(turn: &Turn, requested: &LlmToolCall) -> Result<LlmToolCall, 
     let enabled = turn
         .features
         .is_on(crate::domain::ui::features::Feature::CommandCompression);
-    let prepared = command_filter::prepare(&request, enabled);
-    #[cfg(test)]
-    let prepared = prepared.or_else(|| {
-        use crate::services::agents::ai_tools::command_experiment::{Variant, VARIANT};
-        if VARIANT.get() == Variant::Tail && turn.shell.program == "/bin/sh" {
-            command_filter::tail::prepare(&request, enabled)
+    let prepared = command_filter::prepare(&request, enabled).or_else(|| {
+        use crate::services::agents::ai_tools::output_filter;
+        if turn.shell.program == "/bin/sh" && output_filter::pipelines_enabled() {
+            command_filter::pipeline::prepare(&request, enabled)
         } else {
             None
         }

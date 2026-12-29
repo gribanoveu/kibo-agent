@@ -1,4 +1,4 @@
-//! OC-25.1 experiment. Recognize a small grammar, never strip a suffix
+//! Recognize a small grammar, never strip a suffix
 //! from arbitrary shell source. Keep the producer's exact spelling.
 use super::native;
 use crate::domain::chat::{command_exec::CommandRequest, command_parser};
@@ -23,7 +23,16 @@ fn words<'a>(line: &'a str, command: Node) -> Option<Vec<&'a str>> {
     Some(words)
 }
 
-fn parse(line: &str) -> Option<(&str, usize)> {
+#[derive(Debug, PartialEq)]
+enum Selection<'a> {
+    Tail(&'a str, usize),
+    Head,
+}
+
+fn parse(line: &str) -> Option<Selection<'_>> {
+    if !line.contains('|') {
+        return None;
+    }
     // The shell and Bash grammar need not agree on invisible separators.
     if !line
         .bytes()
@@ -38,7 +47,7 @@ fn parse(line: &str) -> Option<(&str, usize)> {
     }
     let pipeline = root.child(0)?;
     if pipeline.kind() != "pipeline"
-        || pipeline.child_count() != 3
+        || !matches!(pipeline.child_count(), 3 | 5)
         || pipeline.child(1)?.kind() != "|"
     {
         return None;
@@ -58,10 +67,28 @@ fn parse(line: &str) -> Option<(&str, usize)> {
         }
         _ => return None,
     };
-    let suffix = words(line, pipeline.child(2)?)?;
-    let count = match suffix.as_slice() {
-        ["tail", "-n", n] => *n,
-        ["tail", arg] => arg.strip_prefix("-n").or_else(|| arg.strip_prefix('-'))?,
+    // Never strip head (early close) or grep (content selection). We only
+    // identify these cases to label the status of the unchanged pipeline.
+    let grep = pipeline.child_count() == 5;
+    if grep {
+        let middle = pipeline.child(2)?;
+        if pipeline.child(3)?.kind() != "|"
+            || middle.kind() != "command"
+            || middle.child_count() != 3
+            || &line[middle.child(0)?.byte_range()] != "grep"
+            || &line[middle.child(1)?.byte_range()] != "-E"
+            || command_parser::literal(line, middle.child(2)?).is_none()
+        {
+            return None;
+        }
+    }
+    let suffix = words(line, pipeline.child(if grep { 4 } else { 2 })?)?;
+    let (selector, count) = match suffix.as_slice() {
+        [name, "-n", n] => (*name, *n),
+        [name, arg] => (
+            *name,
+            arg.strip_prefix("-n").or_else(|| arg.strip_prefix('-'))?,
+        ),
         _ => return None,
     };
     if count.starts_with('0') || !count.bytes().all(|c| c.is_ascii_digit()) {
@@ -72,7 +99,7 @@ fn parse(line: &str) -> Option<(&str, usize)> {
     let plain = &line[command.byte_range()];
     let words = words(line, command)?;
     let supported = match words.as_slice() {
-        ["cargo", "test" | "build" | "check", args @ ..]
+        ["cargo", "test" | "build" | "check" | "clippy", args @ ..]
         | ["cargo", "nextest", "run", args @ ..] => args.iter().all(|a| {
             matches!(
                 *a,
@@ -85,12 +112,29 @@ fn parse(line: &str) -> Option<(&str, usize)> {
                     | "--locked"
             )
         }),
-        ["vitest" | "./node_modules/.bin/vitest", "run"] | ["bun", "test"] => true,
+        ["vitest" | "./node_modules/.bin/vitest", "run"]
+        | ["bun", "test"]
+        | ["vite", "build"]
+        | ["tsc", "--noEmit"]
+        | ["bun", "run", "tsc", "--noEmit"]
+        | ["cargo", "tauri", "build"]
+        | ["bun", "run", "tauri", "build"]
+        | ["gradle" | "./gradlew", "build" | "test" | "check"] => true,
         ["mvn" | "./mvnw", args @ ..] => {
             let goals: Vec<_> = args
                 .iter()
                 .copied()
-                .filter(|a| !matches!(*a, "-o" | "-q" | "-B" | "-ntp"))
+                .filter(|a| {
+                    !matches!(
+                        *a,
+                        "-o" | "-q"
+                            | "-B"
+                            | "-ntp"
+                            | "--offline"
+                            | "--batch-mode"
+                            | "--no-transfer-progress"
+                    )
+                })
                 .collect();
             matches!(
                 goals.as_slice(),
@@ -99,10 +143,21 @@ fn parse(line: &str) -> Option<(&str, usize)> {
         }
         _ => false,
     };
-    if !supported || !native::Handler::select(&native::launcher(plain))?.accepts_merged() {
+    if !supported {
         return None;
     }
-    Some((producer, count))
+    let handler = native::Handler::select(&native::launcher(plain))?;
+    match selector {
+        "tail" if !grep && (left.kind() == "command" || handler.accepts_merged()) => {
+            Some(Selection::Tail(producer, count))
+        }
+        "head" => Some(Selection::Head),
+        _ => None,
+    }
+}
+
+pub(crate) fn ends_in_head(line: &str) -> bool {
+    line.contains("head") && parse(line) == Some(Selection::Head)
 }
 
 pub(crate) fn prepare(request: &CommandRequest, enabled: bool) -> Option<String> {
@@ -113,13 +168,18 @@ pub(crate) fn prepare(request: &CommandRequest, enabled: bool) -> Option<String>
     {
         return None;
     }
-    Some(parse(&request.command)?.0.to_owned())
+    match parse(&request.command)? {
+        Selection::Tail(producer, _) => Some(producer.to_owned()),
+        Selection::Head => None,
+    }
 }
 
 /// Use the original count only for the exact producer approved for execution.
 /// A final LF terminates the last line, it does not add another empty line.
 pub(crate) fn fallback<'a>(request: &CommandRequest, stdout: &'a str) -> Option<&'a str> {
-    let (producer, count) = parse(request.original_command.as_deref()?)?;
+    let Selection::Tail(producer, count) = parse(request.original_command.as_deref()?)? else {
+        return None;
+    };
     if producer != request.command {
         return None;
     }
@@ -134,6 +194,13 @@ pub(crate) fn fallback<'a>(request: &CommandRequest, stdout: &'a str) -> Option<
 #[test]
 fn tail_only_rewrites_known_foreground_checks() {
     for line in [
+        "mvn --offline --batch-mode verify | tail -20",
+        "cargo clippy --workspace 2>&1 | tail -50",
+        "cargo tauri build | tail -40",
+        "bun run tauri build | tail -20",
+        "tsc --noEmit | tail -20",
+        "vite build 2>&1 | tail -20",
+        "./gradlew test | tail -20",
         "mvn -o verify -q 2>&1 | tail -60",
         "cargo test | tail -60",
         "  cargo\ttest 2>&1|tail -n 10  ",
@@ -190,7 +257,9 @@ fn tail_only_rewrites_known_foreground_checks() {
         "mvn deploy | tail -30",
         "mvn verify deploy -q | tail -50",
         "mvn verify | grep FAIL | head -40",
-        "cargo test | head -5",
+        "cargo tauri build 2>&1 | tail -20",
+        "mvn verify | grep -E \"$pattern\" | head -5",
+        "mvn verify | grep -E ERROR | tail -5",
         "vitest run | grep FAIL | tail -10",
         "bun test | tail -f",
         "cargo test | tail -n +2",
@@ -205,5 +274,26 @@ fn tail_only_rewrites_known_foreground_checks() {
         "cargo test | tail -99999999999999999999999",
     ] {
         assert!(parse(line).is_none(), "{line}");
+    }
+}
+
+#[test]
+fn head_is_recognized_but_never_removed() {
+    for command in [
+        "cargo test | head -5",
+        "mvn -o verify 2>&1 | grep -E 'Tests run|BUILD|ERROR' | head -n 40",
+        r#"mvn verify | grep -E "Tests run|BUILD|ERROR" | head -40"#,
+    ] {
+        assert!(ends_in_head(command), "{command}");
+        assert_eq!(
+            prepare(
+                &CommandRequest {
+                    command: command.into(),
+                    ..Default::default()
+                },
+                true
+            ),
+            None
+        );
     }
 }

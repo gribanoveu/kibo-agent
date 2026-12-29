@@ -1,5 +1,5 @@
 //! OC-25. Test builds only. Vary the spelling and guidance independently,
-//! except Tail, which varies only execution and fallback rendering.
+//! Tail uses the production pipeline behavior. Control replays the old behavior.
 use crate::domain::chat::command_exec::CommandRequest;
 use crate::domain::llm::llm::LlmToolDefinition;
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ pub(crate) enum Variant {
 }
 
 thread_local! {
-    pub(crate) static VARIANT: Cell<Variant> = const { Cell::new(Variant::Control) };
+    pub(crate) static VARIANT: Cell<Variant> = const { Cell::new(Variant::Tail) };
 }
 
 impl Variant {
@@ -137,5 +137,5 @@ fn command_experiment_changes_only_the_requested_schema_dimensions() {
             assert!(crate::domain::chat::command_filter::prepare(&request, false).is_none());
         }
     }
-    VARIANT.set(Variant::Control);
+    VARIANT.set(Variant::Tail);
 }

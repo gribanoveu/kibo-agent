@@ -1,8 +1,7 @@
 //! Pure command output filters (docs/86). The caller owns the original streams,
 //! the log path and the decision whether this candidate actually saves space.
 mod native;
-#[cfg(test)]
-pub(crate) mod tail;
+pub(crate) mod pipeline;
 
 use regex::Regex;
 use serde::Deserialize;

@@ -681,11 +681,9 @@ fn prepared_command_checks_wrapped_calls_and_honours_bypasses_before_approval() 
 
 #[cfg(unix)]
 #[test]
-fn tail_experiment_approves_the_producer_and_returns_its_exit_code_on_resume() {
-    use crate::services::agents::ai_tools::command_experiment::{Variant, VARIANT};
+fn tail_preparation_approves_the_producer_and_returns_its_exit_code_on_resume() {
     use std::os::unix::fs::PermissionsExt;
     crate::testing::with_app_dir("tail-turn", || {
-        VARIANT.set(Variant::Tail);
         let actual = "./node_modules/.bin/vitest run 2>&1";
         let original = format!("{actual} | tail -1");
         let args = serde_json::json!({"command":original}).to_string();
@@ -710,6 +708,5 @@ fn tail_experiment_approves_the_producer_and_returns_its_exit_code_on_resume() {
         assert!(said.contains("Exit code 7") && said.contains("stdout:\nlast"), "{said}");
         assert!(!said.contains("first") && said.contains("Complete output:"));
         assert!(said.contains(&format!("Executed by Kibo: {actual}")));
-        VARIANT.set(Variant::Control);
     });
 }

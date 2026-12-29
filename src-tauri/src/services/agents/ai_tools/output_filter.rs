@@ -21,8 +21,33 @@ pub(crate) fn for_model(
     // Provider history keeps the original schema-valid call.
     if let Some(request) = request.filter(|r| r.original_command.is_some()) {
         text.push_str(&format!("\nExecuted by Kibo: {}", request.command));
+    } else if enabled
+        && pipelines_enabled()
+        && output.exit_code.is_some()
+        && !output.stopped
+        && !output.timed_out
+        && request.is_some_and(|r| {
+            r.raw != Some(true)
+                && r.background != Some(true)
+                && command_filter::pipeline::ends_in_head(&r.command)
+        })
+    {
+        text.push_str("\nPipeline status only. The build or test exit code is unknown and head may have omitted diagnostics.");
     }
     text
+}
+
+/// The benchmark can replay the previous behavior with an unchanged tool schema.
+pub(crate) fn pipelines_enabled() -> bool {
+    #[cfg(test)]
+    {
+        use super::command_experiment::{Variant, VARIANT};
+        cfg!(unix) && VARIANT.get() == Variant::Tail
+    }
+    #[cfg(not(test))]
+    {
+        cfg!(unix)
+    }
 }
 
 fn render(
@@ -59,8 +84,7 @@ fn render(
         (&output.stdout, &output.stderr)
     };
     let fallback = |original: String| {
-        #[cfg(test)]
-        if let Some(tail) = command_filter::tail::fallback(request, stdout)
+        if let Some(tail) = command_filter::pipeline::fallback(request, stdout)
             .filter(|_| output.full_output.is_some())
         {
             let (stdout, cut) = truncate_output(tail, MAX_OUTPUT_CHARS);
@@ -138,6 +162,29 @@ mod tests {
 
     fn logs() -> PathBuf {
         crate::infra::app_dir::dir().unwrap().join("command-output")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn head_status_note_respects_bypasses_and_leaves_the_selection_intact() {
+        let output = CommandOutput {
+            stdout: "selected line\n".into(),
+            exit_code: Some(0),
+            ..Default::default()
+        };
+        let mut request = CommandRequest {
+            command: "mvn verify | grep -E 'ERROR|BUILD' | head -40".into(),
+            ..Default::default()
+        };
+        let plain = model_text::command(&output, None);
+        let show = |r: &CommandRequest, enabled| for_model(&output, Some(r), None, true, enabled);
+        assert!(show(&request, true).starts_with(&format!("{plain}\nPipeline status only.")));
+        assert_eq!(show(&request, false), plain);
+        request.raw = Some(true);
+        assert_eq!(show(&request, true), plain);
+        request.raw = None;
+        request.command = "cat app.log | head -40".into();
+        assert_eq!(show(&request, true), plain);
     }
 
     #[test]
