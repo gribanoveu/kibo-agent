@@ -803,6 +803,7 @@
   "ui.composer.folder.heading": "Папка",
   "ui.composer.folder.open": "Открыть папку…",
   "ui.composer.folder.open_working": "Открыть рабочую папку",
+  "ui.composer.folder.open_working_short": "Папка",
   "ui.composer.folder.remove": "Убрать этот worktree…",
   "ui.composer.folder.select": "Выбрать папку",
   "ui.composer.approval.ask": "Спросит",

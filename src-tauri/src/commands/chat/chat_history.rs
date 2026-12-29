@@ -366,14 +366,15 @@ fn folderless_folder_to_reveal(state: &AgentState, chat_id: &str) -> Result<std:
     Ok(root)
 }
 
-/// Shows a folderless chat's own working folder in Finder or Explorer.
-/// Takes only the chat id — a path from the window is never revealed here.
+/// Opens a folderless chat's own working folder in Finder or Explorer — the
+/// folder itself, its contents shown, not selected in its parent.
+/// Takes only the chat id — a path from the window is never opened here.
 #[tauri::command]
 pub async fn chat_reveal_folder(chat_id: String, state: State<'_, Arc<AgentState>>) -> Result<(), UiError> {
     let state = Arc::clone(&state);
     blocking(move || {
         let folder = folderless_folder_to_reveal(&state, &chat_id)?;
-        tauri_plugin_opener::reveal_item_in_dir(folder).map_err(UiError::raw)
+        tauri_plugin_opener::open_path(folder, None::<&str>).map_err(UiError::raw)
     })
     .await
 }
