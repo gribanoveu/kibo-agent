@@ -285,8 +285,8 @@ Run the loop above with `control tail` on Unix. Both variants use the
 same tool schema and prompt. In `tail`, before approval, Kibo can replace
 a simple foreground check ending in `| tail -N`, `| tail -n N` or
 `| tail -nN` with its producer, retaining optional final `2>&1`.
-See [the exact allowlist](../../src/domain/chat/command_filter/tail.rs).
-Only the test binary enables this behavior. The result reports the
+See [the exact allowlist](../../src/domain/chat/command_filter/pipeline.rs).
+The Unix app uses this behavior. The result reports the
 producer's exit code. When semantic compression cannot shorten the normal
 reply, the requested last N stdout lines are used if the log is available.
 Normal stream and preview limits still apply.
@@ -295,6 +295,31 @@ Compare `originalCommand` and `command` in the same trace entry. Check
 the failure details in the final answer independently of the hidden tests.
 A smaller reply alone cannot distinguish a semantic filter from the
 last-lines fallback.
+
+### OC-25.6 final comparison
+
+On Unix, `AGENT_BENCH_COMMAND=tail` is the production behavior, including
+the result note for recognized build/test pipelines ending in numeric
+`head` or `grep -E … | head`. These pipelines still run unchanged.
+The bench default `control` keeps the historical behavior for comparison.
+
+Use the [Rust](../rust-tasks/README.md), [React](../react-tasks/README.md)
+and [Java](../java-tasks/README.md) fixtures and a fresh workspace for
+every run. Pin `AGENT_BENCH_TOOLS=integrated`, `AGENT_BENCH_RUNS=1`,
+`AGENT_BENCH_TIMEOUT_SECS=180` and the same model throughout.
+
+1. For each fixed task, compare `control` + `AGENT_BENCH_OUTPUT=preview`
+   against `tail` + `AGENT_BENCH_OUTPUT=compressed`. Check the first
+   report size and actual command in each trace.
+2. With the free prompts and compressed output, run four pairs per task,
+   alternating which variant goes first. Use the same offline Java task
+   without prescribing the Maven command. Keep the two variants' tool
+   schema and system prompt identical. These 30 runs consume real tokens.
+
+`pipedChecks` and `firstPiped` refer to the model's requested spelling.
+`executedPipedChecks` uses the actual command, and `preparedTails` counts
+requests whose original tail was removed. These counters are lexical.
+Review compound commands and missing launchers in the trace before reporting.
 
 ### OC-25.3 offline replay
 

@@ -33,3 +33,17 @@ test("Maven and Vitest checks are recognized even on a failed launcher attempt",
     expect(summarize({ ...run, task, trace: [{ round: 1, tool: "runCommand", args: { args: { command } } }] }).checks).toBe(1);
   }
 });
+
+test("prepared tails still count as model choices but no longer run as pipelines", () => {
+  const commands = [
+    { originalCommand: "vitest run | tail -40", command: "vitest run" },
+    { originalCommand: "vitest run", command: "vitest run --reporter=dot" },
+    { command: "vitest run | grep -E 'FAIL|PASS' | head -40" },
+  ];
+  const trace = commands.map((args, i) => ({ round: i + 1, tool: "runCommand", args: { args } }));
+  const result = summarize({ ...run, task: "react-check", trace });
+  expect(result).toMatchObject({
+    checks: 3, firstPiped: true, pipedChecks: 2, executedPipedChecks: 1, preparedTails: 1,
+  });
+  expect(JSON.stringify(result)).not.toContain("vitest run");
+});
