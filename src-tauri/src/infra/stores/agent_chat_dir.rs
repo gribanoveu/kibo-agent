@@ -46,6 +46,13 @@ pub fn root_dir() -> Result<PathBuf, WorkspaceError> {
         reason,
     })?;
     let dir = base.join(DIR_NAME);
+    // A symlinked `agent-chats` would be followed by `create_dir_all` and
+    // `set_permissions` (narrowing its target to 0o700), and sessions under the
+    // canonical target would stop matching `is_session_path`. Refuse it, as
+    // `ensure` refuses a symlinked chat slot.
+    if fs::symlink_metadata(&dir).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+        return Err(cannot_open(&dir, "agent-chats does not resolve to itself"));
+    }
     fs::create_dir_all(&dir).map_err(|e| cannot_open(&dir, e))?;
     narrow_permissions(&dir)?;
     canonicalize_plain(&dir).map_err(|e| cannot_open(&dir, e))
@@ -219,10 +226,12 @@ mod tests {
             let stray_file = root.join("plain-file");
             fs::write(&stray_file, "not a dir").unwrap();
 
-            assert!(ensure("link-to-other").is_err(), "a symlink to another chat's folder is refused");
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
+                // The symlink fixtures above are unix-only: on Windows the link
+                // does not exist, so `ensure` would create a real folder and pass.
+                assert!(ensure("link-to-other").is_err(), "a symlink to another chat's folder is refused");
                 assert!(ensure("link-out").is_err(), "a symlink out of agent-chats is refused");
                 assert!(!is_session_dir(&root.join("link-out")));
                 let mode = fs::metadata(&outside).unwrap().permissions().mode() & 0o777;
@@ -231,6 +240,27 @@ mod tests {
             assert!(ensure("plain-file").is_err(), "a regular file at the session path is refused");
             assert!(!is_session_dir(&stray_file), "a regular file is not a session dir");
             assert!(ensure("real-other").is_ok(), "the other chat's folder is untouched");
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn root_dir_refuses_a_symlinked_agent_chats() {
+        use std::os::unix::fs::PermissionsExt;
+        with_app_dir("agent-chat-root-symlink", || {
+            let base = crate::infra::app_dir::ensure().unwrap();
+            let outside = temp_dir("agent-chat-root-symlink-target");
+            fs::set_permissions(&outside, fs::Permissions::from_mode(0o755)).unwrap();
+            std::os::unix::fs::symlink(&outside, base.join(DIR_NAME)).unwrap();
+
+            assert!(root_dir().is_err(), "a symlinked agent-chats is refused");
+            assert!(ensure("c1").is_err(), "no session folder under a symlinked root");
+            assert_eq!(
+                fs::metadata(&outside).unwrap().permissions().mode() & 0o777,
+                0o755,
+                "the symlink target's permissions were never narrowed"
+            );
+            assert!(outside.read_dir().unwrap().next().is_none(), "nothing was created in the target");
         });
     }
 
