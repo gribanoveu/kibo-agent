@@ -677,7 +677,9 @@ mod tests {
     fn the_screen_is_read_as_text() {
         let terminals = Terminals::default();
         let id = open_sh(&terminals, &folder("term-screen"));
-        type_line(&terminals, id, r"printf '\033[31mred\033[0m\n'; echo sum-$((2+3))");
+        // A fast write can be echoed before the first prompt. Start the
+        // colored text on its own row regardless of which arrives first.
+        type_line(&terminals, id, r"printf '\n\033[31mred\033[0m\n'; echo sum-$((2+3))");
         let screen = || UserTerminals::screen(&terminals, Some(id), 100).unwrap();
         until("the answer on screen", || screen().output.contains("sum-5"));
         let read = screen();
@@ -712,7 +714,8 @@ mod tests {
         let terminals = Terminals::default();
         let id = open_sh(&terminals, &folder("term-screen-size"));
         terminals.resize(id, TerminalSize { cols: 20, rows: 6 }).unwrap();
-        type_line(&terminals, id, "echo abcdefghijklmnopqrstuvwxyz-$((1+1))");
+        // Start in column one even when the initial prompt arrives late.
+        type_line(&terminals, id, r"printf '\n'; echo abcdefghijklmnopqrstuvwxyz-$((1+1))");
         until("the wrapped line", || {
             let output = UserTerminals::screen(&terminals, Some(id), 20).unwrap().output;
             output.contains("abcdefghijklmnopqrst\nuvwxyz-2")
