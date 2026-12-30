@@ -5,6 +5,24 @@
 
 use serde::Serialize;
 
+/// Initial capture policy. SystemOnly opens a microphone only on explicit unmute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CaptureMode {
+    Both,
+    SystemOnly,
+}
+
+impl CaptureMode {
+    /// A manual start never needs to prompt for microphone permission.
+    pub fn with_microphone_access(self, access: Access) -> Self {
+        match access {
+            Access::NotAsked | Access::Denied => Self::SystemOnly,
+            Access::Granted | Access::Unknown => self,
+        }
+    }
+}
+
 /// How loud each track was over the last moment, 0 to 1, and how long the
 /// recording is by now — what the page draws while it records.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -19,6 +37,7 @@ pub struct Levels {
 /// The recording under way, for a page opened while it runs.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RecordingState {
+    pub mode: CaptureMode,
     pub id: String,
     pub seconds: f32,
     /// The microphone written as silence for now.
@@ -28,6 +47,8 @@ pub struct RecordingState {
 /// A call recorded and not yet made into a meeting: a row of the list.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RecordingInfo {
+    pub title: Option<String>,
+    pub queued: bool,
     pub id: String,
     /// When it began — its file last written, less its length — RFC 3339.
     pub created: String,
@@ -175,6 +196,13 @@ pub fn frames_ready(mic: (usize, Option<u64>), call: (usize, Option<u64>), max_l
     }
 }
 
+/// Loopback may deliver nothing during silence. Keep one tick of slack for
+/// callbacks still in flight, then close the last gap when stopping.
+pub fn system_frames(elapsed: std::time::Duration, written: u64, pending: usize, slack: std::time::Duration) -> usize {
+    let due = elapsed.saturating_sub(slack).as_nanos() * RATE as u128 / 1_000_000_000;
+    pending.max(due.saturating_sub(written as u128).min(usize::MAX as u128) as usize)
+}
+
 /// The first `frames` of each track as 16-bit stereo, L `mic` and R `call`; a
 /// track shorter than that is silence past its end. Past ±1 is clipped.
 pub fn interleave(mic: &[f32], call: &[f32], frames: usize) -> Vec<u8> {
@@ -190,6 +218,16 @@ pub fn interleave(mic: &[f32], call: &[f32], frames: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn permission_can_downgrade_a_manual_start_but_never_turn_on_a_scheduled_microphone() {
+        for access in [Access::Denied, Access::NotAsked, Access::Granted, Access::Unknown] {
+            assert_eq!(CaptureMode::SystemOnly.with_microphone_access(access), CaptureMode::SystemOnly);
+        }
+        assert_eq!(CaptureMode::Both.with_microphone_access(Access::Denied), CaptureMode::SystemOnly);
+        assert_eq!(CaptureMode::Both.with_microphone_access(Access::NotAsked), CaptureMode::SystemOnly);
+        assert_eq!(CaptureMode::Both.with_microphone_access(Access::Granted), CaptureMode::Both);
+    }
 
     fn le32(bytes: &[u8]) -> u32 {
         u32::from_le_bytes(bytes.try_into().unwrap())

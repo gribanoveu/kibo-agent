@@ -1,0 +1,621 @@
+//! Own the connection lifetime. Network work stages a private copy without
+//! holding the lock that serializes publication, disconnect and feature removal.
+pub mod scheduler;
+use crate::domain::pages::calendar::{
+    Account, Cache, CalendarDay, CalendarError as Error, CalendarSink, CalendarSource,
+    CalendarStore, Login, Result,
+};
+use crate::domain::ui::ui_text::UiText;
+use chrono::{Datelike, Local, NaiveDate, Utc};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
+    Arc, Mutex, MutexGuard,
+};
+use std::time::Duration;
+
+#[derive(Default)]
+struct State {
+    enabled: bool,
+    synced: bool,
+    snapshot: Option<(String, Arc<Cache>)>,
+    active: Option<Arc<AtomicBool>>,
+    issue: Option<Error>,
+    next: i64,
+}
+
+fn revoked(issue: Option<Error>) -> bool {
+    matches!(
+        issue,
+        Some(Error::Auth | Error::Denied | Error::Policy | Error::Wipe | Error::Detached)
+    )
+}
+
+impl State {
+    fn cancel(&mut self) {
+        if let Some(token) = self.active.take() {
+            token.store(true, Ordering::Release);
+        }
+    }
+    fn automatic(&self) -> bool {
+        self.enabled
+            && self.snapshot.is_some()
+            && self.active.is_none()
+            && !revoked(self.issue)
+            && self.issue != Some(Error::Store)
+    }
+}
+
+// A refresh covers the next five minutes. Bring it forward for a calendar
+// boundary even if the event falls just after local midnight.
+fn next_refresh(cache: &Cache, device: &str, now: i64) -> i64 {
+    let Some(at) = chrono::DateTime::from_timestamp(now, 0) else {
+        return now + 300;
+    };
+    let date = at.with_timezone(&Local).date_naive();
+    let mut days = vec![date];
+    let regular = now + 300;
+    if let Some(end) = chrono::DateTime::from_timestamp(regular + 60, 0) {
+        let last = end.with_timezone(&Local).date_naive();
+        if last != date {
+            days.push(last);
+        }
+    }
+    days.into_iter()
+        .flat_map(|d| cache.day(device, d).events)
+        .map(|e| e.start / 1000 - 60)
+        .filter(|&boundary| boundary > now)
+        .fold(regular, i64::min)
+}
+
+pub struct Calendar {
+    state: Mutex<State>,
+    store: Arc<dyn CalendarStore>,
+    source: Arc<dyn CalendarSource>,
+    sink: CalendarSink,
+    wake: SyncSender<()>,
+    schedule_wake: std::sync::OnceLock<SyncSender<()>>,
+}
+
+impl Calendar {
+    pub fn new(
+        store: Arc<dyn CalendarStore>,
+        source: Arc<dyn CalendarSource>,
+        sink: CalendarSink,
+    ) -> Arc<Self> {
+        let (wake, rx) = mpsc::sync_channel(1);
+        let calendar = Arc::new(Self {
+            state: Mutex::default(),
+            store,
+            source,
+            sink,
+            wake,
+            schedule_wake: Default::default(),
+        });
+        Self::worker(&calendar, rx);
+        calendar
+    }
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    pub fn wake_scheduler(&self) {
+        if let Some(tx) = self.schedule_wake.get() {
+            let _ = tx.try_send(());
+        }
+    }
+
+    fn changed(&self) {
+        self.wake_scheduler();
+        let _ = self.wake.try_send(());
+        (self.sink)();
+    }
+    fn worker(calendar: &Arc<Self>, rx: Receiver<()>) {
+        let weak = Arc::downgrade(calendar);
+        std::thread::spawn(move || loop {
+            let Some(calendar) = weak.upgrade() else {
+                break;
+            };
+            let deadline = {
+                let state = calendar.lock();
+                state.automatic().then_some(state.next)
+            };
+            let seconds = deadline.map(|at| at - Utc::now().timestamp());
+            if seconds.is_some_and(|s| s <= 0) {
+                // The result is published in the day snapshot, including errors.
+                let _ = calendar.run(None, true);
+                continue;
+            }
+            drop(calendar);
+            match seconds {
+                Some(s) => {
+                    if let Err(RecvTimeoutError::Disconnected) =
+                        rx.recv_timeout(Duration::from_secs(s as u64))
+                    {
+                        break;
+                    }
+                }
+                None => {
+                    if rx.recv().is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    pub fn set_enabled(&self, on: bool) {
+        let mut state = self.lock();
+        if state.enabled == on {
+            return;
+        }
+        state.cancel();
+        *state = State {
+            enabled: on,
+            ..Default::default()
+        };
+        if on {
+            match self.store.load() {
+                Ok(Some(mut a)) => {
+                    state.snapshot =
+                        Some((a.device.clone(), Arc::new(std::mem::take(&mut a.cache))))
+                }
+                Ok(None) => (),
+                Err(error) => state.issue = Some(error),
+            }
+        }
+        drop(state);
+        self.changed();
+    }
+
+    fn checked_date(date: Option<NaiveDate>) -> Result<NaiveDate> {
+        let today = Local::now().date_naive();
+        let date = date.unwrap_or(today);
+        let month = |d: NaiveDate| d.year() * 12 + d.month() as i32;
+        if (month(date) - month(today)).abs() > 1 {
+            return Err(Error::Range);
+        }
+        Ok(date)
+    }
+
+    pub fn exclude(&self, date: NaiveDate, id: &str, excluded: bool) -> Result<()> {
+        let date = Self::checked_date(Some(date))?;
+        let mut state = self.lock();
+        let (device, cache) = state.snapshot.as_ref().ok_or(Error::Detached)?;
+        let now = Utc::now().timestamp_millis();
+        if !cache
+            .day(device, date)
+            .events
+            .iter()
+            .any(|e| e.id == id && e.eligible && e.start > now)
+        {
+            return Err(Error::Cursor);
+        }
+        let mut account = self.store.load()?.ok_or(Error::Detached)?;
+        if account.device != *device {
+            return Err(Error::Detached);
+        }
+        if excluded {
+            account.cache.excluded.insert(id.to_owned());
+        } else {
+            account.cache.excluded.remove(id);
+        }
+        self.store.save(&account)?;
+        state.snapshot = Some((
+            account.device.clone(),
+            Arc::new(std::mem::take(&mut account.cache)),
+        ));
+        drop(state);
+        self.changed();
+        Ok(())
+    }
+
+    pub fn active_recording(
+        &self,
+    ) -> Option<crate::domain::pages::calendar::schedule::ActiveRecording> {
+        self.lock().snapshot.as_ref()?.1.schedule.recording()
+    }
+
+    // Bind this turn to one connection. Recheck permission on each read,
+    // under the same lock that selects the snapshot.
+    pub fn model_reader(self: &Arc<Self>) -> Option<crate::domain::pages::calendar::CalendarReader> {
+        let device = {
+            let state = self.lock();
+            let (device, cache) = state.snapshot.as_ref()?;
+            if !cache.schedule.model_access || revoked(state.issue) {
+                return None;
+            }
+            device.clone()
+        };
+        let calendar = self.clone();
+        Some(Arc::new(move |date| {
+            let date = Self::checked_date(Some(date))?;
+            let state = calendar.lock();
+            let (current, cache) = state.snapshot.as_ref().ok_or(Error::Detached)?;
+            if *current != device || !cache.schedule.model_access || revoked(state.issue) {
+                return Err(Error::Denied);
+            }
+            let cache = cache.clone();
+            let issue = state.issue;
+            drop(state);
+            let mut day = cache.day(&device, date);
+            day.issue = issue.map(|e| e.code());
+            Ok(day)
+        }))
+    }
+
+    pub fn day(&self, date: Option<NaiveDate>, month: Option<NaiveDate>) -> Result<CalendarDay> {
+        let date = Self::checked_date(date)?;
+        let first = month
+            .map(|m| Self::checked_date(Some(m))?.with_day(1).ok_or(Error::Range))
+            .transpose()?;
+        let (snapshot, issue, syncing, synced) = {
+            let state = self.lock();
+            (
+                state.snapshot.clone(),
+                state.issue,
+                state.active.is_some(),
+                state.synced,
+            )
+        };
+        let mut day = match snapshot {
+            Some((device, cache)) => {
+                let mut day = cache.day(&device, date);
+                for event in &day.events {
+                    if let Some(row) = cache.schedule.archive(&event.id) {
+                        day.archive.insert(event.id.clone(), row);
+                    }
+                }
+                if let Some(first) = first {
+                    day.marked = cache.marked(&device, first);
+                }
+                day
+            }
+            None => CalendarDay::default(),
+        };
+        day.issue = issue.map(|e| e.code());
+        day.syncing = syncing;
+        day.paused = day.automatic
+            && (!synced
+                || day.incomplete
+                || matches!(
+                    issue,
+                    Some(Error::Auth | Error::Denied | Error::Policy | Error::Wipe | Error::Store)
+                )
+                || day.updated.is_none_or(|t| {
+                    !(0..=crate::domain::pages::calendar::schedule::FRESH_MS)
+                        .contains(&Utc::now().timestamp_millis().saturating_sub(t))
+                }));
+        Ok(day)
+    }
+
+    pub fn connect(&self, login: Login, consent: bool) -> Result<()> {
+        login.validate()?;
+        if !consent {
+            return Err(Error::Policy);
+        }
+        self.run(Some(login), false)
+    }
+    // Called on network recovery and when the main window becomes active.
+    // An auth/policy failure must never turn into an automatic sign-in loop.
+    pub fn resume(&self, online: bool) {
+        self.wake_scheduler();
+        let mut state = self.lock();
+        if !state.automatic() {
+            return;
+        }
+        let now = Utc::now().timestamp();
+        if online || state.next <= now || state.next > now + 300 {
+            state.next = now;
+            drop(state);
+            let _ = self.wake.try_send(());
+        }
+    }
+
+    pub fn sync(&self) -> Result<()> {
+        self.run(None, false)
+    }
+
+    fn run(&self, login: Option<Login>, automatic: bool) -> Result<()> {
+        let token = Arc::new(AtomicBool::new(false));
+        {
+            let mut state = self.lock();
+            if !state.enabled {
+                return Err(Error::Detached);
+            }
+            if automatic && (!state.automatic() || state.next > Utc::now().timestamp()) {
+                return Ok(());
+            }
+            if state.active.is_some() {
+                return if login.is_none() {
+                    Ok(())
+                } else {
+                    Err(Error::Busy)
+                };
+            }
+            if login.is_some() && state.snapshot.is_some() {
+                return Err(Error::Busy);
+            }
+            if login.is_none() && state.snapshot.is_none() {
+                return Err(Error::Detached);
+            }
+            state.active = Some(token.clone());
+        }
+        self.changed();
+        let result = (|| {
+            let mut account = match login {
+                Some(credentials) => Account {
+                    credentials,
+                    device: uuid::Uuid::new_v4().simple().to_string(),
+                    policy_key: String::new(),
+                    cache: Cache::default(),
+                },
+                None => self.store.load()?.ok_or(Error::Detached)?,
+            };
+            self.source.refresh(&mut account, &token)?;
+            account.cache.updated = Utc::now().timestamp_millis();
+            let next = next_refresh(
+                &account.cache,
+                &account.device,
+                account.cache.updated / 1000,
+            );
+            Ok((account, next))
+        })();
+        let mut state = self.lock();
+        if token.load(Ordering::Acquire) {
+            return Err(Error::Detached);
+        }
+        state.active = None;
+        state.next = Utc::now().timestamp() + 300;
+        let result = result.and_then(|(mut account, next)| {
+            // A local edit may have landed during the network request.
+            if let Some((_, current)) = &state.snapshot {
+                account.cache.excluded.clone_from(&current.excluded);
+                account.cache.schedule.clone_from(&current.schedule);
+            }
+            self.store.save(&account)?;
+            state.synced = true;
+            state.next = next;
+            state.snapshot = Some((
+                account.device.clone(),
+                Arc::new(std::mem::take(&mut account.cache)),
+            ));
+            Ok(())
+        });
+        // A failed manual retry (e.g. offline after a rejected login) is
+        // not evidence that access returned. Only a committed sync is.
+        if revoked(result.err()) || result == Err(Error::Store) {
+            state.synced = false;
+        }
+        if result.is_ok() || !revoked(state.issue) || revoked(result.err()) {
+            state.issue = result.err();
+        }
+        drop(state);
+        self.changed();
+        result
+    }
+
+    pub fn disconnect(&self) -> Result<()> {
+        let mut state = self.lock();
+        self.store.clear()?;
+        state.cancel();
+        *state = State {
+            enabled: state.enabled,
+            ..Default::default()
+        };
+        drop(state);
+        self.changed();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    mod schedule;
+    use super::*;
+    use std::sync::{atomic::AtomicUsize, Barrier};
+
+    #[derive(Default)]
+    struct Memory(Mutex<Option<Vec<u8>>>);
+    impl CalendarStore for Memory {
+        fn load(&self) -> Result<Option<Account>> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|b| serde_json::from_slice(b).unwrap()))
+        }
+        fn save(&self, a: &Account) -> Result<()> {
+            *self.0.lock().unwrap() = Some(serde_json::to_vec(a).unwrap());
+            Ok(())
+        }
+        fn clear(&self) -> Result<()> {
+            *self.0.lock().unwrap() = None;
+            Ok(())
+        }
+    }
+
+    struct Fake<F>(F);
+    impl<F: Fn(&mut Account) -> Result<()> + Send + Sync> CalendarSource for Fake<F> {
+        fn refresh(&self, a: &mut Account, _: &AtomicBool) -> Result<()> {
+            (self.0)(a)
+        }
+    }
+    fn login() -> Login {
+        Login {
+            server: "owa.example".into(),
+            domain: "corp".into(),
+            login: "test".into(),
+            password: "test".into(),
+        }
+    }
+    fn calendar(
+        store: Arc<Memory>,
+        refresh: impl Fn(&mut Account) -> Result<()> + Send + Sync + 'static,
+    ) -> Arc<Calendar> {
+        let c = Calendar::new(store, Arc::new(Fake(refresh)), Arc::new(|| {}));
+        c.set_enabled(true);
+        c
+    }
+    #[test]
+    fn model_access_is_local_to_one_connection_and_checked_on_every_read() {
+        let store = Arc::new(Memory::default());
+        let c = calendar(store.clone(), |_| Ok(()));
+        assert!(c.model_reader().is_none());
+        assert_eq!(c.set_model_access(true), Err(Error::Detached));
+        c.connect(login(), true).unwrap();
+        assert!(c.model_reader().is_none());
+        c.set_model_access(true).unwrap();
+        c.sync().unwrap();
+        assert!(store.load().unwrap().unwrap().cache.schedule.model_access);
+        let read = c.model_reader().unwrap();
+        let today = Local::now().date_naive();
+        assert!(read(today).unwrap().events.is_empty());
+        assert!(matches!(read(NaiveDate::MIN), Err(Error::Range)));
+        c.set_model_access(false).unwrap();
+        assert!(read(today).is_err());
+        c.disconnect().unwrap();
+        assert!(read(today).is_err());
+        c.connect(login(), true).unwrap();
+        assert!(c.model_reader().is_none());
+        c.set_model_access(true).unwrap();
+        assert!(read(today).is_err());
+    }
+
+    #[test]
+    fn incomplete_update_keeps_the_last_snapshot_and_cursor() {
+        let store = Arc::new(Memory::default());
+        let c = calendar(store.clone(), |account| {
+            if account.cache.cursor.is_empty() {
+                account.cache.cursor = "first".into();
+                Ok(())
+            } else {
+                account.cache.cursor = "partial".into();
+                Err(Error::Network)
+            }
+        });
+        assert_eq!(c.connect(login(), false), Err(Error::Policy));
+        assert!(store.load().unwrap().is_none());
+        c.connect(login(), true).unwrap();
+        let before = c.day(None, None).unwrap();
+        assert_eq!(c.sync(), Err(Error::Network));
+        let after = c.day(None, None).unwrap();
+        assert_eq!(after.updated, before.updated);
+        assert!(after.connected);
+        assert_eq!(after.issue, Some("calendar.network"));
+        assert_eq!(store.load().unwrap().unwrap().cache.cursor, "first");
+    }
+
+    #[test]
+    fn concurrent_sync_coalesces_and_disconnect_discards_late_result() {
+        let store = Arc::new(Memory::default());
+        let block = Arc::new(Barrier::new(2));
+        let gate = block.clone();
+        let count = Arc::new(AtomicUsize::new(0));
+        let calls = count.clone();
+        let c = calendar(store.clone(), move |_| {
+            if calls.fetch_add(1, Ordering::SeqCst) == 1 {
+                gate.wait();
+                gate.wait();
+            }
+            Ok(())
+        });
+        c.connect(login(), true).unwrap();
+        let worker = c.clone();
+        let task = std::thread::spawn(move || worker.sync());
+        block.wait();
+        assert!(c.day(None, None).unwrap().syncing);
+        c.sync().unwrap();
+        c.disconnect().unwrap();
+        block.wait();
+        assert_eq!(task.join().unwrap(), Err(Error::Detached));
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+        assert!(!c.day(None, None).unwrap().connected);
+        assert!(store.load().unwrap().is_none());
+    }
+
+    #[test]
+    fn disabled_profile_cannot_connect_and_invalid_input_never_reaches_source() {
+        let c = calendar(Arc::new(Memory::default()), |_| {
+            panic!("unexpected connection")
+        });
+        for host in ["https://example.org", "a@b", "a/b", "a:443", "a..b", ""] {
+            let mut form = login();
+            form.server = host.into();
+            assert_eq!(c.connect(form, true), Err(Error::Input));
+        }
+        c.set_enabled(false);
+        assert_eq!(c.connect(login(), true), Err(Error::Detached));
+    }
+
+    #[test]
+    fn refreshes_a_minute_before_an_upcoming_event_without_a_busy_loop() {
+        use crate::domain::pages::calendar::Entry;
+        let mut cache = Cache::default();
+        let start = chrono::DateTime::from_timestamp(1767225600, 0).unwrap();
+        let at = start.timestamp();
+        cache.entries.insert(
+            "one".into(),
+            Entry {
+                start: start.naive_utc(),
+                end: start.naive_utc() + chrono::Duration::minutes(30),
+                participation: Default::default(),
+                subject: "Meeting".into(),
+                zone: None,
+                exceptions: vec![],
+
+                rule: None,
+            },
+        );
+        assert_eq!(next_refresh(&cache, "account", at - 180), at - 60);
+        assert_eq!(next_refresh(&cache, "account", at - 60), at + 240);
+        assert_eq!(next_refresh(&cache, "account", at - 720), at - 420);
+    }
+
+    #[test]
+    fn local_exclusion_survives_rebuild_and_reload_and_rejects_unknown_ids() {
+        let store = Arc::new(Memory::default());
+        let start = Utc::now() + chrono::Duration::hours(2);
+        let date = start.with_timezone(&Local).date_naive();
+        let c = calendar(store.clone(), move |a| {
+            a.cache = Cache::default();
+            a.cache.entries.insert("id".into(), serde_json::from_value(serde_json::json!({
+                "start":start.naive_utc(), "end":(start+chrono::Duration::minutes(30)).naive_utc(),
+                "status":1,"response":1,"attendees":true,
+                "subject":"Team", "exceptions":[]
+            })).unwrap());
+            Ok(())
+        });
+        c.connect(login(), true).unwrap();
+        let read = || c.day(Some(date), Some(date)).unwrap();
+        assert!(read().marked.contains(&date));
+        let id = read().events[0].id.clone();
+        assert_eq!(c.exclude(date, "missing", true), Err(Error::Cursor));
+        c.exclude(date, &id, true).unwrap();
+        c.sync().unwrap();
+        assert!(read().events[0].excluded);
+        assert!(store.load().unwrap().unwrap().cache.excluded.contains(&id));
+        c.exclude(date, &id, false).unwrap();
+        assert!(!read().events[0].excluded);
+    }
+
+    #[test]
+    fn auth_failure_pauses_automatic_retries_but_keeps_saved_day() {
+        let store = Arc::new(Memory::default());
+        let c = calendar(store, |a| {
+            if !a.cache.cursor.is_empty() {
+                return Err(Error::Auth);
+            }
+            a.cache.cursor = "first".into();
+            Ok(())
+        });
+        c.connect(login(), true).unwrap();
+        assert_eq!(c.sync(), Err(Error::Auth));
+        c.resume(true);
+        assert!(!c.lock().automatic());
+        assert_eq!(c.day(None, None).unwrap().issue, Some("calendar.auth"));
+        assert!(c.day(None, None).unwrap().connected);
+    }
+}

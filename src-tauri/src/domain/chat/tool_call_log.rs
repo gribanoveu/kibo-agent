@@ -434,6 +434,7 @@ mod tests {
             // their servers say they do, nobody's content.
             // Like the checklist: a card's words are what the user asked
             // to keep, not file content.
+            ToolName::CalendarDay => (None, ToolResult::CalendarDay { content: LEAK.into() }),
             ToolName::Board => (None, ToolResult::Board { cards: vec![] }),
             // The query is what the log is for; what the server answered goes as `text`.
             ToolName::Mongo => (

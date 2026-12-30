@@ -96,6 +96,7 @@ export const LABELS: Record<string, MessageKey> = {
   deepseekSearch: "ui.tool.deepseekSearch",
   deepseekFetch: "ui.tool.deepseekFetch",
   board: "ui.tool.board",
+  calendarDay: "ui.tool.calendarDay",
   mongo: "ui.tool.mongo",
   kafka: "ui.tool.kafka",
   kafkaProduce: "ui.tool.kafkaProduce",
@@ -313,6 +314,9 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         detail: page.url === undefined ? "" : `${str(page.title) ?? ""}\n${str(page.url) ?? ""}\n\n${str(page.content) ?? ""}`,
       };
     }
+
+    case "calendarDay":
+      return { name, arg: str(args.date) ?? "", detail: "" };
 
     // The card the call was about; the board itself is on its page.
     case "board": {

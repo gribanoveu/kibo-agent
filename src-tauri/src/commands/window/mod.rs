@@ -4,6 +4,7 @@ pub mod features;
 pub mod keyboard_layout;
 pub mod logs;
 pub mod metrics;
+pub mod notifications;
 pub mod processes;
 pub mod settings;
 pub mod terminal;

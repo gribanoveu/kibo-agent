@@ -31,10 +31,11 @@ import {
   type MeetingInfo,
   type MeetingJob,
   type Microphone,
+  type CaptureMode,
   type Recording,
   type RecordingInfo,
 } from "../../../lib/pages/meetings/meeting";
-import { errorText } from "../../../lib/ui/i18n";
+import { errorText, t } from "../../../lib/ui/i18n";
 
 export type Job = MeetingJob;
 
@@ -66,7 +67,9 @@ export function useMeetings(first?: string) {
   const [transcribing, setTranscribing] = useState<string | null>(null);
   // Recordings stopped here: a level event about one that lands after the stop is late, not a new recording.
   const stoppedIds = useRef(new Set<string>());
+  const recordingRevision = useRef(0);
   // A Record or Stop on its way: a second click is not a second call.
+  const [changingMic, setChangingMic] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
   const stopping = useRef(false);
   // The job's meeting as the listener sees it, without re-subscribing per event.
@@ -75,13 +78,20 @@ export function useMeetings(first?: string) {
 
   const openRef = useRef<string | null>(null);
   openRef.current = openId;
-  // What the listener (subscribed once) reads now, without re-subscribing.
-  const autoProcessRef = useRef(false);
-  autoProcessRef.current = autoProcess;
-  const transcribeRef = useRef<(id: string) => void>(() => {});
-
+  const reads = useRef(0);
   const readList = useCallback(
-    () => Promise.all([meetingList().then(setList), meetingRecordings().then(setRecordings)]).catch((e) => setError(errorText(e))),
+    async () => {
+      const current = ++reads.current;
+      try {
+        const [items, calls] = await Promise.all([meetingList(), meetingRecordings()]);
+        if (current === reads.current) {
+          setList(items);
+          setRecordings(calls);
+        }
+      } catch (e) {
+        if (current === reads.current) setError(errorText(e));
+      }
+    },
     [],
   );
   // A read that lands after another meeting was opened is dropped.
@@ -93,7 +103,6 @@ export function useMeetings(first?: string) {
     );
   }, []);
 
-  useEffect(() => void readList(), []);
   useEffect(() => void meetingAutoProcessGet().then(setAutoProcess, (e) => setError(errorText(e))), []);
   useEffect(() => void meetingDenoiseGet().then(setDenoise, (e) => setError(errorText(e))), []);
   useEffect(() => void meetingMicrophoneGet().then(setMicrophone, (e) => setError(errorText(e))), []);
@@ -106,24 +115,46 @@ export function useMeetings(first?: string) {
   useEffect(() => {
     let live = true;
     let unlisten: (() => void) | undefined;
+    // A window can miss a stop while suspended. Only a snapshot newer
+    // than the last event or user action may replace the card.
+    const restore = () => {
+      void readList();
+      const revision = ++recordingRevision.current;
+      meetingRecording().then(
+        (on) => {
+          if (!live || revision !== recordingRevision.current) return;
+          setRecording((now) => {
+            if (!on || stoppedIds.current.has(on.id)) return null;
+            return hearLevels(now, { ...on, mic: 0, call: 0 });
+          });
+        },
+        (e) => live && revision === recordingRevision.current && setError(errorText(e)),
+      );
+    };
     onMeetingEvent((event) => {
+      if (!live) return;
       if (event.kind === "progress") {
-        setJob((now) => now && { ...now, id: event.id, name: event.name, stage: event.stage, done: event.done, total: event.total });
+        setJob((now) => ({ ...(now ?? { kind: "process" as const }), id: event.id, name: event.name, stage: event.stage, done: event.done, total: event.total }));
       } else if (event.kind === "transcribed") {
         void readList();
         // The recording just added opens as soon as there is a transcript to read.
-        if (jobRef.current?.id === event.id) setOpenId(event.id);
+        if (openRef.current === null && jobRef.current?.id === event.id) setOpenId(event.id);
         setJob((now) => (now?.id === event.id ? { ...now, stage: "notes" } : now));
       } else if (event.kind === "recording") {
-        if (!stoppedIds.current.has(event.id)) setRecording((now) => hearLevels(now, event));
+        if (stoppedIds.current.has(event.id)) return;
+        recordingRevision.current++;
+        setRecording((now) => hearLevels(now, event));
       } else if (event.kind === "recordingEnded") {
+        recordingRevision.current++;
         stoppedIds.current.add(event.id);
         setRecording((now) => (now?.id === event.id ? null : now));
-        setError(event.error);
+        setError(event.error ? errorText(event.error) : null);
         void readList();
-        // A Stop (`error` null) with "Transcribe when a recording stops" on:
-        // transcribed whichever Stop asked for it — the page's or the menu bar's.
-        if (event.error === null && autoProcessRef.current) transcribeRef.current(event.id);
+      } else if (event.kind === "queueChanged") {
+        void readList();
+      } else if (event.kind === "autoFailed") {
+        setError(t("ui.calendar.autoFailed"));
+        void readList();
       } else if (event.kind === "summaryDelta" || event.kind === "documentDelta") {
         const topic = event.kind === "documentDelta" ? event.topic : null;
         setDraft((now) => ({ id: event.id, topic, text: (now?.id === event.id && now.topic === topic ? now.text : "") + event.text }));
@@ -144,17 +175,19 @@ export function useMeetings(first?: string) {
         (running) => live && ends.current === seen && setJob((now) => now ?? running),
         (e) => live && setError(errorText(e)),
       );
-      // A call being recorded since before the page opened; what a level event said wins.
-      meetingRecording().then(
-        (on) => live && on && setRecording((now) => now ?? hearLevels(null, { ...on, mic: 0, call: 0 })),
-        (e) => live && setError(errorText(e)),
-      );
+      window.addEventListener("focus", restore);
+      restore();
+    }, (e) => {
+      if (!live) return;
+      setError(errorText(e));
+      restore();
     });
     return () => {
       live = false;
+      window.removeEventListener("focus", restore);
       unlisten?.();
     };
-  }, []);
+  }, [readList]);
 
   // Which call of `run` is the last: a snapshot read for an earlier one is stale.
   const runs = useRef(0);
@@ -198,7 +231,6 @@ export function useMeetings(first?: string) {
     if (jobRef.current !== null) setQueued((now) => (now.includes(id) ? now : [...now, id]));
     else transcribeNow(id);
   };
-  transcribeRef.current = transcribe;
   // ponytail: the queue is the page's; one left when the page closes stays in the list for Transcribe.
   useEffect(() => {
     if (job !== null || queued.length === 0) return;
@@ -207,12 +239,14 @@ export function useMeetings(first?: string) {
     transcribeNow(next);
   }, [job, queued]);
 
-  const record = async () => {
+  const record = async (mode: CaptureMode) => {
     setError(null);
     setSwitching(true);
     try {
-      const id = await meetingRecordStart();
-      setRecording((now) => now ?? hearLevels(null, { id, seconds: 0, mic: 0, call: 0 }));
+      const id = await meetingRecordStart(mode);
+      if (stoppedIds.current.has(id)) return;
+      recordingRevision.current++;
+      setRecording((now) => now ?? hearLevels(null, { id, mode, muted: mode === "systemOnly", seconds: 0, mic: 0, call: 0 }));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -222,17 +256,17 @@ export function useMeetings(first?: string) {
 
   const stopRecording = async () => {
     const was = recording;
-    if (was) stoppedIds.current.add(was.id);
+    if (!was) return;
+    recordingRevision.current++;
+    stoppedIds.current.add(was.id);
     setSwitching(true);
     try {
-      const id = await meetingRecordStop();
+      const id = await meetingRecordStop(was.id);
       stoppedIds.current.add(id);
-      setRecording(null);
+      setRecording((current) => current?.id === was.id ? null : current);
       await readList();
-      // Auto-transcribing is the recordingEnded event's doing, so a Stop from
-      // the menu bar transcribes the same way.
     } catch (e) {
-      setRecording(null);
+      setRecording((current) => current?.id === was.id ? null : current);
       setError(errorText(e));
     } finally {
       setSwitching(false);
@@ -240,11 +274,18 @@ export function useMeetings(first?: string) {
   };
 
   const mute = async (on: boolean) => {
+    const id = recording?.id;
+    if (!id || changingMic === id) return;
+    setChangingMic(id);
+    setError(null);
     try {
-      await meetingRecordMute(on);
-      setRecording((now) => now && { ...now, muted: on });
+      await meetingRecordMute(id, on);
+      recordingRevision.current++;
+      setRecording((now) => now?.id === id ? { ...now, muted: on } : now);
     } catch (e) {
-      setError(errorText(e));
+      if (!stoppedIds.current.has(id)) setError(errorText(e));
+    } finally {
+      setChangingMic((current) => current === id ? null : current);
     }
   };
 
@@ -337,8 +378,9 @@ export function useMeetings(first?: string) {
     recordings,
     recording,
     switching,
-    queued,
-    transcribing,
+    changingMic: changingMic === recording?.id,
+    queued: [...queued, ...recordings.filter((r) => r.queued).map((r) => r.id)],
+    transcribing: transcribing ?? (job?.kind === "process" ? job.id : null) ?? null,
     autoProcess,
     denoise,
     microphone,

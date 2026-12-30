@@ -17,22 +17,17 @@ let focused = false;
 const realHasFocus = document.hasFocus;
 document.hasFocus = () => focused;
 
-// What the notification plugin draws with: the webview's `Notification`,
-// which Tauri replaces with the system's.
-const shown: { title: string; body?: string }[] = [];
-class FakeNotification {
-  static permission = "granted";
-  static requestPermission = () => Promise.resolve("granted");
-  constructor(title: string, options?: { body?: string }) {
-    shown.push({ title, body: options?.body });
-  }
-}
+// The backend posts the notification through the OS's own API.
+const shown: { title: string; body: string }[] = [];
+mock.module("@tauri-apps/api/core", () => ({
+  invoke: async (name: string, args?: { title: string; body: string }) => {
+    expect(name).toBe("system_notify");
+    shown.push({ title: args!.title, body: args!.body });
+  },
+}));
 const windowish = window as unknown as Record<string, unknown>;
-const realNotification = windowish.Notification;
-windowish.Notification = FakeNotification;
 windowish.__TAURI_INTERNALS__ = {};
 afterAll(() => {
-  windowish.Notification = realNotification;
   delete windowish.__TAURI_INTERNALS__;
   document.hasFocus = realHasFocus;
 });

@@ -8,7 +8,7 @@ import { errorText } from "../../../lib/ui/i18n";
  * Settings, where a refused one is turned on, is another window. `allow` asks
  * with the system's prompt, or opens System Settings for one refused before:
  * no prompt asks that again; it resolves with the system's answer, when a prompt
- * gave one. `ready` once nothing is missing — Record waits for it. Off, nothing is asked.
+ * gave one. `ready` once the system output is available. Off, nothing is asked.
  */
 export function useRecordingAccess(on = true) {
   const [access, setAccess] = useState<RecordingAccess | null>(null);
@@ -36,9 +36,8 @@ export function useRecordingAccess(on = true) {
     }
   };
 
-  // Both sides allowed, or the system does not say: a recording started without
-  // one would ask for it there, past the note that says what is missing.
-  const ready = access !== null && Object.values(access).every((a) => a === "granted" || a === "unknown");
-
-  return { access, ready, error, clearError: () => setError(null), allow };
+  // Manual capture can still record the call without microphone access.
+  const ready = access?.call === "granted" || access?.call === "unknown";
+  const startMuted = access?.microphone === "denied" || access?.microphone === "notAsked";
+  return { access, ready, startMuted, error, clearError: () => setError(null), allow };
 }

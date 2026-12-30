@@ -8,6 +8,10 @@ import { ErrorNote } from "../../ui/ErrorNote";
 import { Modal } from "../../ui/Modal";
 import { Switch } from "../../ui/Switch";
 import { Dropdown } from "../../ui/Dropdown";
+import { MeetingAgenda } from "./MeetingAgenda";
+import { useMeetingAgenda } from "../../../hooks/pages/meetings/useMeetingAgenda";
+import { useMeetingCalendar } from "../../../hooks/pages/meetings/useMeetingCalendar";
+import { MeetingCalendar, CalendarSettings } from "./MeetingCalendar";
 import { useMeetings, type Job } from "../../../hooks/pages/meetings/useMeetings";
 import { sizeLabel } from "../../../lib/pages/artifacts/prototype";
 import { localDay } from "../../../lib/pages/board/board";
@@ -18,6 +22,7 @@ import { usePlayer, type Player } from "../../../hooks/pages/meetings/usePlayer"
 import { useRecordingAccess } from "../../../hooks/pages/meetings/useRecordingAccess";
 import {
   audioUrl,
+  recordingUrl,
   callSilent,
   meetingTitle,
   monthDays,
@@ -93,10 +98,14 @@ export function MeetingsPage({ item }: PageContext) {
   const [deleting, setDeleting] = useState<{ id: string; title: string; recording: boolean } | null>(null);
   const remembering = useFeatures().isOn("voice-memory");
   const [voicesOpen, setVoicesOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   // The month the calendar shows — the previous, the current or the next — and the day picked in it, if any.
   const [shift, setShift] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const player = usePlayer(openId && audioUrl(openId));
+  const [previewId, preview] = useState<string | null>(null);
+  const wav = meetings.recordings.find((r) => r.id === previewId);
+  const previewPlayer = usePlayer(wav ? recordingUrl(wav.id) : null);
   const access = useRecordingAccess();
 
   const bar = (
@@ -113,8 +122,8 @@ export function MeetingsPage({ item }: PageContext) {
             type="button"
             className="btn btn-primary meetings-record"
             disabled={meetings.recording !== null || meetings.switching || !access.ready}
-            title={access.ready ? t("ui.meet.record.hint") : t("ui.meet.record.hint.blocked")}
-            onClick={() => void meetings.record()}
+            title={t(!access.ready ? "ui.meet.record.hint.blocked" : access.startMuted ? "ui.meet.record.hint.muted" : "ui.meet.record.hint")}
+            onClick={() => void meetings.record(access.startMuted ? "systemOnly" : "both")}
           >
             <Mic size={14} />
             {t("ui.meet.record")}
@@ -138,9 +147,10 @@ export function MeetingsPage({ item }: PageContext) {
             {t("ui.meet.import")}
           </button>
         )}
+        {!openId && <MeetingCalendar onOpen={() => { setCalendarOpen(!calendarOpen); setVoicesOpen(false); }} />}
         {meeting && <PlayerBar player={player} seconds={meeting.seconds} />}
         {remembering && (
-          <button type="button" className="btn btn-ghost meetings-voices-toggle" data-sheet-opener aria-pressed={voicesOpen} onClick={() => setVoicesOpen(!voicesOpen)}>
+          <button type="button" className="btn btn-ghost meetings-voices-toggle" data-sheet-opener aria-pressed={voicesOpen} onClick={() => { setVoicesOpen(!voicesOpen); setCalendarOpen(false); }}>
             <Users size={14} />
             {t("ui.meet.voices.toggle")}
           </button>
@@ -150,7 +160,12 @@ export function MeetingsPage({ item }: PageContext) {
   );
 
   // Voices change when a speaker is named (the meeting is read again) or a meeting is deleted (the list is).
-  const panel = remembering && voicesOpen && <VoicesPanel changed={meeting ?? meetings.list} onClose={() => setVoicesOpen(false)} />;
+  // One sheet at a time: the calendar's settings or the voices.
+  const panel = calendarOpen ? (
+    <CalendarSettings onClose={() => setCalendarOpen(false)} />
+  ) : remembering && voicesOpen ? (
+    <VoicesPanel changed={meeting ?? meetings.list} onClose={() => setVoicesOpen(false)} />
+  ) : undefined;
 
   return (
     <Page title={t("ui.meet.title")} bar={bar} sheet={panel}>
@@ -162,6 +177,7 @@ export function MeetingsPage({ item }: PageContext) {
           <RecorderCard
             recording={meetings.recording}
             stopping={meetings.switching}
+            changingMic={meetings.changingMic}
             onMute={(on) => void meetings.mute(on)}
             onStop={() => {
               // The call just recorded is today's: a day picked in the past would hide it.
@@ -187,15 +203,17 @@ export function MeetingsPage({ item }: PageContext) {
               picked={picked}
               onPick={setPicked}
             />
-            {(meetings.list.length > 0 || meetings.recordings.length > 0) && (
-              <MeetingsCalendar
-                created={[...meetings.list.map((m) => m.created), ...meetings.recordings.map((r) => r.created)]}
-                shift={shift}
-                picked={picked}
-                onShift={(by) => setShift(shift + by)}
-                onPick={setPicked}
-              />
-            )}
+            <MeetingsCalendar
+              list={meetings.list}
+              recordings={meetings.recordings}
+              onOpen={meetings.open}
+              onListen={preview}
+              onOpenCalendar={() => { setCalendarOpen(true); setVoicesOpen(false); }}
+              shift={shift}
+              picked={picked}
+              onShift={(by) => setShift(shift + by)}
+              onPick={setPicked}
+            />
           </div>
         ) : (
           meeting && (
@@ -214,6 +232,19 @@ export function MeetingsPage({ item }: PageContext) {
           )
         )}
       </div>
+      {wav && (
+        <Modal open title={wav.title || recordedTitle()} onClose={() => preview(null)}
+          footer={
+            <button type="button" className="btn btn-primary"
+              disabled={meetings.queued.includes(wav.id) || meetings.transcribing === wav.id}
+              onClick={() => { preview(null); meetings.transcribe(wav.id); }}>
+              {t("ui.meet.transcribe")}
+            </button>
+          }>
+          <audio {...previewPlayer.audio} />
+          <PlayerBar player={previewPlayer} seconds={wav.seconds} />
+        </Modal>
+      )}
       <Modal
         title={t("ui.meet.delete.title", {
           name: deleting?.recording ? recordedTitle() : (deleting?.title ?? ""),
@@ -318,6 +349,8 @@ function RecordingOptions({
 }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
+  const calendar = useMeetingCalendar();
+  const connected = !!calendar.day?.connected;
 
   useEffect(() => {
     if (!open) return;
@@ -369,6 +402,36 @@ function RecordingOptions({
             <Switch label={t("ui.meet.rec.denoise")} on={denoise} onChange={onDenoise} />
             {t("ui.meet.rec.denoise")}
           </label>
+          <label className={`meetings-auto${connected ? "" : " off"}`} title={connected ? undefined : t("ui.meet.auto.calendar")}>
+            <Switch label={t("ui.calendar.auto")} on={!!calendar.day?.automatic} disabled={!connected}
+              onChange={calendar.toggleAuto} />
+            {t("ui.calendar.auto")}
+          </label>
+          {connected && calendar.day?.automatic && <small className="meetings-options-hint">{t("ui.meet.startMuted")}</small>}
+          {calendar.confirmAuto && !calendar.day?.automatic && (
+            <>
+              <ul className="meetings-options-note">
+                <li>{t("ui.calendar.autoConfirm.audio")}</li>
+                <li>{t("ui.calendar.autoConfirm.mic")}</li>
+                <li>{t("ui.calendar.autoConfirm.next")}</li>
+              </ul>
+              <div className="meetings-options-actions">
+                <button type="button" className="btn btn-ghost" disabled={calendar.pending} onClick={calendar.cancelAuto}>
+                  {t("ui.common.cancel")}
+                </button>
+                <button type="button" className="btn btn-primary" disabled={calendar.busy} onClick={calendar.enableAuto}>
+                  {t("ui.calendar.enable")}
+                </button>
+              </div>
+            </>
+          )}
+          <label className={`meetings-auto${connected ? "" : " off"}`} title={connected ? undefined : t("ui.meet.auto.calendar")}>
+            <Switch label={t("ui.calendar.modelAccess")} on={connected && !!calendar.day?.modelAccess}
+              disabled={!connected || calendar.pending} onChange={calendar.toggleModelAccess} />
+            {t("ui.calendar.modelAccess")}
+          </label>
+          {!connected && <small className="meetings-options-hint">{t("ui.meet.auto.calendar")}</small>}
+          {calendar.error && <p className="meetings-options-hint" role="alert">{calendar.error}</p>}
         </div>
       )}
     </div>
@@ -382,11 +445,13 @@ const recordedTitle = () => t("ui.meet.recorded");
 function RecorderCard({
   recording,
   stopping,
+  changingMic,
   onMute,
   onStop,
 }: {
   recording: Recording;
   stopping: boolean;
+  changingMic: boolean;
   onMute: (on: boolean) => void;
   onStop: () => void;
 }) {
@@ -410,12 +475,13 @@ function RecorderCard({
       <button
         type="button"
         className="btn btn-ghost meetings-mute"
+        disabled={stopping || changingMic}
         aria-pressed={recording.muted}
-        title={recording.muted ? t("ui.meet.mute.hint") : t("ui.meet.unmute.hint")}
+        title={t(recording.muted ? "ui.meet.mute.hint" : "ui.meet.unmute.hint")}
         onClick={() => onMute(!recording.muted)}
       >
         {recording.muted ? <MicOff size={12} /> : <Mic size={12} />}
-        {recording.muted ? t("ui.meet.unmute") : t("ui.meet.mute")}
+        {t(recording.muted ? "ui.meet.unmute" : "ui.meet.mute")}
       </button>
       <button type="button" className="btn btn-ghost" disabled={stopping} onClick={onStop}>
         <Square size={12} />
@@ -562,65 +628,94 @@ function MeetingState({ summarized, writing }: { summarized: boolean; writing: b
 /** One of the three months around today: its days laid out from Monday, the
     ones with a meeting or a recording marked, and the day picked. */
 function MeetingsCalendar({
-  created,
+  list, recordings, onOpen, onListen, onOpenCalendar,
   shift,
   picked,
   onShift,
   onPick,
 }: {
-  /** When each meeting and recording was made, RFC 3339. */
-  created: string[];
+  list: MeetingInfo[];
+  recordings: RecordingInfo[];
+  onOpen: (id: string) => void;
+  onListen: (id: string) => void;
+  onOpenCalendar: () => void;
   /** Which of the three months is shown: -1, 0 or 1. */
   shift: number;
   picked: string | null;
   onShift: (by: number) => void;
   onPick: (day: string | null) => void;
 }) {
-  const now = new Date();
-  const month = (by: number) => new Date(now.getFullYear(), now.getMonth() + by, 1);
+  const agenda = useMeetingAgenda(picked, shift, list, recordings);
+  const created = [...list, ...recordings].map((row) => row.created);
   const counts = new Map<string, number>();
   for (const at of created) {
     const key = localDay(new Date(at));
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+  const today = localDay();
+  const todayRef = useRef<HTMLButtonElement>(null);
+  // «Сегодня» puts the focus on today's day once the month and the pick have been applied.
+  const focusToday = useRef(false);
+  useEffect(() => {
+    if (!focusToday.current) return;
+    focusToday.current = false;
+    todayRef.current?.focus();
+  }, [shift, picked]);
   return (
-    <div className="meetings-calendar" role="group" aria-label={t("ui.meet.calendar")}>
-      <div className="meetings-calendar-head">
-        <button type="button" className="iconbtn" disabled={shift <= -1} aria-label={t("ui.meet.calendar.prev")} onClick={() => onShift(-1)}>
-          <ChevronLeft size={14} />
+    <aside className="meetings-sidebar">
+      <div className="meetings-calendar" role="group" aria-label={t("ui.meet.calendar")}>
+        <div className="meetings-calendar-head">
+          <button type="button" className="iconbtn" disabled={shift <= -1} aria-label={t("ui.meet.calendar.prev")} onClick={() => onShift(-1)}>
+            <ChevronLeft size={14} />
+          </button>
+          <span className="meetings-calendar-month">{monthName(agenda.month)}</span>
+          <button type="button" className="iconbtn" disabled={shift >= 1} aria-label={t("ui.meet.calendar.next")} onClick={() => onShift(1)}>
+            <ChevronRight size={14} />
+          </button>
+        </div>
+        <div className="meetings-calendar-week" aria-hidden>
+          {/* A Monday, and the six days after it. */}
+          {Array.from({ length: 7 }, (_, i) => (
+            <span key={i}>{new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: "short" })}</span>
+          ))}
+        </div>
+        <div className="meetings-calendar-days">
+          {monthDays(agenda.month).map((date, i) => {
+            // A place before the first day of the month, so that day stands under its weekday.
+            if (date === null) return <span key={`lead${i}`} />;
+            const key = localDay(date);
+            const count = counts.get(key) ?? 0;
+            const scheduled = agenda.day?.marked.includes(key);
+            return (
+              <button
+                key={key}
+                ref={key === today ? todayRef : undefined}
+                type="button"
+                className={`meetings-calendar-day${count > 0 ? " has" : ""}${scheduled ? " scheduled" : ""}`}
+                aria-pressed={picked === key}
+                aria-label={`${date.toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" })}, ${t("ui.meet.meetings" as PluralBase, { count })}${scheduled ? ", " + t("ui.calendar.marked") : ""}`}
+                onClick={() => onPick(picked === key ? null : key)}
+              >
+                {date.getDate()}
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          className="meetings-calendar-today"
+          disabled={shift === 0 && picked === today}
+          onClick={() => {
+            focusToday.current = true;
+            onShift(-shift);
+            onPick(today);
+          }}
+        >
+          {t("ui.meet.today")}
         </button>
-        <span className="meetings-calendar-month">{monthName(month(shift))}</span>
-        <button type="button" className="iconbtn" disabled={shift >= 1} aria-label={t("ui.meet.calendar.next")} onClick={() => onShift(1)}>
-          <ChevronRight size={14} />
-        </button>
       </div>
-      <div className="meetings-calendar-week" aria-hidden>
-        {/* A Monday, and the six days after it. */}
-        {Array.from({ length: 7 }, (_, i) => (
-          <span key={i}>{new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: "short" })}</span>
-        ))}
-      </div>
-      <div className="meetings-calendar-days">
-        {monthDays(month(shift)).map((date, i) => {
-          // A place before the first day of the month, so that day stands under its weekday.
-          if (date === null) return <span key={`lead${i}`} />;
-          const key = localDay(date);
-          const count = counts.get(key) ?? 0;
-          return (
-            <button
-              key={key}
-              type="button"
-              className={`meetings-calendar-day${count > 0 ? " has" : ""}`}
-              aria-pressed={picked === key}
-              aria-label={`${date.toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" })}, ${t("ui.meet.meetings" as PluralBase, { count })}`}
-              onClick={() => onPick(picked === key ? null : key)}
-            >
-              {date.getDate()}
-            </button>
-          );
-        })}
-      </div>
-    </div>
+      <MeetingAgenda key={agenda.date} agenda={agenda} onOpen={onOpen} onListen={onListen} onOpenCalendar={onOpenCalendar} />
+    </aside>
   );
 }
 
@@ -768,7 +863,7 @@ function RecordingRow({
           <Mic size={16} />
         </span>
         <span className="meetings-row-body">
-          <span className="meetings-row-name">{recordedTitle()}</span>
+          <span className="meetings-row-name">{r.title || recordedTitle()}</span>
           <span className="meetings-row-meta">
             <span>{time(r.created)}</span>
             <span title={t("ui.meet.duration")}>

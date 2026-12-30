@@ -280,6 +280,7 @@ impl Feature {
 /// Which features are on — read once a turn, as skills and MCP servers are.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Features {
+    calendar_access: bool,
     on: Vec<Feature>,
     /// On, but with their tools kept from the model.
     tools_off: Vec<Feature>,
@@ -306,7 +307,7 @@ impl Features {
                 })
             })
             .collect();
-        Self { on, tools_off: Vec::new() }
+        Self { calendar_access: false, on, tools_off: Vec::new() }
     }
 
     /// Keeps the tools of the features in `kept`, by id, from the model; each
@@ -333,11 +334,17 @@ impl Features {
 
     #[cfg(test)]
     pub(crate) fn only(feature: Feature) -> Self {
-        Self { on: vec![feature], tools_off: Vec::new() }
+        Self { calendar_access: false, on: vec![feature], tools_off: Vec::new() }
     }
 
     pub fn all() -> Self {
-        Self { on: Feature::ALL.to_vec(), tools_off: Vec::new() }
+        Self { calendar_access: true, on: Feature::ALL.to_vec(), tools_off: Vec::new() }
+    }
+
+    /// Per connection, controlled in recording settings outside the Catalog.
+    pub fn with_calendar_access(mut self, allowed: bool) -> Self {
+        self.calendar_access = allowed;
+        self
     }
 
     pub fn is_on(&self, feature: Feature) -> bool {
@@ -347,6 +354,7 @@ impl Features {
     /// Whether `tool` may be offered: always, unless a feature owns it that is
     /// off or has its tools kept from the model.
     pub fn offers(&self, tool: ToolName) -> bool {
+        if tool == ToolName::CalendarDay { return self.calendar_access; }
         Feature::owning(tool).is_none_or(|f| self.is_on(f) && !self.tools_off.contains(&f))
     }
 }
@@ -449,7 +457,7 @@ mod tests {
         let off = Features::default();
         let on = Features::all();
         for &tool in ToolName::ALL {
-            let owned = Feature::owning(tool).is_some();
+            let owned = Feature::owning(tool).is_some() || tool == ToolName::CalendarDay;
             assert_eq!(off.offers(tool), !owned, "{tool:?}");
             assert!(on.offers(tool), "{tool:?}");
         }

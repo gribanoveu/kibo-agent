@@ -209,7 +209,7 @@ fn heard(
     sound: Sound,
     denoise: impl FnOnce(&[f32]) -> Result<Vec<f32>, MeetingError>,
 ) -> Result<Vec<Vec<f32>>, MeetingError> {
-    if sound == (Sound::Call { denoise_mic: true }) && tracks.len() == recording::CHANNELS as usize {
+    if sound == (Sound::Call { denoise_mic: true }) && tracks.len() == recording::CHANNELS as usize && tracks[0].iter().any(|&v| v != 0.0) {
         tracks[0] = denoise(&tracks[0])?;
     }
     Ok(tracks)
@@ -580,6 +580,8 @@ mod tests {
 
         let louder = |mic: &[f32]| Ok(mic.iter().map(|s| s * 3.0).collect());
         let denoised = Sound::Call { denoise_mic: true };
+        let silent = vec![vec![0.0], vec![0.4]];
+        assert_eq!(heard(silent.clone(), denoised, |_| panic!("no microphone")).unwrap(), silent);
         let two = || vec![vec![0.2], vec![0.4]];
         assert_eq!(heard(two(), denoised, louder).unwrap(), [[0.6f32], [0.4]], "the microphone, and only it, goes through");
         assert_eq!(heard(two(), Sound::Call { denoise_mic: false }, louder).unwrap(), two(), "not asked: as it is");

@@ -245,6 +245,10 @@ pub enum ToolError {
     #[error(transparent)]
     Board(#[from] crate::domain::pages::board::BoardError),
     #[error(transparent)]
+    Calendar(#[from] crate::domain::pages::calendar::CalendarError),
+    #[error("Calendar access is off. The user can enable it in Meetings → Recording settings.")]
+    CalendarOff,
+    #[error(transparent)]
     Mongo(#[from] crate::domain::pages::mongo::MongoError),
     #[error(transparent)]
     Kafka(#[from] crate::domain::pages::kafka::KafkaError),

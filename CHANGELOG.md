@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- 2026-12-30 Join calls from the Exchange agenda, see ongoing meetings highlighted and include events with conference links in auto-recording.
+- 2026-12-30 Allow the assistant to read Exchange meeting titles and times for a day from Recording settings in Meetings.
+- 2026-12-30 Meetings refreshes the active recording when the window regains focus. Auto-recording stays paused after Exchange denies access until a sync succeeds.
+- 2026-12-30 On Windows the calendar sheet shows the real notification state from the system's registry switches instead of «Unknown».
+- 2026-12-30 On macOS Kibo posts notifications through `UNUserNotificationCenter` and asks permission when it first needs it, so the calendar sheet shows the real system permission instead of «Unknown».
+- 2026-12-30 A recording that fails to stop says why in the interface language instead of an English message.
+- 2026-12-30 Skipping a meeting from auto-recording is an icon in the meeting's row, with a note under its title once skipped.
+- 2026-12-30 The meetings calendar has a Today button under its grid: it returns to the current month, picks today and puts the focus on that day.
+- 2026-12-30 Turning automatic meeting recording on confirms with three short points: system audio is recorded, the microphone will not be turned on and that is up to you, recording starts with the next eligible meeting.
+- 2026-12-30 The Exchange calendar settings open as a page sheet like Voices; «Disconnect calendar» and «Refresh calendar» sit in its head beside the close button.
+- 2026-12-30 The Exchange calendar dialog shows «Not asked» for notifications the OS was never asked about, apart from «Unknown» when the OS does not say, and its info tip says to turn them on in System Settings.
+- 2026-12-30 The Exchange calendar dialog is shorter and easier to scan: notifications and auto-recording are titled sections with a short state, while the intro, policy and notes live in ⓘ tips.
+- 2026-12-30 Sending a test notification from the Exchange calendar dialog no longer reloads the calendar or makes the dialog jump, and a blocked notification says so in the dialog.
+- 2026-12-30 Turn automatic meeting recording on in the recording settings beside Record, with a reminder to add an Exchange calendar while none is connected.
+- 2026-12-30 The Exchange calendar dialog holds only connection and recording settings: today's event list stays in the schedule under the month.
+- 2026-12-30 Use one Record button and turn the microphone on during a scheduled recording from Meetings or the macOS menu bar without starting a new file.
+- 2026-12-30 On a narrow Meetings page the calendar and the Exchange agenda share one row, as wide as the archive below, instead of the agenda dropping under the calendar in a 264px column.
+- 2026-12-30 Play recorded fragments and open transcripts from Exchange events. Automatic transcription waits for busy jobs and resumes after restarting Kibo.
+
+- 2026-12-30 Enable background recording of Exchange meetings with system audio only, receive notifications and stop from the window or the macOS menu bar.
+
+- 2026-12-30 Set the extra recording time for future scheduled meetings in the Exchange calendar dialog. Automatic recording remains off.
+- 2026-12-30 Record system audio from Meetings with the microphone disabled or disconnected.
+- 2026-12-29 Browse Exchange events by date alongside the Meetings archive and exclude individual occurrences from future auto-recording.
+- 2026-12-29 Connect an Exchange ActiveSync calendar from Meetings, view today’s events, refresh or disconnect without removing recordings.
 - 2026-12-29 Meeting notes, voice input and keyboard layout correction are on for everyone and no longer have a card in the Catalog; keyboard layout correction switches to the corrected text's layout after Fix by default, its switch lives in Settings → Language, and Remember voices has a card of its own in the Catalog.
 - 2026-12-29 The tab bar stays aligned when switching between a chat and the Catalog or another page, and restores the scroll position when returning from a wider page.
 - 2026-12-29 The model panel now refreshes the provider's quota or balance every time it is opened, even mid-turn, so a quota window that reset between turns shows current figures without polling on a timer.

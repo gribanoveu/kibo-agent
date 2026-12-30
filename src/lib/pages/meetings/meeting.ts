@@ -1,4 +1,4 @@
-import { t } from "../../ui/i18n";
+import { t, type UiError } from "../../ui/i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "../../ui/backend";
@@ -74,6 +74,9 @@ export const withoutTopics = (notes: string) => notes.replace(/^##[ \t]*document
 export const audioUrl = (id: string, windows = windowsFrame) =>
   `${windows ? "http://meeting.localhost" : "meeting://localhost"}/${encodeURIComponent(id)}`;
 
+export const recordingUrl = (id: string) =>
+  `${windowsFrame ? "http://meeting.localhost" : "meeting://localhost"}/recordings/${encodeURIComponent(id)}`;
+
 export type MeetingInfo = {
   id: string;
   name: string;
@@ -90,6 +93,8 @@ export type MeetingInfo = {
 export type Stage = "decode" | "speech" | "speakers" | "notes";
 
 export type MeetingEvent =
+  | { kind: "queueChanged"; id: string }
+  | { kind: "autoFailed"; id: string }
   | { kind: "progress"; id: string; name: string; stage: Stage; done: number; total: number }
   /** The transcript is saved: read the meeting again. */
   | { kind: "transcribed"; id: string }
@@ -98,20 +103,25 @@ export type MeetingEvent =
   /** The job ended, however it ended: read the list and the meeting again. */
   | { kind: "ended" }
   /** A call being recorded: how long by now, how loud each side, 0 to 1 — at most ten a second — and whether the microphone is written as silence now. */
-  | { kind: "recording"; id: string; seconds: number; mic: number; call: number; muted: boolean }
+  | { kind: "recording"; mode: CaptureMode; id: string; seconds: number; mic: number; call: number; muted: boolean }
   /** The call stopped being recorded: asked for with a Stop (`null`), or by itself and why. */
-  | { kind: "recordingEnded"; id: string; error: string | null };
+  | { kind: "recordingEnded"; id: string; error: UiError | null };
 
 /** A call recorded and not yet made into a meeting (`domain::pages::recording`). */
 export type RecordingInfo = {
+  title?: string | null;
+  queued?: boolean;
   id: string;
   /** When it began, RFC 3339. */
   created: string;
   seconds: number;
 };
 
+export type CaptureMode = "both" | "systemOnly";
+
 /** The call being recorded, as the page follows it. */
 export type Recording = {
+  mode: CaptureMode;
   id: string;
   seconds: number;
   /** The last moment's levels, 0 to 1. */
@@ -131,10 +141,11 @@ const HEARD = 0.01;
 export const CALL_SILENCE_SECONDS = 120;
 
 /** `now` as a level event about it leaves it; a recording the page did not know of starts here. */
-export function hearLevels(now: Recording | null, event: { id: string; seconds: number; mic: number; call: number; muted?: boolean }): Recording {
-  const was: Recording = now?.id === event.id ? now : { id: event.id, seconds: 0, mic: 0, call: 0, callHeardAt: event.seconds, micHeard: false, muted: false };
+export function hearLevels(now: Recording | null, event: { id: string; seconds: number; mic: number; call: number; mode?: CaptureMode; muted?: boolean }): Recording {
+  const was: Recording = now?.id === event.id ? now : { id: event.id, mode: "both", seconds: 0, mic: 0, call: 0, callHeardAt: event.seconds, micHeard: false, muted: false };
   return {
     id: event.id,
+    mode: event.mode ?? was.mode,
     seconds: event.seconds,
     mic: event.mic,
     call: event.call,
@@ -150,9 +161,9 @@ export function hearLevels(now: Recording | null, event: { id: string; seconds: 
 export const callSilent = (r: Recording) => r.micHeard && r.seconds - r.callHeardAt >= CALL_SILENCE_SECONDS;
 
 /** Your microphone written as silence in the recording from now on, or heard again. */
-export async function meetingRecordMute(on: boolean): Promise<void> {
+export async function meetingRecordMute(id: string, on: boolean): Promise<void> {
   requireBackend();
-  return invoke("meeting_record_mute", { on });
+  return invoke("meeting_record_mute", { id, on });
 }
 
 /** What runs now (`domain::pages::meeting::JobState`): a recording being processed, notes written again, or a document. */
@@ -237,22 +248,22 @@ export async function meetingStop(): Promise<void> {
   return invoke("meeting_stop");
 }
 
-/** The call recorded from now on — the microphone and what the computer plays; the recording's id. */
-export async function meetingRecordStart(): Promise<string> {
+/** The call recorded from now on in the selected mode; the recording's id. */
+export async function meetingRecordStart(mode: CaptureMode): Promise<string> {
   requireBackend();
-  return invoke<string>("meeting_record_start");
+  return invoke<string>("meeting_record_start", { mode });
 }
 
 /** The recording stopped and its file whole; its id. */
-export async function meetingRecordStop(): Promise<string> {
+export async function meetingRecordStop(id: string): Promise<string> {
   requireBackend();
-  return invoke<string>("meeting_record_stop");
+  return invoke<string>("meeting_record_stop", { id });
 }
 
 /** The call being recorded now, if one is — for a page opened while it records. */
-export async function meetingRecording(): Promise<{ id: string; seconds: number; muted: boolean } | null> {
+export async function meetingRecording(): Promise<{ id: string; seconds: number; mode: CaptureMode; muted: boolean } | null> {
   if (!inTauri()) return null;
-  return invoke<{ id: string; seconds: number; muted: boolean } | null>("meeting_recording");
+  return invoke<{ id: string; seconds: number; mode: CaptureMode; muted: boolean } | null>("meeting_recording");
 }
 
 /** The calls recorded and not yet transcribed, newest first. */

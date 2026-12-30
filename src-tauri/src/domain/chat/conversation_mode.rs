@@ -222,6 +222,7 @@ pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
                 ToolName::Remember,
                 // While the user has the feature on (`domain::ui::features`).
                 ToolName::Board,
+                ToolName::CalendarDay,
                 // A record into a cluster the user opened to the agent, through
                 // the approval card; the reads are in `base_tools`, and Analyst
                 // gets nothing that writes.
@@ -242,7 +243,7 @@ pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
         // that" is something the user says in any mode they talk in — and
         // "remind me", which is the board's.
         ConversationMode::Analyst => {
-            tools.extend([ToolName::Explore, ToolName::Review, ToolName::Remember, ToolName::Board, ToolName::Mcp, ToolName::ToolSearch]);
+            tools.extend([ToolName::Explore, ToolName::Review, ToolName::Remember, ToolName::Board, ToolName::CalendarDay, ToolName::Mcp, ToolName::ToolSearch]);
         }
         // Reading, running what proves something — a build, the tests — and
         // saying what is wrong. Nothing that writes a file: a review that
@@ -289,7 +290,7 @@ mod tests {
     #[test]
     fn an_analyst_gets_the_helper_handoffs_memory_board_and_servers() {
         let mut expected = base_tools();
-        expected.extend([ToolName::Explore, ToolName::Review, ToolName::Remember, ToolName::Board, ToolName::Mcp, ToolName::ToolSearch]);
+        expected.extend([ToolName::Explore, ToolName::Review, ToolName::Remember, ToolName::Board, ToolName::CalendarDay, ToolName::Mcp, ToolName::ToolSearch]);
         assert_eq!(tools(ConversationMode::Analyst), expected);
     }
 

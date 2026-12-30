@@ -78,6 +78,7 @@ pub fn parse_tool_call(call: &LlmToolCall) -> Result<ToolCall, ToolError> {
         "webFetch" => ToolCall::WebFetch(args(call)?),
         "deepseekSearch" => ToolCall::DeepseekSearch(args(call)?),
         "deepseekFetch" => ToolCall::DeepseekFetch(args(call)?),
+        "calendarDay" => ToolCall::CalendarDay(args(call)?),
         "board" => ToolCall::Board(args(call)?),
         "mongo" => ToolCall::Mongo(args(call)?),
         "kafka" => ToolCall::Kafka(args(call)?),

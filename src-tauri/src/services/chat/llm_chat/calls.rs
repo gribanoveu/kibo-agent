@@ -325,6 +325,7 @@ pub(super) fn execute_call(
         deepseek: turn.deepseek.clone(),
         history,
         board: turn.board.clone(),
+        calendar: turn.calendar.clone(),
         mongo: turn.mongo.clone(),
         kafka: turn.kafka.clone(),
         kafka_waits: turn.kafka_waits.clone(),
@@ -360,6 +361,7 @@ pub(super) fn preflight(turn: &Turn, reads: &ReadFiles, call: &LlmToolCall) -> R
     // Before the place's own gate: a call from memory of a turn when the
     // feature was on is told where to turn it on, not that the tool is unknown.
     if let Some(tool) = ToolName::from_wire_name(&call.name).filter(|&tool| !turn.features.offers(tool)) {
+        if tool == ToolName::CalendarDay { return Err(crate::domain::chat::tools::ToolError::CalendarOff); }
         let owner = crate::domain::ui::features::Feature::owning(tool);
         let (tool, feature) = (call.name.clone(), owner.map(|f| f.manifest().name).unwrap_or_default().to_string());
         return Err(match owner.is_some_and(|f| turn.features.is_on(f)) {

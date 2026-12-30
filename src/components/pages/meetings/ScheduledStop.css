@@ -1,0 +1,9 @@
+.scheduled-stop.btn {
+  color: var(--red);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.scheduled-stop svg {
+  fill: currentColor;
+}

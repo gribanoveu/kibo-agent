@@ -6,6 +6,7 @@ pub mod frontend_log;
 pub mod keyboard_layout;
 pub mod log_text;
 pub mod metrics;
+pub mod notifications;
 pub mod settings;
 pub mod ui_error;
 pub mod ui_text;
