@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 Turning automatic meeting recording on confirms with three short points: system audio is recorded, the microphone will not be turned on and that is up to you, recording starts with the next eligible meeting.
+- 2026-12-30 The Exchange calendar settings open as a page sheet like Voices; «Disconnect calendar» and «Refresh calendar» sit in its head beside the close button.
 - 2026-12-30 The Exchange calendar dialog shows «Not asked» for notifications the OS was never asked about, apart from «Unknown» when the OS does not say, and its info tip says to turn them on in System Settings.
 - 2026-12-30 The Exchange calendar dialog is shorter and easier to scan: notifications and auto-recording are titled sections with a short state, while the intro, policy and notes live in ⓘ tips.
 - 2026-12-30 Sending a test notification from the Exchange calendar dialog no longer reloads the calendar or makes the dialog jump, and a blocked notification says so in the dialog.

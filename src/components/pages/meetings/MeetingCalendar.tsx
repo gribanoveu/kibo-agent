@@ -1,28 +1,27 @@
-import { useState } from "react";
 import { useMeetingCalendar } from "../../../hooks/pages/meetings/useMeetingCalendar";
 import { locale, useT } from "../../../lib/ui/i18n";
 import { Calendar } from "../../icons";
-import { Modal } from "../../ui/Modal";
+import { PageSheet } from "../../ui/Page";
 import { InfoTip } from "../../ui/InfoTip";
 import { Switch } from "../../ui/Switch";
 import "./MeetingCalendar.css";
 
-export function MeetingCalendar({ connect = false }: { connect?: boolean }) {
+/** The button that opens the calendar's sheet: the bar's own, or the one an
+    unconnected agenda shows in place of its list. */
+export function MeetingCalendar({ connect = false, onOpen }: { connect?: boolean; onOpen: () => void }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
   return (
-    <>
-      <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}
-        title={t("ui.calendar.title")}>
-        <Calendar size={14} />
-        {t(connect ? "ui.calendar.connect" : "ui.meet.calendar")}
-      </button>
-      {open && <CalendarDialog close={() => setOpen(false)} />}
-    </>
+    <button type="button" className="btn btn-ghost" data-sheet-opener onClick={onOpen}
+      title={t("ui.calendar.title")}>
+      <Calendar size={14} />
+      {t(connect ? "ui.calendar.connect" : "ui.meet.calendar")}
+    </button>
   );
 }
 
-function CalendarDialog({ close }: { close: () => void }) {
+/** The sheet over the page — as Voices is: connection, notifications and the
+    auto-recording delay, nothing that the page already shows. */
+export function CalendarSettings({ onClose }: { onClose: () => void }) {
   const t = useT();
   const c = useMeetingCalendar();
   const { day } = c;
@@ -39,24 +38,23 @@ function CalendarDialog({ close }: { close: () => void }) {
     c.permission === "notAsked" ? "ui.calendar.notAsked" :
     c.permission === "granted" ? null : "ui.calendar.unknown";
   const tone = c.permission === "granted" ? " ok" : c.permission === "unknown" ? "" : " warn";
+  const action = c.removing ? (
+    <>
+      <button type="button" className="btn btn-ghost" onClick={() => c.setRemoving(false)}>{t("ui.common.cancel")}</button>
+      <button type="button" className="btn btn-primary" disabled={c.pending} onClick={c.disconnect}>{t("ui.calendar.disconnect")}</button>
+    </>
+  ) : day?.connected || day?.issue === "calendar.store" ? (
+    <>
+      <button type="button" className="btn btn-ghost" disabled={c.pending} onClick={() => c.setRemoving(true)}>{t("ui.calendar.disconnect")}</button>
+      {day.connected && <button type="button" className="btn btn-primary" disabled={c.busy} onClick={c.sync}>{t("ui.calendar.refresh")}</button>}
+    </>
+  ) : (
+    <button type="button" className="btn btn-primary" disabled={!day || !c.canConnect} onClick={c.connect}>{t("ui.calendar.connect")}</button>
+  );
   return (
-    <Modal open onClose={close} title={t("ui.calendar.title")}
-      titleInfo={!c.removing && login ? t("ui.calendar.intro") : undefined} footer={
-      c.removing ? (
-        <>
-          <button type="button" className="btn btn-ghost" onClick={() => c.setRemoving(false)}>{t("ui.common.cancel")}</button>
-          <button type="button" className="btn btn-primary" disabled={c.pending} onClick={c.disconnect}>{t("ui.calendar.disconnect")}</button>
-        </>
-      ) : day?.connected || day?.issue === "calendar.store" ? (
-        <>
-          <button type="button" className="btn btn-ghost" disabled={c.pending} onClick={() => c.setRemoving(true)}>{t("ui.calendar.disconnect")}</button>
-          {day.connected && <button type="button" className="btn btn-primary" disabled={c.busy} onClick={c.sync}>{t("ui.calendar.refresh")}</button>}
-        </>
-      ) : (
-        <button type="button" className="btn btn-primary" disabled={!day || !c.canConnect} onClick={c.connect}>{t("ui.calendar.connect")}</button>
-      )
-    }>
-      <div className="meeting-calendar-dialog text-scale">
+    <PageSheet icon={Calendar} title={t("ui.calendar.title")} label={t("ui.calendar.title")} onClose={onClose}
+      info={!c.removing && login ? t("ui.calendar.intro") : undefined} actions={action}>
+      <div className="meeting-calendar-dialog">
         {issue && <p role="alert">{issue}</p>}
         {c.removing ? <p>{t("ui.calendar.removeNote")}</p> : day?.connected ? (
           <>
@@ -126,6 +124,6 @@ function CalendarDialog({ close }: { close: () => void }) {
         ) : null}
         {(!day && !issue || c.busy) && <small role="status">{t("ui.calendar.loading")}</small>}
       </div>
-    </Modal>
+    </PageSheet>
   );
 }

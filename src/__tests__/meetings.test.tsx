@@ -783,6 +783,11 @@ describe("the meetings page", () => {
     await waitFor(() => expect(toggle.disabled).toBe(false));
     fireEvent.click(toggle);
     expect(screen.getByText(/even when you have not joined/)).toBeTruthy();
+    // The confirmation is the short one, as a list of three points; the full note stays in the sheet's tip.
+    const mic = screen.getByText(/you have to do that yourself/);
+    expect(mic.tagName).toBe("LI");
+    expect(mic.parentElement?.children).toHaveLength(3);
+    expect(screen.queryByText(/Check your organization/)).toBeNull();
     expect(calls.some((c) => c.command === "meeting_schedule_set")).toBe(false);
     fireEvent.click(screen.getByText("Cancel"));
     expect(autoRecord).toBe(false);
@@ -1150,6 +1155,29 @@ describe("the meetings page", () => {
     expect(screen.getByText(/No meetings yet/)).toBeTruthy();
     expect(screen.getByRole("group", { name: "Calendar" })).toBeTruthy();
     expect(await screen.findByText("Connect calendar")).toBeTruthy();
+  });
+
+  test("the calendar's settings open as a sheet from the bar, swapping with the voices sheet", async () => {
+    voiceMemoryOn = true;
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    const calendarSheet = () => screen.queryByRole("complementary", { name: "Exchange calendar" });
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    expect(await screen.findByRole("complementary", { name: "Exchange calendar" })).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Voices"));
+    expect(await screen.findByRole("complementary", { name: "Voices" })).toBeTruthy();
+    expect(calendarSheet()).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    expect(await screen.findByRole("complementary", { name: "Exchange calendar" })).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Voices" })).toBeNull();
+
+    // The same button closes it again; the empty agenda's connect button opens it too.
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    await waitFor(() => expect(calendarSheet()).toBeNull());
+    fireEvent.click(screen.getByText("Connect calendar"));
+    expect(await screen.findByRole("complementary", { name: "Exchange calendar" })).toBeTruthy();
   });
 
   test("a call stopped while a past day is picked is there to see", async () => {

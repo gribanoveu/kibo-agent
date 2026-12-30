@@ -9,19 +9,17 @@
 .meeting-calendar-dialog [role="alert"] { color: var(--red); }
 /* A paused schedule asks to refresh: the dialog's one warning, in amber. */
 .meeting-calendar-warn { color: var(--amber); }
-/* A section of the dialog: its title on the left, its state on the right, a hairline above.
-   The first one needs no hairline: the dialog's head already draws one over it. */
+/* A section of the dialog: its title on the left, its state on the right, air
+   above it; the dialog's own gap keeps the sections apart, no rule between. */
 .meeting-calendar-section {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding-top: 0.85em;
-  border-top: 1px solid var(--border-soft);
 }
 .meeting-calendar-section:first-of-type {
   padding-top: 0;
-  border-top: 0;
 }
 .meeting-calendar-heading {
   display: inline-flex;

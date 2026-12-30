@@ -4,10 +4,11 @@ import { RefreshCw } from "../../icons";
 import { MeetingCalendar } from "./MeetingCalendar";
 import "./MeetingAgenda.css";
 
-export function MeetingAgenda({ agenda, onOpen, onListen }: {
+export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar }: {
   agenda: ReturnType<typeof useMeetingAgenda>;
   onOpen: (id: string) => void;
   onListen: (id: string) => void;
+  onOpenCalendar: () => void;
 }) {
   const t = useT();
   const { date, day, error, rows, pending } = agenda;
@@ -31,7 +32,7 @@ export function MeetingAgenda({ agenda, onOpen, onListen }: {
       {day?.paused && <p>{t("ui.calendar.paused")}</p>}
       {day?.incomplete && <p>{t("ui.calendar.incomplete")}</p>}
       {((!day && !issue) || day?.syncing) && <small role="status">{t("ui.calendar.loading")}</small>}
-      {day && !day.connected && !day.syncing && <MeetingCalendar connect />}
+      {day && !day.connected && !day.syncing && <MeetingCalendar connect onOpen={onOpenCalendar} />}
       {day?.connected && !day.syncing && !issue && !day.incomplete && !rows.length &&
         <p>{t(agenda.today ? "ui.calendar.empty" : "ui.calendar.emptyDay")}</p>}
       {rows.map(({ event, future, current, crosses, fragments, skipped }) => {

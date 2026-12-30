@@ -213,6 +213,10 @@
   line-height: 1.45;
 }
 .meetings-options-note {
+  display: grid;
+  gap: 2px;
+  padding-left: 1.1em;
+  list-style: disc;
   font-size: var(--fs-sm);
   color: var(--text-dim);
 }

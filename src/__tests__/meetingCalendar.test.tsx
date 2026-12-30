@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CalendarDay } from "../lib/pages/meetings/calendar";
 
@@ -37,7 +38,24 @@ mock.module("@tauri-apps/api/event", () => ({
   },
 }));
 
-const { MeetingCalendar } = await import("../components/pages/meetings/MeetingCalendar");
+const { MeetingCalendar, CalendarSettings } = await import("../components/pages/meetings/MeetingCalendar");
+
+/** The bar's button and the sheet it opens, as MeetingsPage wires them. */
+function CalendarHarness() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <MeetingCalendar onOpen={() => setOpen(true)} />
+      {open && <CalendarSettings onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+const openCalendar = () => {
+  const view = render(<CalendarHarness />);
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  return view;
+};
+const sheet = () => screen.getByRole("complementary", { name: "Exchange calendar" });
 afterEach(() => {
   cleanup();
   calls.length = 0;
@@ -46,7 +64,7 @@ afterEach(() => {
 
 test("calendar connects only with explicit consent and clears the password on close", async () => {
   day = empty();
-  render(<MeetingCalendar />);
+  render(<CalendarHarness />);
   expect(calls).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
   await screen.findByLabelText("Exchange server");
@@ -60,17 +78,20 @@ test("calendar connects only with explicit consent and clears the password on cl
   fireEvent.click(connect);
   await screen.findByLabelText(/Keep recording after/);
   expect(calls.filter((c) => c === "meeting_calendar_connect")).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+  // The sheet's actions sit in its head, beside the close button.
+  const head = sheet().querySelector(".page-sheet-head") as HTMLElement;
+  expect(within(head).getByRole("button", { name: "Disconnect calendar" })).toBeTruthy();
+  expect(within(head).getByRole("button", { name: "Refresh calendar" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect calendar" }));
   expect(calls).not.toContain("meeting_calendar_disconnect");
-  fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect calendar" }));
   await waitFor(() => expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe(""));
   expect(calls).toContain("meeting_calendar_disconnect");
 });
 
 test("the dialog shows short states and keeps its long notes in info tips", async () => {
   day = empty();
-  render(<MeetingCalendar />);
-  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  openCalendar();
   await screen.findByLabelText("Exchange server");
   // The login form opens on the fields: the intro is the title's tip, the policy the consent's.
   expect(screen.queryByText(/ActiveSync 14.1/)).toBeNull();
@@ -79,17 +100,16 @@ test("the dialog shows short states and keeps its long notes in info tips", asyn
   expect(loginTips).toHaveLength(2);
   fireEvent.click(loginTips[0]);
   expect(screen.getByRole("tooltip").textContent).toContain("ActiveSync 14.1");
-  // Escape closes the tip, not the dialog.
+  // Escape closes the tip, not the sheet.
   fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
   expect(screen.queryByRole("tooltip")).toBeNull();
-  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(sheet()).toBeTruthy();
   fireEvent.click(loginTips[1]);
   expect(screen.getByRole("tooltip").textContent).toContain("register Kibo as a device");
   cleanup();
 
   day = { ...empty(), connected: true };
-  render(<MeetingCalendar />);
-  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  openCalendar();
   await screen.findByText("Blocked");
   expect(screen.queryByText(/Watch the recording indicator/)).toBeNull();
   expect(screen.queryByText(/even when you have not joined/)).toBeNull();
@@ -102,8 +122,7 @@ test("the dialog shows short states and keeps its long notes in info tips", asyn
 test("the OS's answer about notifications reads as its own state: not asked, allowed, unknown", async () => {
   day = { ...empty(), connected: true };
   permission = ["notAsked", true];
-  render(<MeetingCalendar />);
-  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  openCalendar();
   const asked = await screen.findByText("Not asked");
   expect(asked.className).toContain("warn");
   fireEvent.click(screen.getAllByRole("button", { name: "More info" })[0]);
@@ -111,16 +130,14 @@ test("the OS's answer about notifications reads as its own state: not asked, all
   cleanup();
 
   permission = ["granted", true];
-  render(<MeetingCalendar />);
-  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  openCalendar();
   expect((await screen.findByText("Allowed")).className).toContain("ok");
   const heading = screen.getByText("Notifications").closest(".meeting-calendar-heading")!;
   expect(within(heading as HTMLElement).queryByRole("button")).toBeNull();
   cleanup();
 
   permission = ["unknown", true];
-  render(<MeetingCalendar />);
-  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  openCalendar();
   const unknown = await screen.findByText("Unknown");
   expect(unknown.className).not.toContain("warn");
   expect(unknown.className).not.toContain("ok");
@@ -130,8 +147,7 @@ test("the OS's answer about notifications reads as its own state: not asked, all
 
 test("a network failure shows an alert in the dialog and a change signal clears it", async () => {
   day = { ...empty(), connected: true, updated: Date.now(), issue: "calendar.network" };
-  const page = render(<MeetingCalendar />);
-  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  const page = openCalendar();
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Cannot reach Exchange"));
   day = { ...day, issue: null };
   listeners.forEach((f) => f());
@@ -142,8 +158,7 @@ test("a network failure shows an alert in the dialog and a change signal clears 
 
 test("the auto-recording delay accepts whole minutes only and survives reopening", async () => {
   day = { ...empty(), connected: true };
-  const page = render(<MeetingCalendar />);
-  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  const page = openCalendar();
   const input = await screen.findByLabelText(/Keep recording after/) as HTMLInputElement;
   const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
   expect(input.value).toBe("15");
@@ -161,18 +176,16 @@ test("the auto-recording delay accepts whole minutes only and survives reopening
   fireEvent.click(save);
   await waitFor(() => expect(day.delayMinutes).toBe(120));
   page.unmount();
-  render(<MeetingCalendar />);
-  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  openCalendar();
   expect((await screen.findByLabelText(/Keep recording after/) as HTMLInputElement).value).toBe("120");
   expect(calls).not.toContain("meeting_record_start");
 });
 
 test("sending a test notification leaves the dialog as it was, and a refusal says so", async () => {
   day = { ...empty(), connected: true };
-  render(<MeetingCalendar />);
-  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  openCalendar();
   const button = await screen.findByRole("button", { name: "Test notifications" }) as HTMLButtonElement;
-  const dialog = screen.getByRole("dialog");
+  const dialog = sheet();
   const text = dialog.textContent;
   const reads = calls.filter((c) => c === "meeting_calendar_day").length;
 
