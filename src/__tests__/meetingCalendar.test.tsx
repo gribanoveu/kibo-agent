@@ -5,15 +5,22 @@ import type { CalendarDay } from "../lib/pages/meetings/calendar";
 let day: CalendarDay;
 const calls: string[] = [];
 const listeners = new Set<() => void>();
-const empty = (): CalendarDay => ({ delayMinutes: 15, marked: [], connected: false, updated: null, events: [], issue: null, syncing: false, incomplete: false });
+const empty = (): CalendarDay => ({ automatic: false, active: null, paused: false, delayMinutes: 15, marked: [], connected: false, updated: null, events: [], issue: null, syncing: false, incomplete: false });
 mock.module("@tauri-apps/api/core", () => ({
-  invoke: async (name: string, args?: { consent: boolean; minutes: number }) => {
+  invoke: async (name: string, args?: { id: string; on: boolean; consent: boolean; minutes: number }) => {
     calls.push(name);
     if (name === "meeting_calendar_day") return structuredClone(day);
+    if (name === "meeting_schedule_active") return structuredClone(day.active);
+    if (name === "meeting_record_stop") {
+      calls.push("stop:" + args?.id);
+      day = { ...day, active: null };
+    }
     if (name === "meeting_calendar_connect") {
       expect(args?.consent).toBe(true);
       day = { ...empty(), connected: true, updated: Date.now() };
     }
+    if (name === "meeting_schedule_permission") return ["denied", true];
+    if (name === "meeting_schedule_set") day = { ...day, automatic: args!.on };
     if (name === "meeting_schedule_delay") day = { ...day, delayMinutes: args!.minutes };
     if (name === "meeting_calendar_disconnect") day = empty();
     listeners.forEach((f) => f());
@@ -96,4 +103,44 @@ test("the auto-recording delay accepts whole minutes only and survives reopening
   fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
   expect((await screen.findByLabelText(/Keep recording after/) as HTMLInputElement).value).toBe("120");
   expect(calls).not.toContain("meeting_record_start");
+});
+
+test("scheduled capture requires confirmation, warns about blocked banners and disables immediately", async () => {
+  day = { ...empty(), connected: true };
+  render(<MeetingCalendar />);
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  const toggle = await screen.findByRole("switch", { name: "Record meetings automatically" });
+  await screen.findByText(/Notifications are blocked/);
+  fireEvent.click(toggle);
+  expect(screen.getByText(/even when you have not joined/)).toBeTruthy();
+  expect(calls).not.toContain("meeting_schedule_set");
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(day.automatic).toBe(false);
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByText("Enable auto-recording"));
+  await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+  expect(calls.filter((c) => c === "meeting_schedule_set")).toHaveLength(2);
+  expect(calls).not.toContain("meeting_recording_access_request");
+});
+
+test("the window can stop the displayed automatic recording without opening Meetings", async () => {
+  const { ScheduledStop } = await import("../components/pages/meetings/ScheduledStop");
+  const host = window as unknown as Record<string, unknown>;
+  host.__TAURI_INTERNALS__ = {};
+  try {
+    day = { ...empty(), automatic: true, connected: true };
+    const view = render(<ScheduledStop onError={mock()} />);
+    await waitFor(() => expect(calls).toContain("meeting_schedule_active"));
+    day.active = { id: "run1", occurrence: "a", end: 10000, deadline: 20000 };
+    listeners.forEach((f) => f());
+    fireEvent.click(await screen.findByRole("button", { name: /Stop/ }));
+    await waitFor(() => expect(screen.queryByRole("button")).toBeNull());
+    expect(calls).toContain("stop:run1");
+    view.unmount();
+    expect(listeners.size).toBe(0);
+  } finally {
+    delete host.__TAURI_INTERNALS__;
+  }
 });

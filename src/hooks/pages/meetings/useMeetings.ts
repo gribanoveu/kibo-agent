@@ -223,17 +223,18 @@ export function useMeetings(first?: string) {
 
   const stopRecording = async () => {
     const was = recording;
-    if (was) stoppedIds.current.add(was.id);
+    if (!was) return;
+    stoppedIds.current.add(was.id);
     setSwitching(true);
     try {
-      const id = await meetingRecordStop();
+      const id = await meetingRecordStop(was.id);
       stoppedIds.current.add(id);
-      setRecording(null);
+      setRecording((current) => current?.id === was.id ? null : current);
       await readList();
       // Auto-transcribing is the recordingEnded event's doing, so a Stop from
       // the menu bar transcribes the same way.
     } catch (e) {
-      setRecording(null);
+      setRecording((current) => current?.id === was.id ? null : current);
       setError(errorText(e));
     } finally {
       setSwitching(false);

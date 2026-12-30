@@ -191,6 +191,9 @@ pub struct Occurrence {
 #[serde(rename_all = "camelCase")]
 pub struct CalendarDay {
     pub delay_minutes: u8,
+    pub automatic: bool,
+    pub active: Option<schedule::ActiveRecording>,
+    pub paused: bool,
     pub marked: BTreeSet<NaiveDate>,
     pub connected: bool,
     pub updated: Option<i64>,
@@ -236,6 +239,8 @@ impl Cache {
     pub fn agenda(&self, device: &str, date: NaiveDate, last: NaiveDate) -> CalendarDay {
         let mut day = CalendarDay {
             delay_minutes: self.schedule.delay(),
+            automatic: self.schedule.enabled_at.is_some(),
+            active: self.schedule.recording(),
             connected: true,
             updated: Some(self.updated),
             ..Default::default()

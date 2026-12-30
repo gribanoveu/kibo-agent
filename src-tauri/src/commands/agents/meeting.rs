@@ -23,14 +23,14 @@ use crate::commands::blocking;
 /// A meeting's progress, its transcript saved, a piece of its summary.
 pub const MEETING_EVENT: &str = "meeting:event";
 
-fn meeting_event_sink<R: Runtime>(app: &AppHandle<R>) -> MeetingEventSink {
+pub(super) fn meeting_event_sink<R: Runtime>(app: &AppHandle<R>) -> MeetingEventSink {
     let app = app.clone();
     Arc::new(move |event: MeetingEvent| {
         // A recording that ended by itself is no longer one: the menu bar
         // icon stops its recording dot.
         #[cfg(target_os = "macos")]
         if matches!(event, MeetingEvent::RecordingEnded { .. }) {
-            crate::tray::recording(&app, false);
+            crate::tray::recording(&app, app.state::<Arc<MeetingNotes>>().recording().is_some());
         }
         let _ = app.emit(MEETING_EVENT, event);
     })
@@ -124,22 +124,10 @@ pub(crate) async fn record_start<R: Runtime>(app: &AppHandle<R>, notes: Arc<Meet
 }
 
 /// Stops the recording under way, its file whole; its id.
-pub(crate) async fn record_stop<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>) -> Result<String, UiError> {
+pub(crate) async fn record_stop<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>, id: String) -> Result<String, UiError> {
+    let driver = app.state::<Arc<crate::services::pages::calendar::scheduler::Background>>().inner().clone();
     let sink = meeting_event_sink(app);
-    let result = blocking(move || notes.record_stop()).await;
-    // A stop asked for — the page's button or the menu bar's — tells the
-    // page what a recording ending by itself tells it; `error: None` says
-    // no failure is to be shown.
-    if let Ok(id) = &result {
-        sink(MeetingEvent::RecordingEnded { id: id.clone(), error: None });
-    }
-    // Nothing of the recording is left recording whether it stopped cleanly
-    // or was already over: the menu bar icon goes back.
-    #[cfg(target_os = "macos")]
-    crate::tray::recording(app, false);
-    #[cfg(not(target_os = "macos"))]
-    let _ = app;
-    result
+    blocking(move || notes.stop_requested(&driver, id, &sink).map_err(super::calendar::schedule_error)).await
 }
 
 /// Your microphone written as silence (`muted`) in the recording, or heard
@@ -257,8 +245,8 @@ pub fn meeting_auto_process_set(on: bool) -> Result<(), UiError> {
 
 /// The recording stopped and its file whole; its id.
 #[tauri::command]
-pub async fn meeting_record_stop<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>) -> Result<String, UiError> {
-    record_stop(&app, notes.inner().clone()).await
+pub async fn meeting_record_stop<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>, id: String) -> Result<String, UiError> {
+    record_stop(&app, notes.inner().clone(), id).await
 }
 
 /// The job running now, if one is — for the page opened while it runs.

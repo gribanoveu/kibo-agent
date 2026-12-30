@@ -210,7 +210,7 @@ fn commands() -> Vec<Command> {
 const SLOW: &[&str] = &[
     "chat_store::", "chat_model::", "tool_call_log::", "daily_metrics::", "next_prompt_log::", "llm_session::resolve", "list_models",
     "llm_credentials_store::", "has_saved_key", "master_key::", "git_head::", "git2::", "rewind::", "preview::",
-    "calendar.connect(", "calendar.sync(", "calendar.disconnect(", "calendar.day(", "calendar.resume(",
+    "calendar.connect(", "calendar.sync(", "calendar.disconnect(", "calendar.day(", "calendar.resume(", "driver.set(", "driver.disconnect(", "calendar.active_recording(", "calendar.set_delay(", "calendar.exclude(",
     "meeting_store::", "rename_speaker", "meeting_notes::", "artifacts::", "free_space", "mongo::", "http_client::", "http_collections::", "http_env_store::", "kafka::", "kafka_client::", "kafka_store::", "microphone::", "code_host_store::", "PullRequests::",
     // The update's check and download are a network wait of the updater's own:
     // the service's calls by name, since its methods are reached through an `Arc`.

@@ -215,6 +215,7 @@ pub fn menu_clicked<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     if !matches!(id, RECORD | RECORD_STOP | MICROPHONE) {
         return false;
     }
+    let target = app.try_state::<Arc<MeetingNotes>>().and_then(|notes| notes.recording());
     let app = app.clone();
     let id = id.to_string();
     tauri::async_runtime::spawn(async move {
@@ -228,7 +229,8 @@ pub fn menu_clicked<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
                 }
             }
             RECORD_STOP => {
-                if let Err(e) = crate::commands::agents::meeting::record_stop(&app, notes).await {
+                let Some(recording) = target else { return };
+                if let Err(e) = crate::commands::agents::meeting::record_stop(&app, notes, recording.id).await {
                     eprintln!("the recording did not stop from the menu bar: {e}");
                 }
             }

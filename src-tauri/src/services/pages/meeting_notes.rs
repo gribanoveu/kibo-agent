@@ -179,6 +179,22 @@ impl MeetingNotes {
     }
 
     /// The recording stopped and its file whole; its id.
+    pub fn stop_requested(
+        &self,
+        driver: &super::calendar::scheduler::Background,
+        id: String,
+        sink: &MeetingEventSink,
+    ) -> Result<String, super::calendar::scheduler::ScheduleError> {
+        if driver.stop(&id)? {
+            return Ok(id);
+        }
+        let result = self.recorder.stop_owned(Some(&id));
+        if !matches!(result, Err(MeetingError::NotRecording)) {
+            sink(MeetingEvent::RecordingEnded { id, error: result.as_ref().err().map(ToString::to_string) });
+        }
+        Ok(result?)
+    }
+
     pub fn record_stop(&self) -> Result<String, MeetingError> {
         self.recorder.stop()
     }

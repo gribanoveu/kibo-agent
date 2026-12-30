@@ -537,6 +537,11 @@ pub fn run() {
             commands::agents::calendar::meeting_calendar_day,
             commands::agents::calendar::meeting_calendar_exclude,
             commands::agents::calendar::meeting_schedule_delay,
+            commands::agents::calendar::meeting_schedule_set,
+            commands::agents::calendar::meeting_schedule_test,
+            commands::agents::calendar::meeting_schedule_settings,
+            commands::agents::calendar::meeting_schedule_permission,
+            commands::agents::calendar::meeting_schedule_active,
             commands::agents::meeting::meeting_list,
             commands::agents::meeting::meeting_get,
             commands::agents::meeting::meeting_delete,
@@ -667,6 +672,7 @@ pub fn run() {
             // and exit, and this does not leave that to them.
             if let tauri::RunEvent::Exit = event {
                 use tauri::Manager;
+                app.state::<std::sync::Arc<services::pages::calendar::scheduler::Background>>().shutdown();
                 app.state::<std::sync::Arc<services::pages::calendar::Calendar>>().set_enabled(false);
                 app.state::<std::sync::Arc<services::agents::mcp_servers::McpServers>>().stop_all();
                 app.state::<std::sync::Arc<infra::process::background::Processes>>().stop_all();

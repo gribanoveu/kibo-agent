@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import {
   meetingCalendarConnect, meetingCalendarDay, meetingCalendarDisconnect, meetingCalendarSync,
+  meetingScheduleSet, meetingSchedulePermission, meetingScheduleTest, meetingScheduleSettings,
   meetingCalendarResume, meetingScheduleDelay, onCalendarChanged, type CalendarDay, type CalendarLogin,
 } from "../../../lib/pages/meetings/calendar";
+import type { Access } from "../../../lib/pages/meetings/meeting";
 import { errorText } from "../../../lib/ui/i18n";
 import { useLiveRead } from "../../ui/useLiveRead";
 
@@ -15,10 +17,23 @@ export function useMeetingCalendar() {
   const [consent, setConsent] = useState(false);
   const [pending, setPending] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
+  const [confirmAuto, setConfirmAuto] = useState(false);
+  const [permission, setPermission] = useState<[Access, boolean]>(["unknown", false]);
+  useEffect(() => {
+    if (!day?.connected) return;
+    let live = true;
+    const read = () => void meetingSchedulePermission().then(
+      (value) => { if (live) setPermission(value); },
+      () => { if (live) setPermission(["unknown", false]); },
+    );
+    read();
+    window.addEventListener("focus", read);
+    return () => { live = false; window.removeEventListener("focus", read); };
+  }, [day?.connected]);
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
-    if (!day?.connected) setDraft(null);
+    if (!day?.connected) { setDraft(null); setConfirmAuto(false); }
   }, [day?.connected]);
 
   function edit(field: keyof CalendarLogin, value: string) {
@@ -66,6 +81,18 @@ export function useMeetingCalendar() {
   }
 
   return {
+    permission: permission[0], hasSettings: permission[1],
+    testNotice: () => run(meetingScheduleTest), openSettings: () => run(meetingScheduleSettings),
+    confirmAuto, cancelAuto: () => setConfirmAuto(false),
+    toggleAuto: (on: boolean) => {
+      if (pending) return;
+      if (on) setConfirmAuto(true);
+      else void run(() => meetingScheduleSet(false));
+    },
+    enableAuto: () => run(async () => {
+      await meetingScheduleSet(true);
+      setConfirmAuto(false);
+    }),
     delay, editDelay: setDraft, invalidDelay, canSaveDelay, saveDelay,
     day, error, login, edit, consent, setConsent, busy, pending, canConnect, connect,
     removing, setRemoving, sync: () => run(meetingCalendarSync), disconnect: () => run(meetingCalendarDisconnect),

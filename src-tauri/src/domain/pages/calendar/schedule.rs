@@ -318,3 +318,36 @@ impl Schedule {
 
 #[cfg(test)]
 mod tests;
+
+/// Signals contain opaque recording IDs and times only. Meeting titles stay
+/// out of system notifications.
+#[derive(Debug, PartialEq)]
+pub enum Signal {
+    Started(Run),
+    CalendarEnd(Run),
+    Saved(Run),
+    Failed(Option<String>),
+}
+pub type ScheduleSink = std::sync::Arc<dyn Fn(Signal) + Send + Sync>;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveRecording {
+    pub id: String,
+    pub occurrence: String,
+    pub end: i64,
+    pub deadline: i64,
+}
+
+impl Schedule {
+    pub fn recording(&self) -> Option<ActiveRecording> {
+        self.active()
+            .filter(|r| r.started.is_some())
+            .map(|r| ActiveRecording {
+                id: r.recording.clone(),
+                occurrence: r.occurrence.clone(),
+                end: r.end,
+                deadline: r.deadline(),
+            })
+    }
+}

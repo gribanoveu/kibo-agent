@@ -69,6 +69,7 @@ pub struct Calendar {
     source: Arc<dyn CalendarSource>,
     sink: CalendarSink,
     wake: SyncSender<()>,
+    schedule_wake: std::sync::OnceLock<SyncSender<()>>,
 }
 
 impl Calendar {
@@ -84,6 +85,7 @@ impl Calendar {
             source,
             sink,
             wake,
+            schedule_wake: Default::default(),
         });
         Self::worker(&calendar, rx);
         calendar
@@ -93,7 +95,14 @@ impl Calendar {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+    pub fn wake_scheduler(&self) {
+        if let Some(tx) = self.schedule_wake.get() {
+            let _ = tx.try_send(());
+        }
+    }
+
     fn changed(&self) {
+        self.wake_scheduler();
         let _ = self.wake.try_send(());
         (self.sink)();
     }
@@ -197,14 +206,25 @@ impl Calendar {
         Ok(())
     }
 
+    pub fn active_recording(
+        &self,
+    ) -> Option<crate::domain::pages::calendar::schedule::ActiveRecording> {
+        self.lock().snapshot.as_ref()?.1.schedule.recording()
+    }
+
     pub fn day(&self, date: Option<NaiveDate>, month: Option<NaiveDate>) -> Result<CalendarDay> {
         let date = Self::checked_date(date)?;
         let first = month
             .map(|m| Self::checked_date(Some(m))?.with_day(1).ok_or(Error::Range))
             .transpose()?;
-        let (snapshot, issue, syncing) = {
+        let (snapshot, issue, syncing, synced) = {
             let state = self.lock();
-            (state.snapshot.clone(), state.issue, state.active.is_some())
+            (
+                state.snapshot.clone(),
+                state.issue,
+                state.active.is_some(),
+                state.synced,
+            )
         };
         let mut day = match snapshot {
             Some((device, cache)) => {
@@ -218,6 +238,17 @@ impl Calendar {
         };
         day.issue = issue.map(|e| e.code());
         day.syncing = syncing;
+        day.paused = day.automatic
+            && (!synced
+                || day.incomplete
+                || matches!(
+                    issue,
+                    Some(Error::Auth | Error::Denied | Error::Policy | Error::Wipe | Error::Store)
+                )
+                || day.updated.is_none_or(|t| {
+                    !(0..=crate::domain::pages::calendar::schedule::FRESH_MS)
+                        .contains(&Utc::now().timestamp_millis().saturating_sub(t))
+                }));
         Ok(day)
     }
 
@@ -231,6 +262,7 @@ impl Calendar {
     // Called on network recovery and when the main window becomes active.
     // An auth/policy failure must never turn into an automatic sign-in loop.
     pub fn resume(&self, online: bool) {
+        self.wake_scheduler();
         let mut state = self.lock();
         if !state.automatic() {
             return;

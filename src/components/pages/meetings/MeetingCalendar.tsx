@@ -48,6 +48,38 @@ function CalendarDialog({ close }: { close: () => void }) {
         {issue && <p role="alert">{issue}</p>}
         {c.removing ? <p>{t("ui.calendar.removeNote")}</p> : day?.connected ? (
           <>
+            <label className="meeting-calendar-consent">
+              <Switch label={t("ui.calendar.auto")} on={day.automatic} onChange={c.toggleAuto} />
+              {t("ui.calendar.auto")}
+            </label>
+            {day.automatic && <small>{t("ui.meet.systemOnly")}</small>}
+            {day.paused && <p>{t("ui.calendar.paused")}</p>}
+            {day.active && <p>{t("ui.calendar.until", { time: time.format(day.active.deadline) })}</p>}
+            {c.confirmAuto && !day.automatic && (
+              <>
+                <p>{t("ui.calendar.autoNote")}</p>
+                <div className="meeting-calendar-presets">
+                  <button type="button" className="btn btn-ghost" disabled={c.pending} onClick={c.cancelAuto}>
+                    {t("ui.common.cancel")}
+                  </button>
+                  <button type="button" className="btn btn-primary" disabled={c.busy} onClick={c.enableAuto}>
+                    {t("ui.calendar.enable")}
+                  </button>
+                </div>
+              </>
+            )}
+            <small>{t(c.permission === "denied" ? "ui.calendar.blocked" :
+              c.permission === "granted" ? "ui.calendar.allowed" : "ui.calendar.unknown")}</small>
+            <div className="meeting-calendar-presets">
+              <button type="button" className="btn btn-ghost" disabled={c.pending} onClick={c.testNotice}>
+                {t("ui.calendar.test")}
+              </button>
+              {c.hasSettings && (
+                <button type="button" className="btn btn-ghost" disabled={c.pending} onClick={c.openSettings}>
+                  {t("ui.calendar.settings")}
+                </button>
+              )}
+            </div>
             <div className="meeting-calendar-delay">
               <label>
                 {t("ui.calendar.delay")}

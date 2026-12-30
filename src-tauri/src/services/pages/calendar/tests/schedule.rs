@@ -185,3 +185,99 @@ fn restart_uses_a_new_file_and_disconnect_stops_only_its_owner() {
     assert!(restarted.advance(|_| panic!()).is_err());
     assert!(f.audio.current_id().is_none());
 }
+
+#[test]
+fn background_records_without_a_page_and_the_tray_can_stop_the_session() {
+    use super::super::scheduler::Background;
+    use crate::domain::pages::recording::Access;
+    let f = Fixture::new();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let driver = Background::launch(
+        f.scheduler(),
+        Arc::new(move |s| {
+            let _ = tx.send(s);
+        }),
+    );
+    assert!(driver.set(true, Access::Denied).is_err());
+    assert!(driver.set(true, Access::NotAsked).is_err());
+    assert!(!f.c.day(None, None).unwrap().automatic);
+    driver.set(true, Access::Granted).unwrap();
+    f.at(0);
+    f.c.wake_scheduler();
+    let Signal::Started(run) = rx.recv_timeout(Duration::from_secs(5)).unwrap() else {
+        panic!("expected a start")
+    };
+    assert_eq!(f.c.active_recording().unwrap().id, run.recording);
+    assert!(!driver.stop("old").unwrap());
+    assert!(driver.stop(&run.recording).unwrap());
+    assert!(
+        matches!(rx.recv_timeout(Duration::from_secs(5)).unwrap(),Signal::Saved(r) if r.phase==Phase::Saved(Reason::Manual))
+    );
+    assert!(f.c.active_recording().is_none());
+    driver.set(false, Access::Unknown).unwrap();
+    assert_eq!(f.audio.starts.load(Ordering::Relaxed), 1);
+    driver.shutdown();
+}
+
+#[test]
+fn switching_off_preserves_manual_audio_and_disconnect_closes_scheduled_audio() {
+    use super::super::scheduler::Background;
+    use crate::domain::pages::recording::Access;
+    let f = Fixture::new();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let driver = Background::launch(
+        f.scheduler(),
+        Arc::new(move |s| {
+            let _ = tx.send(s);
+        }),
+    );
+    *f.audio.current.lock().unwrap() = Some("manual".into());
+    driver.set(true, Access::Granted).unwrap();
+    driver.set(false, Access::Unknown).unwrap();
+    assert_eq!(f.audio.current_id().as_deref(), Some("manual"));
+    *f.audio.current.lock().unwrap() = None;
+    driver.set(true, Access::Granted).unwrap();
+    f.at(0);
+    f.c.wake_scheduler();
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        Signal::Started(_)
+    ));
+    driver.disconnect().unwrap();
+    assert!(
+        matches!(rx.recv_timeout(Duration::from_secs(5)).unwrap(),Signal::Saved(r) if r.phase==Phase::Saved(Reason::Disabled))
+    );
+    assert!(f.audio.current_id().is_none());
+    assert!(f.store.load().unwrap().is_none());
+    driver.shutdown();
+}
+
+#[test]
+fn background_closes_the_file_at_the_deadline_without_a_page() {
+    use super::super::scheduler::Background;
+    use crate::domain::pages::recording::Access;
+    let f = Fixture::new();
+    f.c.set_delay(0).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let driver = Background::launch(
+        f.scheduler(),
+        Arc::new(move |s| {
+            let _ = tx.send(s);
+        }),
+    );
+    driver.set(true, Access::Granted).unwrap();
+    f.at(0);
+    f.c.wake_scheduler();
+    let Signal::Started(run) = rx.recv_timeout(Duration::from_secs(5)).unwrap() else {
+        panic!("expected a start")
+    };
+    f.at(60_000);
+    f.c.wake_scheduler();
+    let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let mut signal = next();
+    if matches!(signal, Signal::CalendarEnd(_)) {
+        signal = next();
+    }
+    assert!(matches!(signal, Signal::Saved(r) if r.recording == run.recording));
+    driver.shutdown();
+}

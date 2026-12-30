@@ -248,9 +248,9 @@ export async function meetingRecordStart(mode: CaptureMode): Promise<string> {
 }
 
 /** The recording stopped and its file whole; its id. */
-export async function meetingRecordStop(): Promise<string> {
+export async function meetingRecordStop(id: string): Promise<string> {
   requireBackend();
-  return invoke<string>("meeting_record_stop");
+  return invoke<string>("meeting_record_stop", { id });
 }
 
 /** The call being recorded now, if one is — for a page opened while it records. */

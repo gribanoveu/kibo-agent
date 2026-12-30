@@ -24,6 +24,7 @@ export function MeetingAgenda({ agenda }: { agenda: ReturnType<typeof useMeeting
       </header>
       {day?.updated != null && <small>{t("ui.calendar.updated", { time: full.format(day.updated) })}</small>}
       {issue && <p role="alert">{issue}</p>}
+      {day?.paused && <p>{t("ui.calendar.paused")}</p>}
       {day?.incomplete && <p>{t("ui.calendar.incomplete")}</p>}
       {((!day && !issue) || day?.syncing) && <small role="status">{t("ui.calendar.loading")}</small>}
       {day && !day.connected && !day.syncing && <MeetingCalendar connect />}
@@ -39,6 +40,9 @@ export function MeetingAgenda({ agenda }: { agenda: ReturnType<typeof useMeeting
               {current && !event.allDay && <strong>{t("ui.calendar.now")}</strong>}
             </small>
             <span>{subject}</span>
+            {day?.active?.occurrence === event.id && (
+              <strong>{t("ui.calendar.until", { time: time.format(day.active.deadline) })}</strong>
+            )}
             {future && event.eligible ? (
               <button type="button" className="btn btn-ghost" disabled={pending}
                 aria-pressed={event.excluded} onClick={() => agenda.exclude(event)}>

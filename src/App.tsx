@@ -1,4 +1,5 @@
 import { Activity, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ScheduledStop } from "./components/pages/meetings/ScheduledStop";
 import { useCalendarResume } from "./hooks/pages/meetings/useMeetingCalendar";
 import { Sidebar } from "./components/window/Sidebar";
 import { ChatPanel } from "./components/chat/thread/ChatPanel";
@@ -918,6 +919,7 @@ export default function App() {
         }
         leading={
           <>
+            {features.isOn("meeting-notes") && <ScheduledStop onError={toast.show} />}
             {toggleCompact && (
               <button type="button" className="iconbtn" title={t(compactSidebar ? "ui.shell.expand_nav" : "ui.shell.compact_nav")}
                 aria-expanded={!compactSidebar} onClick={toggleCompact}>

@@ -9,3 +9,4 @@ pub mod calendar;
 pub mod prototype;
 pub mod skills;
 pub mod wake;
+mod schedule_notifications;

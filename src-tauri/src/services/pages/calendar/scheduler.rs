@@ -3,7 +3,7 @@
 use super::{Calendar, Error, Result, State};
 use crate::domain::pages::{
     calendar::{
-        schedule::{Action, Phase, Reason, Run, Schedule, Window},
+        schedule::{Action, Phase, Reason, Run, Schedule, Window, FRESH_MS},
         Cache,
     },
     meeting::{MeetingError, MeetingEventSink},
@@ -78,12 +78,9 @@ pub struct Scheduler {
     owned: Option<String>,
 }
 
-#[derive(Debug, PartialEq)]
-pub enum Signal {
-    Started(Run),
-    CalendarEnd(Run),
-    Saved(Run),
-}
+pub use crate::domain::pages::calendar::schedule::Signal;
+mod background;
+pub use background::Background;
 
 type Outcome<T> = std::result::Result<T, ScheduleError>;
 
@@ -139,7 +136,13 @@ impl Scheduler {
 
     pub fn enable(&mut self) -> Result<()> {
         let now = (self.clock)();
-        self.calendar.edit_schedule(|s, _, _, _| {
+        self.calendar.edit_schedule(|s, cache, _, state| {
+            if !state.synced
+                || state.issue.is_some()
+                || !(0..=FRESH_MS).contains(&now.saturating_sub(cache.updated))
+            {
+                return Err(Error::Cursor);
+            }
             s.enabled_at.get_or_insert(now);
             Ok(())
         })

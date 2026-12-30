@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 Enable background recording of Exchange meetings with system audio only, receive notifications and stop from the window or the macOS menu bar.
+
 - 2026-12-30 Set the extra recording time for future scheduled meetings in the Exchange calendar dialog. Automatic recording remains off.
 - 2026-12-30 Record system audio from Meetings with the microphone disabled or disconnected.
 - 2026-12-29 Browse Exchange events by date alongside the Meetings archive and exclude individual occurrences from future auto-recording.
