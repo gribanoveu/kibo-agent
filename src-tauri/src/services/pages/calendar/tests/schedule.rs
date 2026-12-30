@@ -9,6 +9,7 @@ struct Audio {
     current: Mutex<Option<String>>,
     starts: AtomicUsize,
     fail: AtomicBool,
+    fail_close: AtomicBool,
 }
 
 impl ScheduledRecorder for Audio {
@@ -34,6 +35,9 @@ impl ScheduledRecorder for Audio {
         let mut current = self.current.lock().unwrap();
         assert_eq!(current.as_deref(), Some(id));
         *current = None;
+        if self.fail_close.load(Ordering::Relaxed) {
+            return Err(MeetingError::Store("disk full".into()));
+        }
         Ok(())
     }
     fn fragment_present(&self, _: &str) -> std::result::Result<bool, MeetingError> {
@@ -51,9 +55,14 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_refresh(|| Ok(()))
+    }
+
+    fn with_refresh(refresh: impl Fn() -> Result<()> + Send + Sync + 'static) -> Self {
         let store = Arc::new(Memory::default());
         let start = Utc::now().timestamp_millis() + 60_000;
         let c = calendar(store.clone(), move |account| {
+            refresh()?;
             account.cache = Cache::default();
             for (id, offset) in [("a", 0), ("b", 60_000)] {
                 let t = chrono::DateTime::from_timestamp_millis(start + offset)
@@ -289,4 +298,92 @@ fn background_closes_the_file_at_the_deadline_without_a_page() {
     }
     assert!(matches!(signal, Signal::Saved(r) if r.recording == run.recording));
     driver.shutdown();
+}
+
+#[test]
+fn legacy_cache_never_enables_recording_even_after_a_fresh_sync() {
+    let f = Fixture::new();
+    let mut account = f.store.load().unwrap().unwrap();
+    let mut cache = serde_json::to_value(&account.cache).unwrap();
+    for field in ["schedule", "excluded", "participation_loaded"] {
+        cache.as_object_mut().unwrap().remove(field);
+    }
+    account.cache = serde_json::from_value(cache).unwrap();
+    f.store.save(&account).unwrap();
+    f.c.set_enabled(false);
+    f.c.set_enabled(true);
+    let mut scheduler = f.scheduler();
+    scheduler.recover().unwrap();
+    f.at(0);
+    scheduler
+        .advance(|_| panic!("legacy profile started"))
+        .unwrap();
+    f.c.sync().unwrap();
+    scheduler
+        .advance(|_| panic!("sync enabled recording"))
+        .unwrap();
+    assert_eq!(f.audio.starts.load(Ordering::Relaxed), 0);
+    assert_eq!(f.journal().enabled_at, None);
+    assert_eq!(f.journal().delay(), 15);
+}
+
+#[test]
+fn failed_save_never_announces_success_or_restarts_the_same_occurrence() {
+    let f = Fixture::new();
+    let mut scheduler = f.scheduler();
+    scheduler.enable().unwrap();
+    f.at(0);
+    scheduler.advance(|_| {}).unwrap();
+    let id = f.audio.current_id().unwrap();
+    f.audio.fail_close.store(true, Ordering::Relaxed);
+    assert!(matches!(
+        scheduler.manual_stop(&id),
+        Err(super::super::scheduler::ScheduleError::Recording(
+            MeetingError::Store(_)
+        ))
+    ));
+    assert_eq!(f.journal().runs[0].phase, Phase::Failed);
+    assert!(f.audio.current_id().is_none());
+    f.c.sync().unwrap();
+    let mut restarted = f.scheduler();
+    restarted.recover().unwrap();
+    restarted
+        .advance(|_| panic!("duplicate after failure"))
+        .unwrap();
+    assert_eq!(f.audio.starts.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn failed_retry_cannot_restore_revoked_access_to_fresh_events() {
+    let calls = AtomicUsize::new(0);
+    let f = Fixture::with_refresh(move || match calls.fetch_add(1, Ordering::Relaxed) {
+        1 => Err(Error::Auth),
+        2 => Err(Error::Network),
+        _ => Ok(()),
+    });
+    let mut scheduled = f.scheduler();
+    scheduled.enable().unwrap();
+    assert_eq!(f.c.sync(), Err(Error::Auth));
+    assert_eq!(f.c.sync(), Err(Error::Network));
+    assert!(!f.c.lock().automatic());
+    assert!(f.c.day(None, None).unwrap().paused);
+    f.at(0);
+    scheduled
+        .advance(|_| panic!("revoked account started"))
+        .unwrap();
+    f.c.sync().unwrap();
+    scheduled.advance(|_| {}).unwrap();
+    assert_eq!(f.audio.starts.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn always_available_meetings_does_not_connect_a_new_profile() {
+    let c = calendar(Arc::new(Memory::default()), |_| {
+        panic!("unexpected Exchange request")
+    });
+    c.resume(true);
+    assert!(!c.lock().automatic());
+    assert_eq!(c.sync(), Err(Error::Detached));
+    let day = c.day(None, None).unwrap();
+    assert!(!day.connected && !day.automatic && day.active.is_none());
 }

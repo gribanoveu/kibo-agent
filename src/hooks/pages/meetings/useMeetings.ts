@@ -67,6 +67,7 @@ export function useMeetings(first?: string) {
   const [transcribing, setTranscribing] = useState<string | null>(null);
   // Recordings stopped here: a level event about one that lands after the stop is late, not a new recording.
   const stoppedIds = useRef(new Set<string>());
+  const recordingRevision = useRef(0);
   // A Record or Stop on its way: a second click is not a second call.
   const [changingMic, setChangingMic] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
@@ -102,7 +103,6 @@ export function useMeetings(first?: string) {
     );
   }, []);
 
-  useEffect(() => void readList(), []);
   useEffect(() => void meetingAutoProcessGet().then(setAutoProcess, (e) => setError(errorText(e))), []);
   useEffect(() => void meetingDenoiseGet().then(setDenoise, (e) => setError(errorText(e))), []);
   useEffect(() => void meetingMicrophoneGet().then(setMicrophone, (e) => setError(errorText(e))), []);
@@ -115,7 +115,24 @@ export function useMeetings(first?: string) {
   useEffect(() => {
     let live = true;
     let unlisten: (() => void) | undefined;
+    // A window can miss a stop while suspended. Only a snapshot newer
+    // than the last event or user action may replace the card.
+    const restore = () => {
+      void readList();
+      const revision = ++recordingRevision.current;
+      meetingRecording().then(
+        (on) => {
+          if (!live || revision !== recordingRevision.current) return;
+          setRecording((now) => {
+            if (!on || stoppedIds.current.has(on.id)) return null;
+            return hearLevels(now, { ...on, mic: 0, call: 0 });
+          });
+        },
+        (e) => live && revision === recordingRevision.current && setError(errorText(e)),
+      );
+    };
     onMeetingEvent((event) => {
+      if (!live) return;
       if (event.kind === "progress") {
         setJob((now) => ({ ...(now ?? { kind: "process" as const }), id: event.id, name: event.name, stage: event.stage, done: event.done, total: event.total }));
       } else if (event.kind === "transcribed") {
@@ -124,8 +141,11 @@ export function useMeetings(first?: string) {
         if (openRef.current === null && jobRef.current?.id === event.id) setOpenId(event.id);
         setJob((now) => (now?.id === event.id ? { ...now, stage: "notes" } : now));
       } else if (event.kind === "recording") {
-        if (!stoppedIds.current.has(event.id)) setRecording((now) => hearLevels(now, event));
+        if (stoppedIds.current.has(event.id)) return;
+        recordingRevision.current++;
+        setRecording((now) => hearLevels(now, event));
       } else if (event.kind === "recordingEnded") {
+        recordingRevision.current++;
         stoppedIds.current.add(event.id);
         setRecording((now) => (now?.id === event.id ? null : now));
         setError(event.error ? errorText(event.error) : null);
@@ -155,17 +175,19 @@ export function useMeetings(first?: string) {
         (running) => live && ends.current === seen && setJob((now) => now ?? running),
         (e) => live && setError(errorText(e)),
       );
-      // A call being recorded since before the page opened; what a level event said wins.
-      meetingRecording().then(
-        (on) => live && on && setRecording((now) => now ?? hearLevels(null, { ...on, mic: 0, call: 0 })),
-        (e) => live && setError(errorText(e)),
-      );
+      window.addEventListener("focus", restore);
+      restore();
+    }, (e) => {
+      if (!live) return;
+      setError(errorText(e));
+      restore();
     });
     return () => {
       live = false;
+      window.removeEventListener("focus", restore);
       unlisten?.();
     };
-  }, []);
+  }, [readList]);
 
   // Which call of `run` is the last: a snapshot read for an earlier one is stale.
   const runs = useRef(0);
@@ -222,6 +244,8 @@ export function useMeetings(first?: string) {
     setSwitching(true);
     try {
       const id = await meetingRecordStart(mode);
+      if (stoppedIds.current.has(id)) return;
+      recordingRevision.current++;
       setRecording((now) => now ?? hearLevels(null, { id, mode, muted: mode === "systemOnly", seconds: 0, mic: 0, call: 0 }));
     } catch (e) {
       setError(errorText(e));
@@ -233,6 +257,7 @@ export function useMeetings(first?: string) {
   const stopRecording = async () => {
     const was = recording;
     if (!was) return;
+    recordingRevision.current++;
     stoppedIds.current.add(was.id);
     setSwitching(true);
     try {
@@ -255,6 +280,7 @@ export function useMeetings(first?: string) {
     setError(null);
     try {
       await meetingRecordMute(id, on);
+      recordingRevision.current++;
       setRecording((now) => now?.id === id ? { ...now, muted: on } : now);
     } catch (e) {
       if (!stoppedIds.current.has(id)) setError(errorText(e));

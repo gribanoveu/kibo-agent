@@ -189,3 +189,30 @@ fn skipped_invitation_preserves_overtime_until_an_eligible_start() {
     assert!(matches!(tick(&mut s, 65, &events), Action::Stop(_)));
     assert!(matches!(tick(&mut s,65,&events),Action::Start(run) if run.occurrence=="c"));
 }
+
+#[test]
+fn an_hour_across_midnight_uses_one_file_and_one_notice_for_each_boundary() {
+    let mut s = enabled();
+    let events = [event("call", 1410, 1470)];
+    let mut notices = Vec::new();
+    for minute in 1409..=1486 {
+        for _ in 0..3 {
+            let action = tick(&mut s, minute, &events);
+            match action {
+                Action::Start(r) => notices.push((minute, "start", r.recording)),
+                Action::CalendarEnd(r) => notices.push((minute, "end", r.recording)),
+                Action::Stop(r) => notices.push((minute, "saved", r.recording)),
+                Action::Wait(_) => {}
+            }
+        }
+    }
+    assert_eq!(
+        notices,
+        [
+            (1410, "start", "r0".into()),
+            (1470, "end", "r0".into()),
+            (1485, "saved", "r0".into())
+        ]
+    );
+    assert_eq!(s.runs.len(), 1);
+}

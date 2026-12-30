@@ -19,6 +19,7 @@ let voices: { id: string; name: string; meetings: number }[] = [];
 let running: unknown = null;
 let recordings: { id: string; created: string; seconds: number }[] = [];
 let recordingNow: { mode: "both" | "systemOnly"; id: string; seconds: number; muted: boolean } | null = null;
+let delayedRecording: Promise<typeof recordingNow> | undefined;
 let autoOn = false;
 let denoiseOn = true;
 let microphone: string | null = null;
@@ -51,7 +52,7 @@ mock.module("@tauri-apps/api/core", () => ({
       return Promise.resolve(structuredClone(voices));
     }
     if (command === "meeting_job") return Promise.resolve(running);
-    if (command === "meeting_recording") return Promise.resolve(recordingNow);
+    if (command === "meeting_recording") return delayedRecording ?? Promise.resolve(recordingNow);
     if (command === "meeting_recording_access") return Promise.resolve({ ...access });
     if (command === "meeting_recording_access_request") {
       access[String(args!.source)] = "granted";
@@ -228,6 +229,7 @@ beforeEach(() => {
   running = null;
   recordings = [];
   recordingNow = null;
+  delayedRecording = undefined;
   autoOn = false;
   denoiseOn = true;
   microphone = null;
@@ -615,6 +617,33 @@ describe("the meetings page", () => {
     // Its last level, told late, does not bring it back.
     await emit({ kind: "recording", id: "r1", seconds: 40, mic: 0.1, call: 0.1 });
     expect(screen.queryByRole("status", { name: "Recording" })).toBeNull();
+  });
+
+  test("an old recording snapshot cannot resurrect a call stopped from the tray", async () => {
+    let finish!: (value: typeof recordingNow) => void;
+    delayedRecording = new Promise((resolve) => { finish = resolve; });
+    render(<MeetingsPage openPane={() => {}} />);
+    await waitFor(() => expect(calls.some((c) => c.command === "meeting_recording")).toBe(true));
+    await emit({ kind: "recordingEnded", id: "old", error: null });
+    await act(async () => finish({ id: "old", mode: "systemOnly", seconds: 21, muted: true }));
+    expect(screen.queryByRole("status", { name: "Recording" })).toBeNull();
+  });
+
+  test("focus restores a missed handoff and a missed stop without polling", async () => {
+    recordingNow = { id: "old", mode: "systemOnly", seconds: 62, muted: true };
+    render(<MeetingsPage openPane={() => {}} />);
+    await screen.findByText("1:02");
+    recordingNow = { id: "next", mode: "systemOnly", seconds: 3, muted: true };
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await screen.findByText("0:03");
+    await emit({ kind: "recordingEnded", id: "old", error: null });
+    expect(screen.getByText("0:03")).toBeTruthy();
+    recordingNow = null;
+    recordings = [{ id: "next", created: at(0, 15), seconds: 45 }];
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await screen.findByText("Recorded call");
+    expect(screen.queryByRole("status", { name: "Recording" })).toBeNull();
+    expect(calls.filter((c) => c.command === "meeting_recording")).toHaveLength(3);
   });
 
   test("a recording stopped from the menu bar leaves the page and its file is listed", async () => {

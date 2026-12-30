@@ -24,6 +24,13 @@ struct State {
     next: i64,
 }
 
+fn revoked(issue: Option<Error>) -> bool {
+    matches!(
+        issue,
+        Some(Error::Auth | Error::Denied | Error::Policy | Error::Wipe | Error::Detached)
+    )
+}
+
 impl State {
     fn cancel(&mut self) {
         if let Some(token) = self.active.take() {
@@ -34,10 +41,8 @@ impl State {
         self.enabled
             && self.snapshot.is_some()
             && self.active.is_none()
-            && !matches!(
-                self.issue,
-                Some(Error::Auth | Error::Denied | Error::Policy | Error::Wipe | Error::Store)
-            )
+            && !revoked(self.issue)
+            && self.issue != Some(Error::Store)
     }
 }
 
@@ -350,7 +355,14 @@ impl Calendar {
             ));
             Ok(())
         });
-        state.issue = result.err();
+        // A failed manual retry (e.g. offline after a rejected login) is
+        // not evidence that access returned. Only a committed sync is.
+        if revoked(result.err()) || result == Err(Error::Store) {
+            state.synced = false;
+        }
+        if result.is_ok() || !revoked(state.issue) || revoked(result.err()) {
+            state.issue = result.err();
+        }
         drop(state);
         self.changed();
         result

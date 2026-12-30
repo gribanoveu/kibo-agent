@@ -1,6 +1,6 @@
 //! One owner drives the scheduler. Calendar publication and reservation share
 //! a lock, but device opening, WAV finalization and reporting never hold it.
-use super::{Calendar, Error, Result, State};
+use super::{revoked, Calendar, Error, Result, State};
 use crate::domain::pages::{
     calendar::{
         schedule::{Action, Phase, Reason, Run, Schedule, Window, FRESH_MS},
@@ -29,13 +29,6 @@ pub enum ScheduleError {
     Calendar(#[from] Error),
     #[error(transparent)]
     Recording(#[from] MeetingError),
-}
-
-fn revoked(issue: Option<Error>) -> bool {
-    matches!(
-        issue,
-        Some(Error::Auth | Error::Denied | Error::Policy | Error::Wipe | Error::Detached)
-    )
 }
 
 impl Calendar {
