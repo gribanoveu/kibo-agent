@@ -529,6 +529,8 @@ pub fn run() {
             commands::window::processes::processes_running,
             commands::window::processes::process_stop,
             commands::agents::agents::agents_list,
+            commands::pages::mail::mail_inbox,
+            commands::pages::mail::mail_connected,
             commands::pages::board::board_list,
             commands::pages::board::board_change,
             commands::agents::calendar::meeting_calendar_connect,

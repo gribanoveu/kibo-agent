@@ -11,6 +11,7 @@ pub mod kube;
 pub mod kube_page;
 pub mod kube_probe;
 pub mod kube_view;
+pub mod mail;
 pub mod meeting;
 pub mod mongo;
 pub mod postman;

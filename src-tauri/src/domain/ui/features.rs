@@ -21,6 +21,7 @@ pub enum Feature {
     DeepseekApi,
     MeetingNotes,
     VoiceMemory,
+    Mail,
     Mongodb,
     Kafka,
     HttpClient,
@@ -68,7 +69,7 @@ pub struct Manifest {
 }
 
 impl Feature {
-    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::DeepseekApi, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mongodb, Feature::Kafka, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection, Feature::CommandCompression, Feature::PullRequests, Feature::Kubernetes, Feature::OpencodeGo];
+    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::DeepseekApi, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mail, Feature::Mongodb, Feature::Kafka, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection, Feature::CommandCompression, Feature::PullRequests, Feature::Kubernetes, Feature::OpencodeGo];
 
     pub fn manifest(self) -> Manifest {
         match self {
@@ -127,6 +128,18 @@ impl Feature {
                 always_on: false,
                 tools: &[],
                 data: Some("voices.json"),
+                within: None,
+                legacy_ids: &[],
+            },
+            Feature::Mail => Manifest {
+                id: "mail",
+                name: "Exchange Mail",
+                summary: "Read this week’s inbox using the Exchange account connected in Meetings.",
+                description: "Open Mail to read the last seven days of incoming messages as plain text. Kibo keeps them in memory while the page is open, leaves read status unchanged and gives the model no mail access.",
+                enabled_by_default: false,
+                always_on: false,
+                tools: &[],
+                data: None,
                 within: None,
                 legacy_ids: &[],
             },
@@ -377,7 +390,7 @@ mod tests {
     #[test]
     fn the_ids_are_the_ones_the_window_knows() {
         let ids: Vec<&str> = Feature::ALL.iter().map(|f| f.manifest().id).collect();
-        assert_eq!(ids, ["board", "deepseek-api", "meeting-notes", "voice-memory", "mongodb", "kafka", "http-client", "voice-input", "layout-correction", "command-compression", "pull-requests", "kubernetes", "opencode-go"]);
+        assert_eq!(ids, ["board", "deepseek-api", "meeting-notes", "voice-memory", "mail", "mongodb", "kafka", "http-client", "voice-input", "layout-correction", "command-compression", "pull-requests", "kubernetes", "opencode-go"]);
     }
 
     /// A feature that is a setting of another names one that is a card itself:

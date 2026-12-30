@@ -1,6 +1,7 @@
 //! ActiveSync 14.1 read-only calendar adapter. A refresh updates a private snapshot.
 //! No request can create or change an item on Exchange.
 mod items;
+mod mail;
 mod policy;
 mod store;
 mod timezone;
@@ -19,70 +20,77 @@ use zeroize::Zeroizing;
 const BAD: CalendarError = CalendarError::Protocol;
 pub struct ActiveSync;
 
+fn transport<'a>(
+    login: &'a crate::domain::pages::calendar::Login,
+    device: &'a str,
+    cancel: &'a AtomicBool,
+) -> Result<impl Fn(&str, &[u8], &str) -> Result<Vec<u8>> + 'a> {
+    login.validate()?;
+    let user = format!("{}\\{}", login.domain, login.login);
+    let credentials = Zeroizing::new(format!("{user}:{}", login.password));
+    let mut auth = Zeroizing::new(String::from("Basic "));
+    STANDARD.encode_string(credentials.as_bytes(), &mut auth);
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .https_only(true)
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .build()
+        .into();
+    let deadline = Instant::now() + Duration::from_secs(90);
+    Ok(move |command: &str, body: &[u8], key: &str| {
+        if cancel.load(Ordering::Acquire) {
+            return Err(CalendarError::Detached);
+        }
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(CalendarError::Network)?;
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("Cmd", command)
+            .append_pair("User", &user)
+            .append_pair("DeviceId", device)
+            .append_pair("DeviceType", "Kibo")
+            .finish();
+        let url = format!(
+            "https://{}/Microsoft-Server-ActiveSync?{query}",
+            login.server
+        );
+        let mut response = agent
+            .post(&url)
+            .header("User-Agent", "Kibo/0.1")
+            .header("Authorization", auth.as_str())
+            .header("MS-ASProtocolVersion", "14.1")
+            .header("X-MS-PolicyKey", key)
+            .header("Content-Type", "application/vnd.ms-sync.wbxml")
+            .config()
+            .timeout_global(Some(remaining.min(Duration::from_secs(30))))
+            .build()
+            .send(body)
+            .map_err(|_| CalendarError::Network)?;
+        match response.status().as_u16() {
+            200 => (),
+            401 => return Err(CalendarError::Auth),
+            403 => return Err(CalendarError::Denied),
+            449 => return Err(CalendarError::Policy),
+            500..=599 => return Err(CalendarError::Network),
+            _ => return Err(BAD),
+        }
+        response
+            .body_mut()
+            .with_config()
+            .limit(8_388_608)
+            .read_to_vec()
+            .map_err(|_| BAD)
+    })
+}
+
 impl CalendarSource for ActiveSync {
     fn refresh(&self, account: &mut Account, cancel: &AtomicBool) -> Result<()> {
-        let login = &account.credentials;
-        login.validate()?;
-        let user = format!("{}\\{}", login.domain, login.login);
-        let credentials = Zeroizing::new(format!("{user}:{}", login.password));
-        let mut auth = Zeroizing::new(String::from("Basic "));
-        STANDARD.encode_string(credentials.as_bytes(), &mut auth);
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .https_only(true)
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .tls_config(
-                TlsConfig::builder()
-                    .root_certs(RootCerts::PlatformVerifier)
-                    .build(),
-            )
-            .build()
-            .into();
-        let deadline = Instant::now() + Duration::from_secs(90);
-        let post = |command: &str, body: &[u8], key: &str| {
-            if cancel.load(Ordering::Acquire) {
-                return Err(CalendarError::Detached);
-            }
-            let remaining = deadline
-                .checked_duration_since(Instant::now())
-                .ok_or(CalendarError::Network)?;
-            let query = url::form_urlencoded::Serializer::new(String::new())
-                .append_pair("Cmd", command)
-                .append_pair("User", &user)
-                .append_pair("DeviceId", &account.device)
-                .append_pair("DeviceType", "Kibo")
-                .finish();
-            let url = format!(
-                "https://{}/Microsoft-Server-ActiveSync?{query}",
-                login.server
-            );
-            let mut response = agent
-                .post(&url)
-                .header("User-Agent", "Kibo/0.1")
-                .header("Authorization", auth.as_str())
-                .header("MS-ASProtocolVersion", "14.1")
-                .header("X-MS-PolicyKey", key)
-                .header("Content-Type", "application/vnd.ms-sync.wbxml")
-                .config()
-                .timeout_global(Some(remaining.min(Duration::from_secs(30))))
-                .build()
-                .send(body)
-                .map_err(|_| CalendarError::Network)?;
-            match response.status().as_u16() {
-                200 => (),
-                401 => return Err(CalendarError::Auth),
-                403 => return Err(CalendarError::Denied),
-                449 => return Err(CalendarError::Policy),
-                500..=599 => return Err(CalendarError::Network),
-                _ => return Err(BAD),
-            }
-            response
-                .body_mut()
-                .with_config()
-                .limit(8_388_608)
-                .read_to_vec()
-                .map_err(|_| BAD)
-        };
+        let post = transport(&account.credentials, &account.device, cancel)?;
         // Only a new, explicitly approved connection negotiates policy.
         if account.policy_key.is_empty() {
             account.policy_key = policy::negotiate(&post)?;
@@ -124,7 +132,15 @@ fn check(status: &str) -> Result<()> {
         _ => Err(BAD),
     }
 }
-fn calendar_id(body: &[u8]) -> Result<String> {
+fn folder_request() -> Vec<u8> {
+    let mut folders = HEADER.to_vec();
+    folders.extend([0, 7, 0x56]);
+    field(&mut folders, 0x12, "0");
+    folders.push(1);
+    folders
+}
+
+fn folder_id(body: &[u8], kind: &str) -> Result<String> {
     let root = wbxml::decode(body)?;
     if root.tag != 0x716 {
         return Err(BAD);
@@ -134,7 +150,7 @@ fn calendar_id(body: &[u8]) -> Result<String> {
         .require(0x70e)?
         .children
         .iter()
-        .find(|f| f.tag == 0x70f && f.value(0x70a) == Ok("8"))
+        .find(|f| f.tag == 0x70f && f.value(0x70a) == Ok(kind))
         .ok_or(CalendarError::Denied)?;
     Ok(folder.value(0x708)?.to_owned())
 }
@@ -176,11 +192,7 @@ fn collection<'a>(root: &'a Node, id: &str) -> Result<&'a Node> {
 
 fn pull(cache: &mut Cache, post: &mut impl FnMut(&str, &[u8]) -> Result<Vec<u8>>) -> Result<()> {
     if cache.cursor.is_empty() {
-        let mut folders = HEADER.to_vec();
-        folders.extend([0, 7, 0x56]);
-        field(&mut folders, 0x12, "0");
-        folders.push(1);
-        cache.folder = calendar_id(&post("FolderSync", &folders)?)?;
+        cache.folder = folder_id(&post("FolderSync", &folder_request())?, "8")?;
         cache.cursor = "0".into();
     }
     // A cap is a failed refresh, never a partial calendar.
@@ -238,9 +250,12 @@ mod tests {
         b
     }
     fn page(key: &str, changes: &[u8], more: bool) -> Vec<u8> {
+        folder_page("calendar", key, changes, more)
+    }
+    fn folder_page(folder: &str, key: &str, changes: &[u8], more: bool) -> Vec<u8> {
         let mut b = vec![3, 1, 106, 0, 0x45, 0x5c, 0x4f];
         field(&mut b, 11, key);
-        field(&mut b, 18, "calendar");
+        field(&mut b, 18, folder);
         field(&mut b, 14, "1");
         if more {
             b.push(0x14);
@@ -253,6 +268,52 @@ mod tests {
         b.extend([1, 1, 1]);
         b
     }
+    #[test]
+    fn mail_reads_only_inbox_with_an_independent_key_and_bounded_plain_text() {
+        let mut add = vec![0x47];
+        field(&mut add, 13, "one");
+        add.extend([0x5d, 0, 2]);
+        field(&mut add, 0x18, "Ann");
+        field(&mut add, 0x14, "Tomorrow");
+        field(&mut add, 0x15, "0");
+        field(&mut add, 0x0f, "2026-12-30T09:30:00.000Z");
+        add.extend([0, 17, 0x4a]);
+        field(&mut add, 6, "1");
+        field(&mut add, 11, "hello");
+        field(&mut add, 13, "1");
+        add.extend([1, 1, 1, 0, 0]);
+        let mut change = vec![0x48];
+        field(&mut change, 13, "one");
+        change.extend([0x5d, 0, 2]);
+        field(&mut change, 0x15, "1");
+        change.extend([1, 1, 0, 0]);
+        let mut pages = [
+            ("0", folder_page("inbox", "1", &[], false)),
+            ("1", folder_page("inbox", "2", &add, true)),
+            ("2", folder_page("inbox", "3", &change, true)),
+        ].into_iter();
+        let inbox = mail::read(|cmd, bytes| {
+            if cmd == "FolderSync" { return Ok(folders("1")); }
+            assert_eq!(cmd, "Sync");
+            let (key, response) = pages.next().unwrap();
+            let root = wbxml::decode(bytes)?;
+            let c = root.require(0x1c)?.require(0x0f)?;
+            assert_eq!(c.value(0x12)?, "inbox");
+            assert_eq!(c.value(0x0b)?, key);
+            assert!(c.get(0x16).is_none());
+            if key != "0" {
+                assert_eq!(c.require(0x17)?.value(0x18)?, "3");
+                assert_eq!(c.require(0x17)?.require(0x1105)?.value(0x1106)?, "1");
+            }
+            Ok(response)
+        }).unwrap();
+        assert!(inbox.partial);
+        assert_eq!(inbox.messages.len(), 1);
+        let m = &inbox.messages[0];
+        assert_eq!((&*m.sender, &*m.subject, &*m.text), ("Ann", "Tomorrow", "hello"));
+        assert!(m.received.is_some() && m.read && m.truncated);
+    }
+
     fn add(id: &str, title: &str) -> Vec<u8> {
         let mut b = vec![0x47];
         field(&mut b, 13, id);

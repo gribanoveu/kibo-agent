@@ -41,7 +41,8 @@ const DEEPSEEK_ONLY = ["deepseek-api"];
  * print of the people on a call is biometric data, turned on in the Catalog
  * deliberately, not by a press on a welcome screen.
  */
-const NOT_OFFERED = ["voice-memory"];
+// Mail also needs a deliberate choice before using the connected account.
+const NOT_OFFERED = ["voice-memory", "mail"];
 
 export function extrasFor(features: FeatureView[], deepseek: boolean): FeatureView[] {
   return features.filter(

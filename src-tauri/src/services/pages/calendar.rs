@@ -1,5 +1,6 @@
 //! Own the connection lifetime. Network work stages a private copy without
 //! holding the lock that serializes publication, disconnect and feature removal.
+mod mail;
 pub mod scheduler;
 use crate::domain::pages::calendar::{
     Account, Cache, CalendarDay, CalendarError as Error, CalendarSink, CalendarSource,
@@ -20,6 +21,7 @@ struct State {
     synced: bool,
     snapshot: Option<(String, Arc<Cache>)>,
     active: Option<Arc<AtomicBool>>,
+    mail_request: Option<Arc<AtomicBool>>,
     issue: Option<Error>,
     next: i64,
 }
@@ -33,6 +35,7 @@ fn revoked(issue: Option<Error>) -> bool {
 
 impl State {
     fn cancel(&mut self) {
+        self.cancel_mail();
         if let Some(token) = self.active.take() {
             token.store(true, Ordering::Release);
         }
@@ -459,6 +462,27 @@ mod tests {
         c.set_enabled(true);
         c
     }
+    #[test]
+    fn mail_requires_its_own_feature_and_drops_a_disconnected_accounts_reply() {
+        use crate::domain::pages::mail::{Inbox, MailError, MailSource};
+        struct Reader(Arc<Calendar>);
+        impl MailSource for Reader {
+            fn inbox(&self, _: &Account, cancel: &AtomicBool) -> Result<Inbox> {
+                self.0.disconnect()?;
+                assert!(cancel.load(Ordering::Acquire));
+                Ok(Inbox::default())
+            }
+        }
+        let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
+        let reader = Reader(c.clone());
+        assert!(matches!(c.mail_inbox(&reader, true), Err(MailError::Detached)));
+        c.connect(login(), true).unwrap();
+        assert!(matches!(c.mail_inbox(&reader, false), Err(MailError::Disabled)));
+        assert!(c.mail_connected());
+        assert!(matches!(c.mail_inbox(&reader, true), Err(MailError::Detached)));
+        assert!(!c.mail_connected());
+    }
+
     #[test]
     fn model_access_is_local_to_one_connection_and_checked_on_every_read() {
         let store = Arc::new(Memory::default());

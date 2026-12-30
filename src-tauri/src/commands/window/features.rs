@@ -53,6 +53,9 @@ pub async fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -
     #[cfg(target_os = "macos")]
     let tray_app = app.clone();
     crate::commands::blocking(move || {
+        if !on && id == Feature::Mail.manifest().id {
+            calendar.cancel_mail();
+        }
         if id == Feature::MeetingNotes.manifest().id {
             let enabled = features::enabled().is_on(Feature::MeetingNotes);
             if !enabled {
