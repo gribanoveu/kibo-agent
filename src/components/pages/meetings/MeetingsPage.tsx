@@ -425,12 +425,12 @@ function RecordingOptions({
               </div>
             </>
           )}
-          <label className={`meetings-auto${connected ? "" : " off"}`} title={t(connected ? "ui.calendar.modelHint" : "ui.meet.auto.calendar")}>
+          <label className={`meetings-auto${connected ? "" : " off"}`} title={connected ? undefined : t("ui.meet.auto.calendar")}>
             <Switch label={t("ui.calendar.modelAccess")} on={connected && !!calendar.day?.modelAccess}
               disabled={!connected || calendar.pending} onChange={calendar.toggleModelAccess} />
             {t("ui.calendar.modelAccess")}
           </label>
-          <small className="meetings-options-hint">{t(connected ? "ui.calendar.modelHint" : "ui.meet.auto.calendar")}</small>
+          {!connected && <small className="meetings-options-hint">{t("ui.meet.auto.calendar")}</small>}
           {calendar.error && <p className="meetings-options-hint" role="alert">{calendar.error}</p>}
         </div>
       )}

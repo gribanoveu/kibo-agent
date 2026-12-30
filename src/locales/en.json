@@ -1956,7 +1956,6 @@
   "ui.meet.allow": "Allow",
   "ui.meet.auto.calendar": "Add an Exchange calendar to enable auto-recording and model access",
   "ui.calendar.modelAccess": "Model access to calendar",
-  "ui.calendar.modelHint": "When the model requests a day, Kibo sends event titles and times to its provider.",
   "ui.tool.calendarDay": "Calendar",
   "ui.meet.calendar": "Calendar",
   "ui.meet.calendar.next": "Next month",
