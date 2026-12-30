@@ -1,4 +1,5 @@
 //! Only text and display metadata reach the window. No Exchange cursor or credentials.
+pub mod outgoing;
 use super::calendar::{Account, CalendarError};
 use crate::domain::ui::ui_text::UiText;
 use serde::Serialize;
@@ -21,6 +22,9 @@ pub enum MailRequest {
         period: Period,
     },
     More {
+        session: String,
+    },
+    Addresses {
         session: String,
     },
     SetRead {
@@ -57,6 +61,7 @@ pub struct MailFolder {
 
 #[derive(Default, Serialize)]
 pub struct Inbox {
+    pub addresses: Vec<String>,
     pub session: String,
     pub folder: String,
     pub folders: Vec<MailFolder>,
@@ -121,6 +126,10 @@ pub struct Message {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recipient: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub cc: Option<String>,
+    #[serde(rename = "replyTo", skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subject: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub received: Option<i64>,
@@ -146,6 +155,12 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Delivery is uncertain. Check Sent Items before retrying.")]
+    Unconfirmed,
+    #[error("Exchange rejected this message.")]
+    SendFailed,
+    #[error("Check recipients, subject and attachments.")]
+    InvalidDraft,
     #[error("Exchange did not confirm the read status. Refresh the folder.")]
     ReadStatus,
     #[error("Attachments larger than 25 MiB cannot be downloaded.")]
@@ -186,6 +201,9 @@ impl From<CalendarError> for MailError {
 impl UiText for MailError {
     fn code(&self) -> &'static str {
         match self {
+            Self::InvalidDraft => "mail.invalidDraft",
+            Self::SendFailed => "mail.sendFailed",
+            Self::Unconfirmed => "mail.unconfirmed",
             Self::ReadStatus => "mail.readStatus",
             Self::TooLarge => "mail.tooLarge",
             Self::Save => "mail.save",
@@ -204,6 +222,9 @@ impl UiText for MailError {
 impl MailError {
     pub fn ui_samples() -> Vec<Self> {
         vec![
+            Self::InvalidDraft,
+            Self::SendFailed,
+            Self::Unconfirmed,
             Self::ReadStatus,
             Self::TooLarge,
             Self::Save,

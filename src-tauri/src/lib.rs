@@ -532,6 +532,7 @@ pub fn run() {
             commands::pages::mail::mail_inbox,
             commands::pages::mail::mail_save_attachment,
             commands::pages::mail::mail_connected,
+            commands::pages::mail::mail_send,
             commands::pages::board::board_list,
             commands::pages::board::board_change,
             commands::agents::calendar::meeting_calendar_connect,

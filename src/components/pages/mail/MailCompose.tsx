@@ -1,0 +1,69 @@
+import { useRef } from "react";
+import type { useMailCompose } from "../../../hooks/pages/useMailCompose";
+import { fields } from "../../../lib/pages/mailCompose";
+import { attachmentSize } from "../../../lib/pages/mail";
+import { locale, useT } from "../../../lib/ui/i18n";
+import { Plus, Send, X } from "../../icons";
+import { Modal } from "../../ui/Modal";
+import { Recipients } from "./Recipients";
+import "./MailCompose.css";
+
+export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCompose> }) {
+  const t = useT();
+  const files = useRef<HTMLInputElement>(null);
+  const { draft, review, busy, update } = compose;
+  if (!draft) return null;
+  const footer = <>
+    {(!review || compose.uncertain) && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.discard}>{t("ui.mail.discard")}</button>}
+    {review && !compose.uncertain && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.edit}>{t("ui.mail.edit")}</button>}
+    <button key={review ? "send" : "review"} className="btn btn-primary" type="button" disabled={busy} onClick={review ? compose.send : compose.check}>
+      <Send size={14} />{t(!review ? "ui.mail.review" : busy ? "ui.mail.sending" : compose.uncertain ? "ui.mail.retry" : "ui.mail.send")}
+    </button>
+  </>;
+  return <Modal wide open={compose.open} title={t(review ? "ui.mail.review" : `ui.mail.${draft.mode}`)}
+    onClose={compose.hide} footer={footer}>
+    <div className="mail-compose text-scale">
+      {review && <p>{t("ui.mail.recipientsTotal", { n: fields.reduce((n, key) => n + draft.people[key].length, 0) })}</p>}
+      {draft.unknownSelf && <p>{t("ui.mail.unknownSelf")}</p>}
+      {draft.mode === "forward" && <p>{t("ui.mail.forwardNote")}</p>}
+      {fields.map((key) => <div className="mail-field" key={key}>
+        <Recipients field={key} people={draft.people[key]} review={review}
+          remove={review ? undefined : (p) => update({ people: { ...draft.people, [key]: draft.people[key].filter((person) => person !== p) } })} />
+        {!review && <div className="mail-address">
+          <input value={draft.input[key]} aria-label={t(`ui.mail.${key}`)} placeholder={draft.people[key].length ? t("ui.mail.addMore") : t(`ui.mail.${key}`)}
+            onPaste={(e) => {
+              const value = e.clipboardData.getData("text/plain");
+              if (!draft.input[key] && /[,;\n\r]/.test(value)) {
+                e.preventDefault();
+                compose.add(key, value);
+              }
+            }}
+            onChange={(e) => update({ input: { ...draft.input, [key]: e.target.value } })} />
+          <button type="button" className="iconbtn" disabled={!draft.input[key].trim()} onClick={() => compose.add(key)}
+            aria-label={t("ui.mail.addPerson", { field: t(`ui.mail.${key}`) })}><Plus size={14} /></button>
+        </div>}
+      </div>)}
+      {review ? <><h3>{draft.subject || t("ui.mail.noSubject")}</h3><div className="mail-review-body">{draft.body}</div></>
+        : <>
+          <input aria-label={t("ui.mail.subject")} placeholder={t("ui.mail.subject")} value={draft.subject}
+            onChange={(e) => update({ subject: e.target.value })} />
+          <textarea aria-label={t("ui.mail.body")} placeholder={t("ui.mail.body")} value={draft.body}
+            onChange={(e) => update({ body: e.target.value })} />
+        </>}
+      {draft.files.map((file, i) => <div className="mail-address" key={i}>
+        <span>{file.name}</span><small>{attachmentSize(file.size, locale())}</small>
+        {!review && <button className="iconbtn" type="button" aria-label={t("ui.mail.remove", { name: file.name })}
+          onClick={() => update({ files: draft.files.filter((_, n) => n !== i) })}><X size={14} /></button>}
+      </div>)}
+      {!review && <>
+        <input hidden ref={files} type="file" multiple onChange={(e) => {
+          update({ files: [...draft.files, ...Array.from(e.target.files ?? [])] });
+          e.target.value = "";
+        }} />
+        <button type="button" className="btn btn-ghost" onClick={() => files.current?.click()}><Plus size={14} />{t("ui.mail.attach")}</button>
+        <p>{t("ui.mail.draftNote")}</p>
+      </>}
+      {compose.error && <p role="alert" className="mail-error">{compose.error}</p>}
+    </div>
+  </Modal>;
+}

@@ -217,7 +217,7 @@ const SLOW: &[&str] = &[
     "updates.check(", "updates.download(", "updates.install(",
     // The Kubernetes page reads and changes a cluster: every call is a network wait.
     "kube_page::",
-    "calendar.mail_inbox(", "calendar.save_attachment(",
+    "calendar.mail_inbox(", "calendar.save_attachment(", "calendar.send_mail(",
     // The board is SQLite: its calls by name, the module being behind `State<Arc<Board>>`.
     "board.cards()", "board.change(",
     // The failures of the window and the backend, in `~/.kibo/logs.db`.

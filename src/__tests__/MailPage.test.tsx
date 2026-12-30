@@ -5,6 +5,7 @@ import type { InboxSnapshot, MailRequest } from "../lib/pages/mail";
 let connected = false;
 let reads = 0;
 const saved: unknown[] = [];
+const submissions: unknown[] = [];
 const requests: MailRequest[] = [];
 let fail = false;
 const listeners = new Set<() => void>();
@@ -15,19 +16,26 @@ const snapshot: InboxSnapshot = {
     { id: "1", subject: "Planning", attachments: [
       { id: "a1", name: "notes.pdf", size: 800, oversized: false },
       { id: "a2", name: "video.mp4", size: 40000000, oversized: true },
-    ], sender: "Alex", text: "<img src='https://invalid.test'>", read: false, truncated: true, received: 123000 },
+    ], sender: '"Alex" <alex@org.com>', replyTo: "reply@org.com",
+      recipient: '"Иванов Иван Иванович" <ivan@org.com>, me@org.com', cc: "Ann <ann@org.com>, Ivan@org.com", text: "<img src='https://invalid.test'>", read: false, truncated: true, received: 123000 },
     { id: "2", subject: "Invoice", sender: "Sam", text: "EUR", read: true, truncated: false, received: null },
   ],
 };
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest }) => {
+    if (name === "mail_send") {
+      submissions.push(args.request);
+      if (fail) throw { code: "mail.unconfirmed" };
+      return;
+    }
     if (name === "mail_connected") return connected;
     if (name === "mail_save_attachment") { saved.push(args.request); return true; }
     if (name !== "mail_inbox") throw new Error(name);
     reads++;
     const req = args.request;
     requests.push(req);
+    if (req.kind === "addresses") return { addresses: ["me@org.com"] };
     if (req.kind === "setRead") {
       if (fail) throw { code: "mail.readStatus" };
       return { ...snapshot, removed: [], messages: [{ id: req.id, read: req.read }] };
@@ -54,6 +62,7 @@ afterEach(() => {
   connected = false;
   reads = 0;
   saved.length = 0;
+  submissions.length = 0;
   requests.length = 0;
   fail = false;
 });
@@ -159,4 +168,84 @@ test("only explicit, confirmed changes update the read flag and unread filter", 
   fireEvent.click(screen.getByLabelText("Mark as read"));
   await waitFor(() => expect(screen.queryByText("Planning")).toBeNull());
   expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+test("reply to one recipient from Cc and review without submitting", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  expect(screen.getByTitle("ivan@org.com").textContent).toBe("Иванов Иван Иванович");
+  fireEvent.click(screen.getByTitle("ann@org.com"));
+  fireEvent.click(screen.getByLabelText("Reply to ann@org.com"));
+  fireEvent.click(screen.getByRole("button", { name: "Review message" }));
+  expect(submissions).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("Message sent");
+  expect(submissions[0]).toMatchObject({ to: ["ann@org.com"], cc: [], bcc: [], source: { reply: "1" } });
+});
+
+test("reply all uses Reply-To, removes own addresses and duplicates, retries with the same id", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fireEvent.click(screen.getByText("Reply all"));
+  fireEvent.click(await screen.findByRole("button", { name: "Review message" }));
+  fail = true;
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByRole("alert");
+  fail = false;
+  fireEvent.click(screen.getByText("Retry with same ID"));
+  await screen.findByText("Message sent");
+  expect(submissions).toHaveLength(2);
+  expect(submissions[0]).toMatchObject({ to: ["reply@org.com", "ivan@org.com"], cc: ["ann@org.com"], subject: "Re: Planning" });
+  expect(submissions[1]).toEqual(submissions[0]);
+});
+
+test("new mail keeps a draft and collapses large pasted lists with searchable names", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("New message"));
+  const value = Array.from({ length: 1000 }, (_, i) => '"Family, Person ' + i + '" <p' + i + '@org.com>').join("; ");
+  fireEvent.paste(screen.getByRole("textbox", { name: "To" }), { clipboardData: { getData: () => value } });
+  expect(screen.getByText("Family, Person 7")).toBeTruthy();
+  expect(screen.queryByText("Family, Person 8")).toBeNull();
+  expect(screen.queryByText("Family, Person 999")).toBeNull();
+  fireEvent.click(screen.getByText("+992 more"));
+  fireEvent.change(screen.getByLabelText("Find by name or address"), { target: { value: "p999@" } });
+  expect(screen.getByText("Family, Person 999")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Close"));
+  fireEvent.click(screen.getByLabelText("Draft"));
+  expect(screen.getByText("+992 more")).toBeTruthy();
+  expect(submissions).toHaveLength(0);
+});
+
+test("Reply uses Reply-To only, while clicking the author targets their actual address", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  for (const [label, address] of [["Reply", "reply@org.com"], ["Reply to alex@org.com", "alex@org.com"]]) {
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    fireEvent.click(screen.getByRole("button", { name: "Review message" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("Message sent");
+    expect(submissions.at(-1)).toMatchObject({ to: [address], cc: [], bcc: [] });
+  }
+});
+
+test("forward starts empty, blocks invalid recipients, and preserves blind copies and files", async () => {
+  connected = true;
+  const { container } = render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fireEvent.click(screen.getByText("Forward"));
+  fireEvent.click(screen.getByRole("button", { name: "Review message" }));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox", { name: "To" }), { target: { value: "test@org.com" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Bcc" }), { target: { value: "other@org.com" } });
+  fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(["abc"], "test.txt")] } });
+  fireEvent.click(screen.getByRole("button", { name: "Review message" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("Message sent");
+  expect(submissions[0]).toMatchObject({ to: ["test@org.com"], cc: [], bcc: ["other@org.com"], source: { forward: "1" },
+    files: [{ name: "test.txt", data: "YWJj" }] });
 });

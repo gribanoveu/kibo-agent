@@ -23,10 +23,27 @@ impl MailSource for ActiveSync {
         let post = transport(&account.credentials, &account.device, cancel, 8_388_608)?;
         let send = |cmd: &str, bytes: &[u8]| post(cmd, bytes, &account.policy_key);
         match request {
+            MailRequest::Addresses { .. } => {
+                let mut b = HEADER.to_vec();
+                b.extend([0, 18, 0x45, 0x5d, 7, 1, 1]); // Settings/UserInformation/Get
+                let root = wbxml::decode(&send("Settings", &b)?)?;
+                let mut batch = Inbox::default();
+                collect_addresses(root.require(0x121d)?.require(0x1207)?, &mut batch.addresses);
+                Ok(batch)
+            }
             MailRequest::SetRead { id, read, .. } => set_read(cursor, id, *read, send),
             MailRequest::Body { id, .. } => read(cursor, Some(id), send),
             MailRequest::More { .. } | MailRequest::Open { .. } => read(cursor, None, send),
         }
+    }
+}
+
+fn collect_addresses(node: &Node, addresses: &mut Vec<String>) {
+    if matches!(node.tag, 0x121f | 0x1223) && node.text.contains('@') {
+        addresses.push(node.text.trim().to_owned());
+    }
+    for child in &node.children {
+        collect_addresses(child, addresses);
     }
 }
 
@@ -106,6 +123,12 @@ fn update(message: &mut Message, data: &Node) -> Result<()> {
     }
     if let Some(recipient) = data.get(0x216).or_else(|| data.get(0x211)) {
         message.recipient = Some(recipient.text.clone());
+    }
+    if let Some(cc) = data.get(0x217) {
+        message.cc = Some(cc.text.clone());
+    }
+    if let Some(reply) = data.get(0x219) {
+        message.reply_to = Some(reply.text.clone());
     }
     if let Some(subject) = data.get(0x214) {
         message.subject = Some(subject.text.clone());
@@ -277,6 +300,29 @@ pub(super) fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recipient_fields_and_account_aliases_stay_separate() {
+        let mut b = HEADER.to_vec();
+        b.extend([0, 2, 0x45]);
+        field(&mut b, 0x16, "to@example.com");
+        field(&mut b, 0x17, "copy@example.com");
+        field(&mut b, 0x19, "reply@example.com");
+        b.push(1);
+        let mut m = Message::default();
+        update(&mut m, &wbxml::decode(&b).unwrap()).unwrap();
+        assert_eq!(m.recipient.as_deref(), Some("to@example.com"));
+        assert_eq!(m.cc.as_deref(), Some("copy@example.com"));
+        assert_eq!(m.reply_to.as_deref(), Some("reply@example.com"));
+        let mut b = HEADER.to_vec();
+        b.extend([0, 18, 0x47, 0x5e]);
+        field(&mut b, 0x23, "me@example.com");
+        field(&mut b, 0x1f, "alias@example.com");
+        b.extend([1, 1]);
+        let mut addresses = vec![];
+        collect_addresses(&wbxml::decode(&b).unwrap(), &mut addresses);
+        assert_eq!(addresses, ["me@example.com", "alias@example.com"]);
+    }
+
     #[test]
     fn read_flag_only_advances_the_key_on_success_and_preserves_paging() {
         let mut cursor = MailCursor {

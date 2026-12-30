@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 Compose, reply, reply all and forward Exchange mail with attachments. Search long recipient lists and reply to a single participant.
+
 - 2026-12-30 Mark Exchange messages as read or unread from the message header.
 
 - 2026-12-30 Open Mail above Meetings in the sidebar and switch folders above the two-column mail view.

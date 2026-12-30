@@ -112,8 +112,11 @@
   .mail-list { border: 0; }
   .mail-layout.reading .mail-list, .mail-placeholder, .mail-title { display: none; }
   .mail-search { flex: 1; }
+  .mail-write span { display: none; }
 }
-.mail-recipient { margin-top: 10px; font-size: var(--fs-sm); color: var(--text-dim); }
+.mail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 10px; }
+.mail-actions .btn, .mail-write { font-size: var(--fs-sm); }
+.mail-bar .mail-write { color: var(--accent); flex: none; }
 .mail-row-meta, .mail-row-meta > span { display: flex; align-items: center; gap: 6px; color: var(--text-dim); }
 .mail-files { display: grid; gap: 6px; margin-top: 16px; }
 .mail-file {
@@ -136,3 +139,5 @@
 .mail-file small { font-size: var(--fs-xs); }
 .mail-file:not(:disabled):hover { background: var(--bg-hover); color: var(--accent); }
 .mail-file:disabled { cursor: default; }
+.mail-author { border: 0; padding: 0; background: transparent; cursor: pointer; font: inherit; text-align: left; }
+.mail-author:hover strong { color: var(--accent); }

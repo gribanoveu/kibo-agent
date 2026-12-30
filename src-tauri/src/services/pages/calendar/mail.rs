@@ -58,6 +58,12 @@ impl Calendar {
                     session: uuid::Uuid::new_v4().to_string(),
                     ..Default::default()
                 },
+                MailRequest::Addresses { session } => state
+                    .mail_cursor
+                    .as_ref()
+                    .filter(|c| &c.session == session)
+                    .cloned()
+                    .ok_or(MailError::Detached)?,
                 MailRequest::More { session } => {
                     let cursor = state
                         .mail_cursor
@@ -188,5 +194,68 @@ impl Calendar {
         };
         save(&path, &bytes)?;
         Ok(true)
+    }
+}
+
+use crate::domain::pages::mail::outgoing::{Outgoing, Source};
+
+impl Calendar {
+    pub fn send_mail(
+        &self,
+        enabled: bool,
+        request: Outgoing,
+        submit: impl FnOnce(&Account, &AtomicBool, &str, &Outgoing) -> Result<(), MailError>,
+    ) -> Result<(), MailError> {
+        if !enabled {
+            return Err(MailError::Disabled);
+        }
+        request.validate()?;
+        let token = Arc::new(AtomicBool::new(false));
+        let (device, folder) = {
+            let mut state = self.lock();
+            if revoked(state.issue) {
+                return Err(MailError::Access);
+            }
+            let device = state
+                .snapshot
+                .as_ref()
+                .ok_or(MailError::Detached)?
+                .0
+                .clone();
+            let cursor = state
+                .mail_cursor
+                .as_ref()
+                .filter(|c| c.session == request.session)
+                .ok_or(MailError::Detached)?;
+            if let Some(Source::Forward(id) | Source::Reply(id)) = &request.source {
+                if !cursor.ids.contains(id) {
+                    return Err(MailError::Detached);
+                }
+            }
+            if state.mail_request.is_some() {
+                return Err(MailError::Detached);
+            }
+            let folder = cursor.folder.clone();
+            state.mail_request = Some(token.clone());
+            (device, folder)
+        };
+        let result = (|| {
+            let account = self.store.load()?.ok_or(MailError::Detached)?;
+            if account.device != device || token.load(Ordering::Acquire) {
+                return Err(MailError::Detached);
+            }
+            submit(&account, &token, &folder, &request)
+        })();
+        if !token.load(Ordering::Acquire) {
+            let mut state = self.lock();
+            if state
+                .mail_request
+                .as_ref()
+                .is_some_and(|active| Arc::ptr_eq(active, &token))
+            {
+                state.mail_request = None;
+            }
+        }
+        result
     }
 }

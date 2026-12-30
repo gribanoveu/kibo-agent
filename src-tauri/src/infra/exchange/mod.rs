@@ -1,5 +1,6 @@
 //! ActiveSync 14.1 read-only calendar adapter. A refresh updates a private snapshot.
-//! No request can create or change an item on Exchange.
+//! Only explicit mail actions change messages or submit mail.
+pub mod outgoing;
 pub mod attachment;
 mod items;
 mod mail;

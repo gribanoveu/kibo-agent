@@ -476,6 +476,27 @@ mod tests {
     }
 
     #[test]
+    fn submission_requires_the_current_session_and_a_known_source() {
+        let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
+        c.connect(login(), true).unwrap();
+        let session = c.mail_inbox(&MailReader, true, MailRequest::Open { folder: None, period: Default::default() }).unwrap().session;
+        let send = |enabled, session: &str, id: &str| {
+            let request = serde_json::from_value(serde_json::json!({
+                "session":session, "clientId": uuid::Uuid::new_v4().to_string(), "source":{"reply":id},
+                "to":["a@b.ru"],"cc":[],"bcc":[],"subject":"Re","body":"Hi","files":[]
+            })).unwrap();
+            c.send_mail(enabled, request, |_,_,_,_| {
+                assert!(enabled && id == "known");
+                Ok(())
+            })
+        };
+        assert!(send(false,&session,"known").is_err());
+        assert!(send(true,"stale","known").is_err());
+        assert!(send(true,&session,"unknown").is_err());
+        assert!(send(true,&session,"known").is_ok());
+    }
+
+    #[test]
     fn only_the_current_folder_and_returned_messages_are_fetchable() {
         let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
         c.connect(login(), true).unwrap();

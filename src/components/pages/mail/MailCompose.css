@@ -1,0 +1,21 @@
+.mail-compose { font-size: var(--fs-md); color: var(--text); overflow-wrap: anywhere; }
+.mail-compose h3 { font-size: var(--fs-lg); margin: 16px 0; }
+.mail-compose p { font-size: var(--fs-sm); line-height: 1.5; margin: 8px 0; }
+.mail-compose p:not(.mail-error), .mail-address small { color: var(--text-dim); }
+.mail-compose input, .mail-compose textarea {
+  min-width: 0;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: none;
+  padding: 10px 0;
+  outline: none;
+}
+.mail-address, .mail-compose > input { border-bottom: 1px solid var(--border-soft); }
+.mail-address { display: flex; gap: 8px; align-items: center; font-size: var(--fs-sm); }
+.mail-address small { flex: none; margin-left: auto; }
+.mail-address:focus-within, .mail-compose > input:focus { border-color: var(--accent); }
+.mail-compose textarea { resize: vertical; min-height: 10em; }
+.mail-compose textarea, .mail-review-body { line-height: 1.55; }
+.mail-review-body { white-space: pre-wrap; user-select: text; margin-bottom: 14px; }

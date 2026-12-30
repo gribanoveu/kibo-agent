@@ -4,6 +4,8 @@ export type MailMessage = {
   id: string;
   sender: string;
   recipient?: string;
+  cc?: string;
+  replyTo?: string;
   attachments?: MailAttachment[];
   subject: string;
   received: number | null;
@@ -20,6 +22,7 @@ export type MailFolder = { id: string; name: string; kind: number; parent: strin
 export type Period = "week" | "month" | "all";
 export type MailRequest =
   | { kind: "open"; folder: string | null; period: Period }
+  | { kind: "addresses"; session: string }
   | { kind: "more"; session: string }
   | { kind: "setRead"; session: string; id: string; read: boolean }
   | { kind: "body"; session: string; id: string };
@@ -27,6 +30,7 @@ export type MailRequest =
 export type MailBatch = Omit<InboxSnapshot, "messages"> & {
   messages: (Partial<MailMessage> & { id: string })[];
   removed: string[];
+  addresses?: string[];
 };
 
 export const mailInbox = (request: MailRequest) => invoke<MailBatch>("mail_inbox", { request });
@@ -82,3 +86,17 @@ export function attachmentSize(bytes: number, language: string) {
     style: "unit", unit: scale === 1 ? "byte" : scale === 1000 ? "kilobyte" : "megabyte", maximumFractionDigits: 1,
   }).format(bytes / scale);
 }
+
+export type Outgoing = {
+  session: string;
+  clientId: string;
+  source: { reply: string } | { forward: string } | null;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  body: string;
+  files: { name: string; data: string }[];
+};
+
+export const mailSend = (request: Outgoing) => invoke<void>("mail_send", { request });

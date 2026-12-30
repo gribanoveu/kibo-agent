@@ -59,3 +59,19 @@ pub async fn mail_save_attachment<R: tauri::Runtime>(
     })
     .await
 }
+
+#[tauri::command]
+pub async fn mail_send(
+    calendar: State<'_, Arc<Calendar>>,
+    request: crate::domain::pages::mail::outgoing::Outgoing,
+) -> Result<(), UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || {
+        calendar.send_mail(
+            features::enabled().is_on(Feature::Mail),
+            request,
+            crate::infra::exchange::outgoing::submit,
+        )
+    })
+    .await
+}

@@ -3,6 +3,7 @@ import { mailConnected, mailInbox, mailSaveAttachment, mergeMail, type InboxSnap
 import { onCalendarChanged } from "../../lib/pages/meetings/calendar";
 import { errorText } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
+import { useMailCompose } from "./useMailCompose";
 import { useLiveRead } from "../ui/useLiveRead";
 
 export function useMail() {
@@ -17,6 +18,7 @@ export function useMail() {
   const [selected, select] = useState<string>();
   const [query, setQuery] = useState("");
   const [unread, setUnread] = useState(false);
+  const compose = useMailCompose(connected ? snapshot?.session : undefined);
   const generation = useRef(0);
 
   const request = useCallback(async (action: MailRequest) => {
@@ -68,7 +70,7 @@ export function useMail() {
   const rows = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return snapshot?.messages.filter((message) =>
-      (!unread || !message.read) && (!term || [message.sender, message.recipient ?? "", message.subject, message.text]
+      (!unread || !message.read) && (!term || [message.sender, message.recipient ?? "", message.cc ?? "", message.subject, message.text]
         .some((value) => value.toLocaleLowerCase().includes(term))),
     ) ?? [];
   }, [snapshot, query, unread]);
@@ -104,6 +106,7 @@ export function useMail() {
   }
 
   return {
+    compose, canCompose: !!snapshot && !pending && !compose.busy,
     saveAttachment, saving, saved,
     connected, pending, error: connection.error ?? error, query, setQuery, unread, setUnread, period,
     rows, selected: connected ? rows.find((m) => m.id === selected) : undefined, select,
