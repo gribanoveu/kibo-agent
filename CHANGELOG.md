@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 Expand Exchange conversations, read formatted messages and preview sanitized inline images on demand.
+
 - 2026-12-30 Flag Exchange messages for follow-up and filter the message list by flag.
 
 - 2026-12-30 Move up to 50 Exchange messages between folders or to Deleted Items and restore them from there.

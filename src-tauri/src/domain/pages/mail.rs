@@ -42,6 +42,15 @@ pub enum MailRequest {
         id: String,
         read: bool,
     },
+    Html {
+        session: String,
+        id: String,
+    },
+    Inline {
+        session: String,
+        id: String,
+        attachment: String,
+    },
     Body {
         session: String,
         id: String,
@@ -63,6 +72,13 @@ pub struct MailCursor {
 }
 
 impl MailCursor {
+    pub fn inline(&self, message: &str, attachment: &str) -> Option<&Attachment> {
+        self.attachments
+            .get(message)?
+            .iter()
+            .find(|f| f.id == attachment && f.content_id.is_some())
+    }
+
     pub fn can_move(&self, ids: &[String], destination: &str) -> bool {
         let mut unique = std::collections::HashSet::new();
         !ids.is_empty()
@@ -84,6 +100,12 @@ pub struct MailFolder {
 
 #[derive(Default, Serialize)]
 pub struct Inbox {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<crate::domain::chat::image::ImagePart>,
+    #[serde(skip)]
+    pub inline_bytes: Option<Vec<u8>>,
     pub addresses: Vec<String>,
     pub session: String,
     pub folder: String,
@@ -101,6 +123,8 @@ pub struct Attachment {
     pub name: String,
     pub size: Option<u64>,
     pub oversized: bool,
+    #[serde(rename = "contentId", skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
     #[serde(skip)]
     pub reference: String,
 }
@@ -135,6 +159,7 @@ impl Attachment {
             name: name.into(),
             size,
             oversized: size.is_some_and(|n| n > MAX_ATTACHMENT as u64),
+            content_id: None,
             reference: reference.into(),
         }
     }
@@ -143,6 +168,8 @@ impl Attachment {
 // A Sync Change may contain only a read flag. Omitted fields keep their values.
 #[derive(Default, Serialize)]
 pub struct Message {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sender: Option<String>,
@@ -180,6 +207,10 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Formatted mail is unavailable. The plain text is still available.")]
+    Html,
+    #[error("Cannot display this image. Use PNG or JPEG up to 4 MiB.")]
+    Image,
     #[error("Exchange did not confirm the flag change. Refresh the folder.")]
     FlagFailed,
     #[error("Exchange did not confirm the move. Refresh the folder.")]
@@ -231,6 +262,8 @@ impl UiText for MailError {
     fn code(&self) -> &'static str {
         match self {
             Self::FlagFailed => "mail.flagFailed",
+            Self::Image => "mail.image",
+            Self::Html => "mail.html",
             Self::MoveFailed => "mail.moveFailed",
             Self::InvalidDraft => "mail.invalidDraft",
             Self::SendFailed => "mail.sendFailed",
@@ -254,6 +287,8 @@ impl MailError {
     pub fn ui_samples() -> Vec<Self> {
         vec![
             Self::FlagFailed,
+            Self::Image,
+            Self::Html,
             Self::MoveFailed,
             Self::InvalidDraft,
             Self::SendFailed,

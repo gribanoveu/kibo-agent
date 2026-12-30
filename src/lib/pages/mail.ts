@@ -1,7 +1,9 @@
+import type { ImagePart } from "../chat/images";
 import { invoke } from "@tauri-apps/api/core";
 
 export type MailMessage = {
   id: string;
+  conversation?: string;
   sender: string;
   recipient?: string;
   cc?: string;
@@ -28,12 +30,16 @@ export type MailRequest =
   | { kind: "more"; session: string }
   | { kind: "setFlag"; session: string; id: string; flagged: boolean }
   | { kind: "setRead"; session: string; id: string; read: boolean }
+  | { kind: "html"; session: string; id: string }
+  | { kind: "inline"; session: string; id: string; attachment: string }
   | { kind: "body"; session: string; id: string };
 
 export type MailBatch = Omit<InboxSnapshot, "messages"> & {
   messages: (Partial<MailMessage> & { id: string })[];
   removed: string[];
   addresses?: string[];
+  html?: string;
+  image?: ImagePart;
 };
 
 export const mailInbox = (request: MailRequest) => invoke<MailBatch>("mail_inbox", { request });
@@ -79,7 +85,7 @@ export function folderOptions(folders: MailFolder[]) {
     });
 }
 
-export type MailAttachment = { id: string; name: string; size: number | null; oversized: boolean };
+export type MailAttachment = { contentId?: string; id: string; name: string; size: number | null; oversized: boolean };
 export const mailSaveAttachment = (session: string, message: string, attachment: string) =>
   invoke<boolean>("mail_save_attachment", { request: { session, message, attachment } });
 
@@ -103,3 +109,15 @@ export type Outgoing = {
 };
 
 export const mailSend = (request: Outgoing) => invoke<void>("mail_send", { request });
+
+/** Group only messages Exchange identified, keeping the newest visible row first. */
+export function mailThreads(rows: MailMessage[], group: boolean) {
+  const threads = new Map<string, MailMessage[]>();
+  for (const row of rows) {
+    const key = group && row.conversation ? "thread:" + row.conversation : "message:" + row.id;
+    const existing = threads.get(key);
+    if (existing) existing.push(row);
+    else threads.set(key, [row]);
+  }
+  return Array.from(threads, ([key, messages]) => ({ key, messages }));
+}

@@ -476,6 +476,42 @@ mod tests {
     }
 
     #[test]
+    fn inline_preview_sanitizes_bytes_before_ipc_and_checks_the_message() {
+        use crate::domain::pages::mail::{Attachment, MailError};
+        struct Inline(Vec<u8>);
+        impl MailSource for Inline {
+            fn execute(&self, _: &Account, _: &AtomicBool, _: &mut MailCursor, _: &MailRequest) -> Result<Inbox> {
+                Ok(Inbox { inline_bytes: Some(self.0.clone()), ..Default::default() })
+            }
+        }
+        let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
+        c.connect(login(), true).unwrap();
+        let mut cursor = MailCursor { session: "s".into(), ..Default::default() };
+        cursor.ids.extend(["one".into(),"two".into()]);
+        let mut file = Attachment::new("x.png","secret",None);
+        file.content_id = Some("cid".into());
+        let id = file.id.clone();
+        cursor.attachments.insert("one".into(),vec![file]);
+        c.lock().mail_cursor = Some(cursor);
+        let preview = |message: &str, data: Vec<u8>| c.mail_inbox(&Inline(data),true,MailRequest::Inline {
+            session:"s".into(), id:message.into(), attachment:id.clone(),
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2,2).write_to(&mut png,image::ImageFormat::Png).unwrap();
+        let mut data = png.into_inner();
+        data.extend(b"private information");
+        assert!(preview("two",data.clone()).is_err());
+        assert!(matches!(preview("one",b"<svg/>".to_vec()), Err(MailError::Image)));
+        let result=preview("one",data).unwrap();
+        assert!(result.inline_bytes.is_none());
+        let part=result.image.unwrap();
+        use base64::Engine;
+        let clean=base64::engine::general_purpose::STANDARD.decode(part.data).unwrap();
+        assert!(!clean.ends_with(b"private information"));
+        assert_eq!((part.width,part.height),(2,2));
+    }
+
+    #[test]
     fn moves_are_bound_to_current_folder_and_consume_message_ids() {
         use crate::domain::pages::mail::MailFolder;
         struct Moving;

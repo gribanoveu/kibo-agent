@@ -1,14 +1,15 @@
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import { useMail } from "../../../hooks/pages/useMail";
 import { attachmentSize, folderOptions, senderParts, type MailMessage, type Period } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { ArrowLeft, ChevronDown, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, ListChecks, Square, Star, Inbox, RefreshCw, Search, Send, Trash2, X } from "../../icons";
+import { ArrowLeft, ChevronDown, ChevronRight, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, ListChecks, Square, Star, Inbox, RefreshCw, Search, Send, Trash2, X } from "../../icons";
 import type { PageContext } from "../../pages";
 import { Dropdown } from "../../ui/Dropdown";
 import { InfoTip } from "../../ui/InfoTip";
 import { Page, PageEmpty } from "../../ui/Page";
 import { recipients, type Person } from "../../../lib/pages/mailCompose";
 import { Recipients } from "./Recipients";
+import { MailHtml } from "./MailHtml";
 import { MailCompose } from "./MailCompose";
 import "./MailPage.css";
 
@@ -30,7 +31,7 @@ function MessageRow({ message, mail, date }: { message: MailMessage; mail: Mail;
       <span className="mail-sender" title={sender?.address || sender?.name}>{sender?.name || t("ui.mail.noSender")}</span>
       <span className="mail-row-meta">
         {message.flagged && <span className="mail-flag" role="img" aria-label={t("ui.mail.flagged")}><Star size={13} /></span>}
-        {!!message.attachments?.length && <span role="img" aria-label={t("ui.mail.attachments")}><FileText size={13} /></span>}
+        {message.attachments?.some((file) => !file.contentId) && <span role="img" aria-label={t("ui.mail.attachments")}><FileText size={13} /></span>}
         {message.received !== null && <time>{date.format(message.received)}</time>}
       </span>
       <span className="mail-subject">{message.subject || t("ui.mail.noSubject")}</span>
@@ -53,6 +54,7 @@ function MoveActions({ mail }: { mail: Mail }) {
 function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
   const t = useT();
   const sender = senderParts(message.sender);
+  const files = message.attachments?.filter((file) => !file.contentId);
   const author = recipients(message.sender)[0];
   const to = useMemo(() => recipients(message.recipient), [message.recipient]);
   const cc = useMemo(() => recipients(message.cc), [message.cc]);
@@ -96,10 +98,14 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
         {(["reply", "replyAll", "forward"] as const).map((mode) =>
           <button type="button" className="btn btn-ghost" key={mode} disabled={disabled}
             onClick={() => void mail.compose.begin(mode, message)}>{t(`ui.mail.${mode}`)}</button>)}
+        <button type="button" className="btn btn-ghost" disabled={mail.compose.busy || !!mail.pending}
+          aria-pressed={!!mail.formatted} onClick={mail.toggleHtml}>
+          {t(mail.pending === "html" ? "ui.mail.fetching" : mail.formatted ? "ui.mail.plain" : "ui.mail.html")}
+        </button>
       </div>
-      {!!message.attachments?.length && (
+      {!!files?.length && (
         <section className="mail-files" aria-label={t("ui.mail.attachments")}>
-          {message.attachments.map((file) => (
+          {files.map((file) => (
             <button type="button" className="mail-file" key={file.id} disabled={mail.compose.busy || !!mail.pending || file.oversized}
               onClick={() => void mail.saveAttachment(file.id)} aria-label={t("ui.mail.save", { name: file.name })}
               title={file.oversized ? t("mail.tooLarge") : file.name}>
@@ -112,13 +118,15 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
           ))}
         </section>
       )}
-      {message.truncated && <div className="mail-truncated">
+      {!mail.formatted && message.truncated && <div className="mail-truncated">
         <span>{t("ui.mail.truncated")}</span>
         <button type="button" className="btn btn-ghost" disabled={mail.compose.busy || !!mail.pending} onClick={mail.full}>
           {t(mail.pending === "body" ? "ui.mail.fetching" : "ui.mail.full")}
         </button>
       </div>}
-      <div className="mail-text" dir="auto">{message.text || t("ui.mail.noText")}</div>
+      {mail.formatted ? <MailHtml tree={mail.formatted.tree} files={message.attachments} images={mail.formatted.images}
+        load={mail.loadImage} busy={mail.compose.busy || !!mail.pending} /> :
+        <div className="mail-text" dir="auto">{message.text || t("ui.mail.noText")}</div>}
     </aside>
   );
 }
@@ -206,7 +214,19 @@ export function MailPage({ openPage }: Pick<PageContext, "openPage">) {
             {!pending && !error && !mail.rows.length && <PageEmpty icon={Inbox}>
               {t(mail.empty ? "ui.mail.empty" : "ui.mail.noMatches")}
             </PageEmpty>}
-            {mail.rows.map((message) => <MessageRow key={message.id} message={message} mail={mail} date={date} />)}
+            {mail.threads.map(({ key, messages }) => {
+              const expanded = mail.expanded.has(key);
+              return <Fragment key={key}>
+                {messages.length > 1 && <button type="button" className="mail-thread" aria-expanded={expanded}
+                  onClick={() => mail.toggleThread(key)}>
+                  {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  <MessagesSquare size={13} />{t("ui.mail.thread", { n: messages.length })}
+                  {messages.some((m) => !m.read) && <span className="mail-dot" aria-label={t("ui.mail.unread")} role="img" />}
+                </button>}
+                {(expanded ? messages : messages.slice(0, 1)).map((message) =>
+                  <MessageRow key={message.id} message={message} mail={mail} date={date} />)}
+              </Fragment>;
+            })}
             {mail.partial && !checked && <button type="button" className="btn btn-ghost mail-more" disabled={locked} onClick={mail.more}>
               <ChevronDown size={14} />{t(pending === "more" ? "ui.mail.loading" : "ui.mail.more")}
             </button>}

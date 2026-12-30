@@ -1,4 +1,4 @@
-//! Mail Sync and ItemOperations. Only plain text crosses IPC.
+//! Mail Sync uses plain text. Formatted bodies and inline images are separate requests.
 use super::{
     collection, field, folder_changes, folder_request, transport, wbxml, ActiveSync, Node, Result,
     BAD, HEADER,
@@ -37,6 +37,17 @@ impl MailSource for ActiveSync {
             MailRequest::SetRead { id, read, .. } => change(cursor, id, Change::Read(*read), send),
             MailRequest::SetFlag { id, flagged, .. } => {
                 change(cursor, id, Change::Flag(*flagged), send)
+            }
+            MailRequest::Html { id, .. } => {
+                let bytes = send("ItemOperations", &fetch(&cursor.folder, id, "2"))?;
+                formatted(&bytes, &cursor.folder, id)
+            }
+            MailRequest::Inline { id, attachment, .. } => {
+                let file = cursor.inline(id, attachment).ok_or(BAD)?;
+                Ok(Inbox {
+                    inline_bytes: Some(super::attachment::inline(file, send)?),
+                    ..Default::default()
+                })
             }
             MailRequest::Body { id, .. } => read(cursor, Some(id), send),
             MailRequest::More { .. } | MailRequest::Open { .. } => read(cursor, None, send),
@@ -187,6 +198,9 @@ fn request(folder: &str, key: &str, period: Period) -> Vec<u8> {
 }
 
 fn update(message: &mut Message, data: &Node) -> Result<()> {
+    if let Ok(conversation) = data.value(0x1609) {
+        message.conversation = Some(conversation.to_owned());
+    }
     if let Some(sender) = data.get(0x218) {
         message.sender = Some(sender.text.clone());
     }
@@ -253,7 +267,7 @@ fn folders(bytes: &[u8]) -> Result<Vec<MailFolder>> {
     Ok(list)
 }
 
-fn fetch(folder: &str, id: &str) -> Vec<u8> {
+fn fetch(folder: &str, id: &str, kind: &str) -> Vec<u8> {
     let mut b = HEADER.to_vec();
     b.extend([0, 20, 0x45, 0x46]); // ItemOperations / Fetch
     field(&mut b, 7, "Mailbox");
@@ -261,13 +275,12 @@ fn fetch(folder: &str, id: &str) -> Vec<u8> {
     field(&mut b, 0x12, folder);
     field(&mut b, 0x0d, id);
     b.extend([0, 20, 0x48, 0, 17, 0x45]); // Options / BodyPreference
-    field(&mut b, 6, "1");
+    field(&mut b, 6, kind);
     b.extend([1, 1, 1, 1]);
     b
 }
 
-fn full_message(bytes: &[u8], folder: &str, id: &str) -> Result<Message> {
-    let root = wbxml::decode(bytes)?;
+fn properties<'a>(root: &'a Node, folder: &str, id: &str) -> Result<&'a Node> {
     if root.tag != 0x1405 || root.value(0x140d)? != "1" {
         return Err(BAD);
     }
@@ -275,11 +288,41 @@ fn full_message(bytes: &[u8], folder: &str, id: &str) -> Result<Message> {
     if item.value(0x140d)? != "1" || item.value(0x12)? != folder || item.value(0x0d)? != id {
         return Err(BAD);
     }
+    item.require(0x140b)
+}
+
+fn formatted(bytes: &[u8], folder: &str, id: &str) -> Result<Inbox> {
+    let root = wbxml::decode(bytes)?;
+    let props = properties(&root, folder, id)?;
+    let body = props.require(0x110a)?;
+    if body.value(0x1106)? != "2" || body.value(0x110d) == Ok("1") {
+        return Err(BAD);
+    }
+    let html = body.value(0x110b)?;
+    if html.len() > 1_048_576 {
+        return Err(BAD);
+    }
+    let mut batch = Inbox {
+        html: Some(html.to_owned()),
+        ..Default::default()
+    };
+    if let Some(files) = props.get(0x110e) {
+        batch.messages.push(Message {
+            id: id.into(),
+            attachments: Some(super::attachment::list(files)),
+            ..Default::default()
+        });
+    }
+    Ok(batch)
+}
+
+fn full_message(bytes: &[u8], folder: &str, id: &str) -> Result<Message> {
+    let root = wbxml::decode(bytes)?;
     let mut message = Message {
         id: id.into(),
         ..Default::default()
     };
-    update(&mut message, item.require(0x140b)?)?;
+    update(&mut message, properties(&root, folder, id)?)?;
     if message.text.as_deref().is_none_or(str::is_empty) || message.truncated == Some(true) {
         return Err(BAD);
     }
@@ -293,7 +336,7 @@ pub(super) fn read(
 ) -> Result<Inbox> {
     let mut batch = Inbox::default();
     if let Some(id) = body {
-        let bytes = send("ItemOperations", &fetch(&cursor.folder, id))?;
+        let bytes = send("ItemOperations", &fetch(&cursor.folder, id, "1"))?;
         batch
             .messages
             .push(full_message(&bytes, &cursor.folder, id)?);
@@ -521,8 +564,51 @@ mod tests {
     }
 
     #[test]
+    fn formatted_fetch_checks_message_and_keeps_plain_preview_separate() {
+        let req = wbxml::decode(&fetch("in", "m", "2")).unwrap();
+        assert_eq!(
+            req.require(0x1406)
+                .unwrap()
+                .require(0x1408)
+                .unwrap()
+                .require(0x1105)
+                .unwrap()
+                .value(0x1106),
+            Ok("2")
+        );
+        let mut b = HEADER.to_vec();
+        b.extend([0, 20, 0x45]);
+        field(&mut b, 13, "1");
+        b.extend([0x4e, 0x46]);
+        field(&mut b, 13, "1");
+        b.extend([0, 0]);
+        field(&mut b, 18, "in");
+        field(&mut b, 13, "m");
+        b.extend([0, 20, 0x4b, 0, 17, 0x4a]);
+        field(&mut b, 6, "2");
+        field(&mut b, 11, "<b>hi</b>");
+        b.extend([1; 5]);
+        assert!(formatted(&b, "in", "other").is_err());
+        assert!(full_message(&b, "in", "m").is_err());
+        let result = formatted(&b, "in", "m").unwrap();
+        assert_eq!(result.html.as_deref(), Some("<b>hi</b>"));
+        assert!(result.messages.is_empty());
+    }
+
+    #[test]
+    fn binary_conversations_do_not_depend_on_utf8() {
+        let mut b = HEADER.to_vec();
+        b.extend([0x5d, 0, 22, 0x49, 0xc3, 16]);
+        b.extend([255; 16]);
+        b.extend([1, 1]);
+        let mut m = Message::default();
+        update(&mut m, &wbxml::decode(&b).unwrap()).unwrap();
+        assert_eq!(m.conversation.as_deref(), Some("/////////////////////w=="));
+    }
+
+    #[test]
     fn fetch_is_bound_to_the_requested_message_and_plain_text() {
-        let request = wbxml::decode(&fetch("box", "m")).unwrap();
+        let request = wbxml::decode(&fetch("box", "m", "1")).unwrap();
         let item = request.require(0x1406).unwrap();
         assert_eq!(item.value(0x12), Ok("box"));
         assert_eq!(item.value(0x0d), Ok("m"));

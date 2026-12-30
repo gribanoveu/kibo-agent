@@ -11,12 +11,20 @@ pub(super) fn list(files: &Node) -> Vec<Attachment> {
     files
         .children
         .iter()
-        .filter(|n| n.tag == 0x110f && n.value(0x1115) != Ok("1"))
+        .filter(|n| n.tag == 0x110f)
         .filter_map(|file| {
             let reference = file.value(0x1111).ok()?;
             let name = file.value(0x1110).unwrap_or("attachment");
             let size = file.value(0x110c).ok().and_then(|n| n.parse().ok());
-            Some(Attachment::new(name, reference, size))
+            let mut item = Attachment::new(name, reference, size);
+            if file.value(0x1115) == Ok("1") {
+                let cid = file.value(0x1113).ok()?.trim().trim_matches(['<', '>']);
+                if cid.is_empty() {
+                    return None;
+                }
+                item.content_id = Some(cid.to_owned());
+            }
+            Some(item)
         })
         .collect()
 }
@@ -61,6 +69,23 @@ fn decode(bytes: &[u8], file: &Attachment) -> Result<Vec<u8>, MailError> {
         return Err(MailError::TooLarge);
     }
     Ok(bytes)
+}
+
+const MAX_INLINE: usize = 4 * 1024 * 1024;
+
+pub(super) fn inline(
+    file: &Attachment,
+    send: impl FnOnce(&str, &[u8]) -> super::Result<Vec<u8>>,
+) -> super::Result<Vec<u8>> {
+    if file.content_id.is_none() || file.size.is_some_and(|s| s > MAX_INLINE as u64) {
+        return Err(super::BAD);
+    }
+    let bytes = send("ItemOperations", &request(&file.reference))?;
+    let data = decode(&bytes, file).map_err(|_| super::BAD)?;
+    if data.len() > MAX_INLINE {
+        return Err(super::BAD);
+    }
+    Ok(data)
 }
 
 pub fn download(
@@ -123,6 +148,21 @@ mod tests {
         assert_eq!(files[0].size, Some(42));
         assert!(!serde_json::to_string(&files).unwrap().contains("private"));
         assert!(Attachment::new("big", "r", Some(MAX_ATTACHMENT as u64 + 1)).oversized);
+    }
+
+    #[test]
+    fn inline_content_needs_a_cid_and_respects_the_preview_limit() {
+        let mut b = HEADER.to_vec();
+        b.extend([0, 17, 0x4e, 0x4f]);
+        field(&mut b, 17, "private");
+        field(&mut b, 19, "<pic@example>");
+        field(&mut b, 21, "1");
+        b.extend([1, 1]);
+        let files = list(&wbxml::decode(&b).unwrap());
+        assert_eq!(files[0].content_id.as_deref(), Some("pic@example"));
+        let mut large = files[0].clone();
+        large.size = Some(MAX_INLINE as u64 + 1);
+        assert!(inline(&large, |_, _| panic!("oversized file fetched")).is_err());
     }
 
     #[test]

@@ -82,7 +82,22 @@ impl Calendar {
                         .ok_or(MailError::Detached)?;
                     cursor.clone()
                 }
-                MailRequest::Body { session, id }
+                MailRequest::Inline {
+                    session,
+                    id,
+                    attachment,
+                } => state
+                    .mail_cursor
+                    .as_ref()
+                    .filter(|c| {
+                        &c.session == session
+                            && c.ids.contains(id)
+                            && c.inline(id, attachment).is_some()
+                    })
+                    .cloned()
+                    .ok_or(MailError::Image)?,
+                MailRequest::Html { session, id }
+                | MailRequest::Body { session, id }
                 | MailRequest::SetFlag { session, id, .. }
                 | MailRequest::SetRead { session, id, .. } => {
                     let cursor = state
@@ -103,9 +118,11 @@ impl Calendar {
             if token.load(Ordering::Acquire) || account.device != device {
                 return Err(MailError::Detached);
             }
-            source
+            let mut batch = source
                 .execute(&account, &token, &mut cursor, &request)
                 .map_err(|error| match (&request, MailError::from(error)) {
+                    (MailRequest::Html { .. }, MailError::Protocol) => MailError::Html,
+                    (MailRequest::Inline { .. }, MailError::Protocol) => MailError::Image,
                     (MailRequest::Move { .. }, MailError::Protocol | MailError::Network) => {
                         MailError::MoveFailed
                     }
@@ -116,7 +133,15 @@ impl Calendar {
                         MailError::ReadStatus
                     }
                     (_, error) => error,
-                })
+                })?;
+            if matches!(request, MailRequest::Inline { .. }) {
+                let bytes = batch.inline_bytes.take().ok_or(MailError::Image)?;
+                batch.image = Some(
+                    crate::services::chat::image_sanitize::sanitize(&bytes)
+                        .map_err(|_| MailError::Image)?,
+                );
+            }
+            Ok(batch)
         })();
         let mut state = self.lock();
         if token.load(Ordering::Acquire) {

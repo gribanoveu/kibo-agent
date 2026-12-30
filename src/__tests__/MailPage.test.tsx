@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { InboxSnapshot, MailRequest } from "../lib/pages/mail";
 
 let connected = false;
+let threaded = false;
 let reads = 0;
 const saved: unknown[] = [];
 const submissions: unknown[] = [];
@@ -40,6 +41,16 @@ mock.module("@tauri-apps/api/core", () => ({
       return { ...snapshot, session: req.session, folder: req.session === "trash-session" ? "trash" : "in",
         messages: [], removed: req.ids.slice(0, 1) };
     }
+    if (req.kind === "html") {
+      if (fail) throw { code: "mail.html" };
+      return { ...snapshot, removed: [], messages: [{ id: "1", attachments: [
+        ...snapshot.messages[0].attachments!, { id: "picture", contentId: "pic@org", name: "photo.png" },
+      ] }], html: '<style>global</style><script>exec()</script><p id="bad" class="modal" style="color:red" onclick="x()">Hi <b>team</b></p>' +
+        '<iframe src="https://invalid.test"></iframe><a href="javascript:x()">link</a><svg><image href="https://invalid.test"/></svg>' +
+        '<img src="https://invalid.test/tracker"><img src="data:image/svg+xml,bad"><img src="cid:pic%40org" alt="Photo" srcset="https://invalid.test">' +
+        '<table><tr><td>Report</td></tr></table>' };
+    }
+    if (req.kind === "inline") return { image: { mediaType: "image/png", data: "YWJj", width: 1, height: 1 } };
     if (req.kind === "addresses") return { addresses: ["me@org.com"] };
     if (req.kind === "setFlag") {
       if (fail) throw { code: "mail.flagFailed" };
@@ -51,6 +62,10 @@ mock.module("@tauri-apps/api/core", () => ({
     }
     if (req.kind === "body") return { ...snapshot, removed: [], messages: [{ id: req.id, text: "Full message", truncated: false }] };
     if (req.kind === "more") return { ...snapshot, partial: false, removed: ["2"], messages: [{ id: "1", read: true }, { id: "3", subject: "Older" }] };
+    if (threaded) return { ...snapshot, removed: [], messages: [
+      { ...snapshot.messages[0], conversation: "abc" }, { ...snapshot.messages[1], conversation: "abc" },
+      { ...snapshot.messages[1], id: "other", subject: "Planning" },
+    ] };
     if (req.folder === "trash") return { ...snapshot, folder: "trash", session: "trash-session", removed: [] };
     if (req.folder === "sent") return { ...snapshot, session: "new", folder: "sent", removed: [], messages: [
       { id: "1", sender: "Me", recipient: '"Ann" <ann@example.org>', subject: "Sent item" },
@@ -70,6 +85,7 @@ const { MailPage } = await import("../components/pages/mail/MailPage");
 afterEach(() => {
   cleanup();
   connected = false;
+  threaded = false;
   reads = 0;
   saved.length = 0;
   submissions.length = 0;
@@ -105,6 +121,7 @@ test("inbox search is local and plain text stays inert when opened", async () =>
   await act(async () => listeners.forEach((f) => f()));
   expect(reads).toBe(1);
   connected = false;
+  threaded = false;
   await act(async () => listeners.forEach((f) => f()));
   await screen.findByText("Open Meetings");
   expect(screen.queryByText("Planning")).toBeNull();
@@ -316,4 +333,57 @@ test("follow-up flags combine with unread filtering and only change on confirmat
   fireEvent.click(screen.getByLabelText("Remove flag"));
   await waitFor(() => expect(screen.queryByText("Planning")).toBeNull());
   expect(requests.at(-1)).toEqual({ kind: "setFlag", session: "test", id: "1", flagged: false });
+});
+
+test("formatted mail preserves tables, strips active content and loads only a selected CID", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fail = true;
+  fireEvent.click(screen.getByText("Formatted view"));
+  await screen.findByRole("alert");
+  expect(screen.getByRole("complementary").textContent).toContain("<img");
+  fail = false;
+  fireEvent.click(screen.getByText("Formatted view"));
+  await screen.findByText("Report");
+  expect(screen.getByText("team").tagName).toBe("B");
+  const content = document.querySelector(".mail-html")!;
+  expect(content.querySelector("script,iframe,style,svg image,img,a,[style],[class=modal],[onclick],[srcset],#bad")).toBeNull();
+  expect(content.querySelectorAll("svg").length).toBe(content.querySelectorAll("button svg").length);
+  expect(content.querySelector("td")?.textContent).toBe("Report");
+  expect(requests.some((r) => r.kind === "inline")).toBe(false);
+  fireEvent.click(screen.getByText("Show image Photo"));
+  const image = await screen.findByAltText("Photo");
+  expect(image.getAttribute("src")).toBe("data:image/png;base64,YWJj");
+  expect(requests.at(-1)).toEqual({ kind: "inline", session: "test", id: "1", attachment: "picture" });
+  fireEvent.click(screen.getByText("Plain text"));
+  expect(document.querySelector("img")).toBeNull();
+  expect(screen.getByRole("complementary").textContent).toContain("<img");
+  expect(screen.getByLabelText("Unread message")).toBeTruthy();
+});
+
+test("threads use server ids, expand older rows and flatten for filtering and selection", async () => {
+  connected = true;
+  threaded = true;
+  render(<MailPage openPage={() => {}} />);
+  const button = await screen.findByText("Messages in thread — 2");
+  expect(screen.getAllByText("Planning")).toHaveLength(2);
+  expect(screen.queryByText("Invoice")).toBeNull();
+  fireEvent.click(button);
+  expect(screen.getByText("Invoice")).toBeTruthy();
+  fireEvent.click(button);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "EUR" } });
+  expect(screen.getByText("Invoice")).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "" } });
+  fireEvent.click(screen.getByLabelText("Select messages"));
+  expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+  expect(reads).toBe(1);
+});
+
+test("empty, active-only and over-complex formatted bodies fall back to text", async () => {
+  const { mailHtml } = await import("../lib/pages/mailHtml");
+  expect(mailHtml('<div><script>alert(1)</script><img src="https://invalid.test/a"></div>')).toBeNull();
+  expect(mailHtml("<div>".repeat(100) + "deep")).toBeNull();
+  expect(mailHtml("x".repeat(1_048_577))).toBeNull();
+  expect(mailHtml('<a href="https://example.org">Read</a>')).toEqual(["Read", " (https://example.org)"]);
 });

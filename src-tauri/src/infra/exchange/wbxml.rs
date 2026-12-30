@@ -73,10 +73,15 @@ impl<'a> Reader<'a> {
                     self.byte()?;
                 }
                 0xc3 if depth > 0 => {
-                    // Binary fields such as UID are not interpreted by this viewer.
+                    // Email2:ConversationId is binary, even when it happens to be UTF-8.
                     parent.opaque = true;
                     let data = self.opaque()?;
-                    if let Ok(s) = std::str::from_utf8(data) {
+                    if parent.tag == 0x1609 {
+                        use base64::Engine;
+                        if data.len() == 16 {
+                            parent.text = base64::engine::general_purpose::STANDARD.encode(data);
+                        }
+                    } else if let Ok(s) = std::str::from_utf8(data) {
                         parent.text.push_str(s);
                     }
                 }

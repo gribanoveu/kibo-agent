@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { folderOptions, mailConnected, mailInbox, mailSaveAttachment, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
+import { mailHtml, type MailNode } from "../../lib/pages/mailHtml";
+import { mailThreads, folderOptions, mailConnected, mailInbox, mailSaveAttachment, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
 import { onCalendarChanged } from "../../lib/pages/meetings/calendar";
-import { errorText } from "../../lib/ui/i18n";
+import { errorText, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
 import { useMailCompose } from "./useMailCompose";
 import { useLiveRead } from "../ui/useLiveRead";
@@ -16,6 +17,8 @@ export function useMail() {
   const [saved, setSaved] = useState<string[]>([]);
   const [period, setPeriod] = useState<Period>("week");
   const [selected, select] = useState<string>();
+  const [formatted, setFormatted] = useState<{ id: string; tree: MailNode[]; images: Map<string, string> }>();
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [checked, setChecked] = useState<string[]>();
   const [moved, setMoved] = useState<{ destination: string; count: number; total: number }>();
   const [query, setQuery] = useState("");
@@ -32,10 +35,30 @@ export function useMail() {
     try {
       const batch = await mailInbox(action);
       if (current !== generation.current) return;
+      if (action.kind === "inline") {
+        const image = batch.image;
+        if (!image || !["image/png", "image/jpeg"].includes(image.mediaType)) return setError(t("mail.image"));
+        const src = "data:" + image.mediaType + ";base64," + image.data;
+        setFormatted((view) => {
+          if (!view || view.id !== action.id) return view;
+          const images = new Map(view.images);
+          if (images.size >= 6) images.delete(images.keys().next().value!);
+          images.set(action.attachment, src);
+          return { ...view, images };
+        });
+        return;
+      }
+      if (action.kind === "html") {
+        const tree = batch.html && mailHtml(batch.html);
+        if (!tree) return setError(t("mail.html"));
+        setFormatted({ id: action.id, tree, images: new Map() });
+      }
       setSnapshot((previous) => mergeMail(previous, batch));
       if (action.kind === "open") {
         setChecked(undefined);
         setMoved(undefined);
+        setExpanded(new Set());
+        setFormatted(undefined);
         setPeriod(action.period);
         setSaved([]);
       }
@@ -58,6 +81,8 @@ export function useMail() {
     if (connected) void request({ kind: "open", folder: null, period: "week" });
     else {
       setSnapshot(undefined);
+      setExpanded(new Set());
+      setFormatted(undefined);
       setChecked(undefined);
       setMoved(undefined);
       setSaved([]);
@@ -88,6 +113,16 @@ export function useMail() {
         .some((value) => value.toLocaleLowerCase().includes(term))),
     ) ?? [];
   }, [snapshot, query, unread, flaggedOnly]);
+
+  const threads = useMemo(() => mailThreads(rows, !checked), [rows, checked]);
+  function toggleThread(key: string) {
+    setExpanded((before) => {
+      const after = new Set(before);
+      if (after.has(key)) after.delete(key);
+      else after.add(key);
+      return after;
+    });
+  }
 
   const destinations = useMemo(() => folderOptions(snapshot?.folders ?? [])
     .filter((f) => f.value !== snapshot?.folder && f.kind !== 6), [snapshot?.folder, snapshot?.folders]);
@@ -140,6 +175,15 @@ export function useMail() {
 
   return {
     compose, canCompose: !!snapshot && !pending && !compose.busy && !checked,
+    threads, expanded, toggleThread,
+    formatted: formatted?.id === selected ? formatted : undefined,
+    toggleHtml: () => {
+      if (formatted?.id === selected) setFormatted(undefined);
+      else if (snapshot && selected && !pending) void request({ kind: "html", session: snapshot.session, id: selected });
+    },
+    loadImage: (attachment: string) => {
+      if (snapshot && selected && !pending) void request({ kind: "inline", session: snapshot.session, id: selected, attachment });
+    },
     checked, toggle, locked, destinations, trash, moved, target, move,
     dismissMove: () => setMoved(undefined),
     selectMany: () => { select(undefined); setChecked(checked ? undefined : []); },
