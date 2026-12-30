@@ -9,6 +9,11 @@ import { localDay } from "../lib/pages/board/board";
 
 let stored: Meeting[];
 let fragments: string[] = [];
+let inProgress = false;
+const opened: string[] = [];
+mock.module("@tauri-apps/plugin-opener", () => ({
+  openUrl: async (url: string) => { opened.push(url); },
+}));
 let scheduledDate: string | null = null;
 let modelAccess = false;
 let autoRecord = false;
@@ -115,13 +120,15 @@ mock.module("@tauri-apps/api/core", () => ({
       return Promise.resolve(structuredClone(m));
     }
     if (command === "meeting_calendar_day") {
-      const start = Date.parse(at(1, 15));
+      const start = inProgress ? Date.now() - 60000 : Date.parse(at(1, 15));
       return Promise.resolve({
         archive: { "0": { fragments, skipped: null } },
         connected: !!scheduledDate, marked: scheduledDate ? [scheduledDate] : [],
         issue: scheduledDate ? "calendar.network" : null, updated: scheduledDate ? Date.now() : null,
         modelAccess, automatic: autoRecord, active: null, paused: false, delayMinutes: 15, syncing: false, incomplete: false,
         events: args?.date === scheduledDate ? Array.from({ length: 5 }, (_, i) => ({
+          joinUrl: i === 0 ? "https://corp.ktalk.ru/team" : null,
+          allDay: inProgress && i === 2,
           id: String(i), subject: "Workshop " + i, start, end: start + 3600000, eligible: i === 0,
           excluded: calls.some((c) => c.command === "meeting_calendar_exclude" && c.args?.id === String(i)),
         })) : [],
@@ -225,6 +232,8 @@ const late = (day: number) => {
 };
 
 beforeEach(() => {
+  inProgress = false;
+  opened.length = 0;
   scheduledDate = null;
   modelAccess = false;
   autoRecord = false;
@@ -1113,6 +1122,22 @@ describe("the meetings page", () => {
 
     fireEvent.click(screen.getByText("All meetings"));
     expect(screen.getByText("planning.wav")).toBeTruthy();
+  });
+
+  test("ongoing calls are highlighted and only a click opens a room", async () => {
+    scheduledDate = localDay();
+    inProgress = true;
+    render(<MeetingsPage openPane={() => {}} />);
+    const button = await screen.findByRole("button", { name: "Join" });
+    expect(opened).toEqual([]);
+    for (const i of [0, 1, 2]) {
+      const row = screen.getByText("Workshop " + i).closest("article")!;
+      expect(row.classList.contains("current")).toBe(i !== 2);
+      expect(!!within(row).queryByText("Now")).toBe(i !== 2);
+    }
+    fireEvent.click(button);
+    await waitFor(() => expect(opened).toEqual(["https://corp.ktalk.ru/team"]));
+    expect(calls.some((c) => c.command === "meeting_record_start")).toBe(false);
   });
 
   test("the agenda opens the available fragments and ignores deleted results", async () => {

@@ -2,6 +2,7 @@ use super::*;
 
 fn event(id: &str, start: i64, end: i64) -> Occurrence {
     Occurrence {
+        join_url: None,
         id: id.into(),
         version: "v1".into(),
         start: start * MINUTE,

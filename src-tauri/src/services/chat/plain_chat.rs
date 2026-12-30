@@ -364,6 +364,7 @@ mod tests {
                     connected: true,
                     incomplete: true,
                     events: vec![Occurrence {
+                        join_url: Some("https://zoom.us/j/private".into()),
                         id: "private-id".into(),
                         version: "private-version".into(),
                         subject: "Planning".into(),

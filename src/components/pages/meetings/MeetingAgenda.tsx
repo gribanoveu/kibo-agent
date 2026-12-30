@@ -1,6 +1,6 @@
 import type { useMeetingAgenda } from "../../../hooks/pages/meetings/useMeetingAgenda";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { CircleX, RefreshCw, Undo2 } from "../../icons";
+import { CircleX, ExternalLink, RefreshCw, Undo2 } from "../../icons";
 import { MeetingCalendar } from "./MeetingCalendar";
 import "./MeetingAgenda.css";
 
@@ -37,13 +37,14 @@ export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar }: {
         <p>{t(agenda.today ? "ui.calendar.empty" : "ui.calendar.emptyDay")}</p>}
       {rows.map(({ event, future, current, crosses, fragments, skipped }) => {
         const format = crosses ? full : time;
+        const { joinUrl } = event;
         const subject = event.subject || t("ui.calendar.untitled");
         return (
           <article key={event.id} className={current ? "current" : undefined}>
             <div className="meeting-agenda-when">
               <small>
                 {event.allDay ? t("ui.calendar.allDay") : format.format(event.start) + " – " + format.format(event.end)}
-                {current && !event.allDay && <strong>{t("ui.calendar.now")}</strong>}
+                {current && <strong>{t("ui.calendar.now")}</strong>}
               </small>
               {future && event.eligible && (
                 <button type="button" className="iconbtn" disabled={pending} aria-pressed={event.excluded}
@@ -55,6 +56,13 @@ export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar }: {
               )}
             </div>
             <span>{subject}</span>
+            {joinUrl && (
+              <button type="button" className="btn btn-ghost meeting-agenda-join"
+                onClick={() => agenda.join(joinUrl)}>
+                <ExternalLink size={13} />
+                {t("ui.calendar.join")}
+              </button>
+            )}
             {day?.active?.occurrence === event.id && (
               <strong>{t("ui.calendar.until", { time: time.format(day.active.deadline) })}</strong>
             )}

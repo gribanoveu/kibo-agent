@@ -305,7 +305,7 @@ fn legacy_cache_never_enables_recording_even_after_a_fresh_sync() {
     let f = Fixture::new();
     let mut account = f.store.load().unwrap().unwrap();
     let mut cache = serde_json::to_value(&account.cache).unwrap();
-    for field in ["schedule", "excluded", "participation_loaded"] {
+    for field in ["schedule", "excluded", "links_loaded"] {
         cache.as_object_mut().unwrap().remove(field);
     }
     account.cache = serde_json::from_value(cache).unwrap();

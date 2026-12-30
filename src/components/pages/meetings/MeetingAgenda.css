@@ -35,6 +35,15 @@
   padding-top: 8px;
   border-top: 1px solid var(--border-soft);
 }
+.meeting-agenda article.current {
+  margin-inline: -6px;
+  padding: 8px 10px;
+  border-top: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.meeting-agenda .meeting-agenda-join,
 .meeting-agenda .current strong {
   color: var(--accent);
 }

@@ -4,7 +4,8 @@ import {
   meetingCalendarDay, meetingCalendarExclude, meetingCalendarSync, onCalendarChanged,
   type CalendarDay, type CalendarEvent,
 } from "../../../lib/pages/meetings/calendar";
-import { errorText } from "../../../lib/ui/i18n";
+import { openExternal } from "../../../lib/window/window";
+import { errorText, t } from "../../../lib/ui/i18n";
 import type { MeetingInfo, RecordingInfo } from "../../../lib/pages/meetings/meeting";
 
 export function useMeetingAgenda(picked: string | null, shift: number, list: MeetingInfo[], recordings: RecordingInfo[]) {
@@ -88,10 +89,14 @@ export function useMeetingAgenda(picked: string | null, shift: number, list: Mee
     rows: visible.map((event) => ({
       fragments: (day?.archive?.[event.id]?.fragments ?? []).flatMap((id) => available.get(id) ?? []),
       skipped: day?.archive?.[event.id]?.skipped,
-      event, future: event.start > +now, current: event.start <= +now && event.end > +now,
+      event, future: event.start > +now, current: !event.allDay && event.start <= +now && event.end > +now,
       crosses: localDay(new Date(event.start)) !== localDay(new Date(event.end)),
     })),
     refresh: () => run(meetingCalendarSync),
+    join: (url: string) => {
+      if (!url.startsWith("https://")) return;
+      void openExternal(url).catch(() => setError(t("ui.calendar.joinFailed")));
+    },
     exclude: (event: CalendarEvent) => run(() => meetingCalendarExclude(date, event.id, !event.excluded)),
   };
 }
