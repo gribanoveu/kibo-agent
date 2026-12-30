@@ -500,17 +500,37 @@
 .meetings-calendar-day[aria-pressed="true"]::after {
   background: currentColor;
 }
-/* A narrow page: the calendar goes over the list, and the blocks are as wide as the page again. */
+/* A narrow page: one row of month and agenda, and the list under both of
+   them, so the row is as wide as the list. The month keeps a column of its
+   own on the left, shrinking with the page so a 400px one still leaves room
+   for the agenda beside it. The sidebar's box goes away so its two children
+   place in that grid. Blocks over it are as wide as the page again. */
 @container (max-width: 900px) {
   .meetings-body.listing > * {
     --meetings-blocks: 820px;
   }
   .meetings-layout {
-    grid-template-columns: minmax(0, 1fr);
+    /* The list's own ceiling, so the row over it ends where it ends. */
+    max-width: 820px;
+    grid-template-columns: min(var(--meetings-calendar), 42%) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 16px;
+    row-gap: 12px;
   }
   .meetings-sidebar {
-    order: -1;
-    width: min(100%, var(--meetings-calendar));
+    display: contents;
+  }
+  .meetings-calendar {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .meeting-agenda {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .meetings-days {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }
 .meetings-days {
