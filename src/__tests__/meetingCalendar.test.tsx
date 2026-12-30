@@ -1,8 +1,10 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CalendarDay } from "../lib/pages/meetings/calendar";
 
 let day: CalendarDay;
+let permission: [string, boolean] = ["denied", true];
+let finishTest: (fail?: string) => void = () => {};
 const calls: string[] = [];
 const listeners = new Set<() => void>();
 const empty = (): CalendarDay => ({ automatic: false, active: null, paused: false, delayMinutes: 15, marked: [], connected: false, updated: null, events: [], issue: null, syncing: false, incomplete: false });
@@ -19,7 +21,8 @@ mock.module("@tauri-apps/api/core", () => ({
       expect(args?.consent).toBe(true);
       day = { ...empty(), connected: true, updated: Date.now() };
     }
-    if (name === "meeting_schedule_permission") return ["denied", true];
+    if (name === "meeting_schedule_permission") return permission;
+    if (name === "meeting_schedule_test") return new Promise<void>((resolve, reject) => { finishTest = (fail) => (fail ? reject(fail) : resolve()); });
     if (name === "meeting_schedule_set") day = { ...day, automatic: args!.on };
     if (name === "meeting_schedule_delay") day = { ...day, delayMinutes: args!.minutes };
     if (name === "meeting_calendar_disconnect") day = empty();
@@ -38,6 +41,7 @@ const { MeetingCalendar } = await import("../components/pages/meetings/MeetingCa
 afterEach(() => {
   cleanup();
   calls.length = 0;
+  permission = ["denied", true];
 });
 
 test("calendar connects only with explicit consent and clears the password on close", async () => {
@@ -61,6 +65,67 @@ test("calendar connects only with explicit consent and clears the password on cl
   fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
   await waitFor(() => expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe(""));
   expect(calls).toContain("meeting_calendar_disconnect");
+});
+
+test("the dialog shows short states and keeps its long notes in info tips", async () => {
+  day = empty();
+  render(<MeetingCalendar />);
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  await screen.findByLabelText("Exchange server");
+  // The login form opens on the fields: the intro is the title's tip, the policy the consent's.
+  expect(screen.queryByText(/ActiveSync 14.1/)).toBeNull();
+  expect(screen.queryByText(/register Kibo as a device/)).toBeNull();
+  const loginTips = screen.getAllByRole("button", { name: "More info" });
+  expect(loginTips).toHaveLength(2);
+  fireEvent.click(loginTips[0]);
+  expect(screen.getByRole("tooltip").textContent).toContain("ActiveSync 14.1");
+  // Escape closes the tip, not the dialog.
+  fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  fireEvent.click(loginTips[1]);
+  expect(screen.getByRole("tooltip").textContent).toContain("register Kibo as a device");
+  cleanup();
+
+  day = { ...empty(), connected: true };
+  render(<MeetingCalendar />);
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  await screen.findByText("Blocked");
+  expect(screen.queryByText(/Watch the recording indicator/)).toBeNull();
+  expect(screen.queryByText(/even when you have not joined/)).toBeNull();
+  const tips = screen.getAllByRole("button", { name: "More info" });
+  expect(tips).toHaveLength(3);
+  fireEvent.click(tips[0]);
+  expect(screen.getByRole("tooltip").textContent).toBe("Notifications are blocked. Watch the recording indicator in Kibo.");
+});
+
+test("the OS's answer about notifications reads as its own state: not asked, allowed, unknown", async () => {
+  day = { ...empty(), connected: true };
+  permission = ["notAsked", true];
+  render(<MeetingCalendar />);
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  const asked = await screen.findByText("Not asked");
+  expect(asked.className).toContain("warn");
+  fireEvent.click(screen.getAllByRole("button", { name: "More info" })[0]);
+  expect(screen.getByRole("tooltip").textContent).toContain("Turn them on in System Settings");
+  cleanup();
+
+  permission = ["granted", true];
+  render(<MeetingCalendar />);
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  expect((await screen.findByText("Allowed")).className).toContain("ok");
+  const heading = screen.getByText("Notifications").closest(".meeting-calendar-heading")!;
+  expect(within(heading as HTMLElement).queryByRole("button")).toBeNull();
+  cleanup();
+
+  permission = ["unknown", true];
+  render(<MeetingCalendar />);
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  const unknown = await screen.findByText("Unknown");
+  expect(unknown.className).not.toContain("warn");
+  expect(unknown.className).not.toContain("ok");
+  fireEvent.click(screen.getAllByRole("button", { name: "More info" })[0]);
+  expect(screen.getByRole("tooltip").textContent).toContain("Test notification delivery");
 });
 
 test("a network failure shows an alert in the dialog and a change signal clears it", async () => {
@@ -100,6 +165,30 @@ test("the auto-recording delay accepts whole minutes only and survives reopening
   fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
   expect((await screen.findByLabelText(/Keep recording after/) as HTMLInputElement).value).toBe("120");
   expect(calls).not.toContain("meeting_record_start");
+});
+
+test("sending a test notification leaves the dialog as it was, and a refusal says so", async () => {
+  day = { ...empty(), connected: true };
+  render(<MeetingCalendar />);
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  const button = await screen.findByRole("button", { name: "Test notifications" }) as HTMLButtonElement;
+  const dialog = screen.getByRole("dialog");
+  const text = dialog.textContent;
+  const reads = calls.filter((c) => c === "meeting_calendar_day").length;
+
+  fireEvent.click(button);
+  await waitFor(() => expect(button.disabled).toBe(true));
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(dialog.textContent).toBe(text);
+  await act(async () => finishTest());
+  await waitFor(() => expect(button.disabled).toBe(false));
+  expect(dialog.textContent).toBe(text);
+  expect(calls.filter((c) => c === "meeting_calendar_day")).toHaveLength(reads);
+  expect(calls.filter((c) => c === "meeting_schedule_test")).toHaveLength(1);
+
+  fireEvent.click(button);
+  await act(async () => finishTest("notification unavailable"));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Notifications are blocked"));
 });
 
 test("the window can stop the displayed automatic recording without opening Meetings", async () => {

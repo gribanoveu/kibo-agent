@@ -7,6 +7,31 @@
 .meeting-calendar-dialog p { margin: 0; }
 .meeting-calendar-dialog small { color: var(--text-dim); font-size: var(--fs-xs); }
 .meeting-calendar-dialog [role="alert"] { color: var(--red); }
+/* A paused schedule asks to refresh: the dialog's one warning, in amber. */
+.meeting-calendar-warn { color: var(--amber); }
+/* A section of the dialog: its title on the left, its state on the right, a hairline above.
+   The first one needs no hairline: the dialog's head already draws one over it. */
+.meeting-calendar-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 0.85em;
+  border-top: 1px solid var(--border-soft);
+}
+.meeting-calendar-section:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+.meeting-calendar-heading {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--text);
+}
+.meeting-calendar-status.ok { color: var(--green); }
+.meeting-calendar-status.warn { color: var(--amber); }
 .meeting-calendar-dialog label { display: grid; gap: 0.35em; }
 .meeting-calendar-dialog input {
   color: inherit;
@@ -18,12 +43,22 @@
   min-width: 0;
 }
 .meeting-calendar-dialog input:focus { outline: 2px solid var(--accent); }
-.meeting-calendar-dialog .meeting-calendar-consent { display: flex; align-items: center; gap: 0.8em; }
+.meeting-calendar-dialog .meeting-calendar-consent { display: flex; align-items: flex-start; gap: 0.7em; }
+.meeting-calendar-dialog .meeting-calendar-consent > :first-child { margin-top: 0.15em; }
+/* The label runs over both columns, so the words and the ⓘ after them get the
+   dialog's full width; the field and Save share the row under it. */
 .meeting-calendar-delay {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: 0.6em;
+}
+.meeting-calendar-delay-label {
+  grid-column: 1 / -1;
+}
+/* The dialog's labels are blocks over their fields; this one runs in the line with its ⓘ. */
+.meeting-calendar-delay-label label {
+  display: inline;
 }
 .meeting-calendar-presets {
   display: flex;

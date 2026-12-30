@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 2026-12-30 The Exchange calendar dialog shows «Not asked» for notifications the OS was never asked about, apart from «Unknown» when the OS does not say, and its info tip says to turn them on in System Settings.
+- 2026-12-30 The Exchange calendar dialog is shorter and easier to scan: notifications and auto-recording are titled sections with a short state, while the intro, policy and notes live in ⓘ tips.
+- 2026-12-30 Sending a test notification from the Exchange calendar dialog no longer reloads the calendar or makes the dialog jump, and a blocked notification says so in the dialog.
 - 2026-12-30 Turn automatic meeting recording on in the recording settings beside Record, with a reminder to add an Exchange calendar while none is connected.
 - 2026-12-30 The Exchange calendar dialog holds only connection and recording settings: today's event list stays in the schedule under the month.
 - 2026-12-30 Use one Record button and turn the microphone on during a scheduled recording from Meetings or the macOS menu bar without starting a new file.

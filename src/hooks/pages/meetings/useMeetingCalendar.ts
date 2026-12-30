@@ -5,7 +5,7 @@ import {
   meetingCalendarResume, meetingScheduleDelay, onCalendarChanged, type CalendarDay, type CalendarLogin,
 } from "../../../lib/pages/meetings/calendar";
 import type { Access } from "../../../lib/pages/meetings/meeting";
-import { errorText } from "../../../lib/ui/i18n";
+import { errorText, t } from "../../../lib/ui/i18n";
 import { useLiveRead } from "../../ui/useLiveRead";
 
 const empty: CalendarLogin = { server: "", domain: "", login: "", password: "" };
@@ -16,6 +16,7 @@ export function useMeetingCalendar() {
   const [login, setLogin] = useState(empty);
   const [consent, setConsent] = useState(false);
   const [pending, setPending] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [permission, setPermission] = useState<[Access, boolean]>(["unknown", false]);
@@ -80,9 +81,24 @@ export function useMeetingCalendar() {
     });
   }
 
+  // A test notification only sends a banner: it does not take the calendar's busy
+  // state nor read the day again, so the dialog does not shift while it goes out.
+  async function testNotice() {
+    if (testing) return;
+    setTesting(true);
+    setError(null);
+    try {
+      await meetingScheduleTest();
+    } catch {
+      setError(t("ui.calendar.blocked"));
+    } finally {
+      setTesting(false);
+    }
+  }
+
   return {
     permission: permission[0], hasSettings: permission[1],
-    testNotice: () => run(meetingScheduleTest), openSettings: () => run(meetingScheduleSettings),
+    testNotice, testing, openSettings: () => run(meetingScheduleSettings),
     confirmAuto, cancelAuto: () => setConfirmAuto(false),
     toggleAuto: (on: boolean) => {
       if (pending) return;

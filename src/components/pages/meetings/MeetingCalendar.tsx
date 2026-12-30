@@ -3,6 +3,7 @@ import { useMeetingCalendar } from "../../../hooks/pages/meetings/useMeetingCale
 import { locale, useT } from "../../../lib/ui/i18n";
 import { Calendar } from "../../icons";
 import { Modal } from "../../ui/Modal";
+import { InfoTip } from "../../ui/InfoTip";
 import { Switch } from "../../ui/Switch";
 import "./MeetingCalendar.css";
 
@@ -27,8 +28,20 @@ function CalendarDialog({ close }: { close: () => void }) {
   const { day } = c;
   const issue = c.error ?? (day?.issue && t(day.issue));
   const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
+  // The login form: no account yet, or the saved one was wiped on the server side.
+  const login = !!day && !day.connected && day.issue !== "calendar.store";
+  // What the OS said about notifications: a short state beside the heading, the
+  // sentence on what to do about it in the tip. Unknown is the OS not saying.
+  const status = c.permission === "granted" ? "ui.calendar.notify.allowed" :
+    c.permission === "denied" ? "ui.calendar.notify.blocked" :
+    c.permission === "notAsked" ? "ui.calendar.notify.notAsked" : "ui.calendar.notify.unknown";
+  const note = c.permission === "denied" ? "ui.calendar.blocked" :
+    c.permission === "notAsked" ? "ui.calendar.notAsked" :
+    c.permission === "granted" ? null : "ui.calendar.unknown";
+  const tone = c.permission === "granted" ? " ok" : c.permission === "unknown" ? "" : " warn";
   return (
-    <Modal open onClose={close} title={t("ui.calendar.title")} footer={
+    <Modal open onClose={close} title={t("ui.calendar.title")}
+      titleInfo={!c.removing && login ? t("ui.calendar.intro") : undefined} footer={
       c.removing ? (
         <>
           <button type="button" className="btn btn-ghost" onClick={() => c.setRemoving(false)}>{t("ui.common.cancel")}</button>
@@ -47,12 +60,17 @@ function CalendarDialog({ close }: { close: () => void }) {
         {issue && <p role="alert">{issue}</p>}
         {c.removing ? <p>{t("ui.calendar.removeNote")}</p> : day?.connected ? (
           <>
-            {day.paused && <p>{t("ui.calendar.paused")}</p>}
+            {day.paused && <p className="meeting-calendar-warn">{t("ui.calendar.paused")}</p>}
             {day.active && <p>{t("ui.calendar.until", { time: time.format(day.active.deadline) })}</p>}
-            <small>{t(c.permission === "denied" ? "ui.calendar.blocked" :
-              c.permission === "granted" ? "ui.calendar.allowed" : "ui.calendar.unknown")}</small>
+            <div className="meeting-calendar-section">
+              <span className="meeting-calendar-heading">
+                {t("ui.calendar.notifications")}
+                {note && <InfoTip below text={t(note)} />}
+              </span>
+              <small className={`meeting-calendar-status${tone}`}>{t(status)}</small>
+            </div>
             <div className="meeting-calendar-presets">
-              <button type="button" className="btn btn-ghost" disabled={c.pending} onClick={c.testNotice}>
+              <button type="button" className="btn btn-ghost" disabled={c.pending || c.testing} onClick={() => void c.testNotice()}>
                 {t("ui.calendar.test")}
               </button>
               {c.hasSettings && (
@@ -61,12 +79,19 @@ function CalendarDialog({ close }: { close: () => void }) {
                 </button>
               )}
             </div>
+            <div className="meeting-calendar-section">
+              <span className="meeting-calendar-heading">
+                {t("ui.calendar.automation")}
+                <InfoTip below text={t("ui.calendar.autoNote")} />
+              </span>
+            </div>
             <div className="meeting-calendar-delay">
-              <label>
-                {t("ui.calendar.delay")}
-                <input inputMode="numeric" value={c.delay} disabled={c.pending} aria-invalid={c.invalidDelay}
-                  onChange={(e) => c.editDelay(e.target.value)} />
-              </label>
+              <span className="meeting-calendar-delay-label">
+                <label htmlFor="meeting-calendar-delay">{t("ui.calendar.delay")}</label>
+                <InfoTip below text={t("ui.calendar.delayNote")} />
+              </span>
+              <input id="meeting-calendar-delay" inputMode="numeric" value={c.delay} disabled={c.pending} aria-invalid={c.invalidDelay}
+                onChange={(e) => c.editDelay(e.target.value)} />
               <button type="button" className="btn btn-ghost" disabled={!c.canSaveDelay} onClick={c.saveDelay}>
                 {t("ui.calendar.saveDelay")}
               </button>
@@ -80,11 +105,9 @@ function CalendarDialog({ close }: { close: () => void }) {
               ))}
             </div>
             {c.invalidDelay && <small role="alert">{t("calendar.delay")}</small>}
-            <small>{t("ui.calendar.delayNote")}</small>
           </>
-        ) : day && day.issue !== "calendar.store" ? (
+        ) : login ? (
           <>
-            <p>{t("ui.calendar.intro")}</p>
             {(["server", "domain", "login", "password"] as const).map((field) => (
               <label key={field}>
                 {t(`ui.calendar.${field}`)}
@@ -92,10 +115,12 @@ function CalendarDialog({ close }: { close: () => void }) {
                   value={c.login[field]} disabled={c.busy} onChange={(e) => c.edit(field, e.target.value)} />
               </label>
             ))}
-            <small>{t("ui.calendar.policy")}</small>
             <label className="meeting-calendar-consent">
               <Switch label={t("ui.calendar.consent")} on={c.consent} onChange={c.setConsent} />
-              {t("ui.calendar.consent")}
+              <span>
+                {t("ui.calendar.consent")}
+                <InfoTip below text={t("ui.calendar.policy")} />
+              </span>
             </label>
           </>
         ) : null}
