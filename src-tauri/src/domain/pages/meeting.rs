@@ -469,6 +469,8 @@ impl Meeting {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum MeetingEvent {
+    AutoFailed { id: String },
+    QueueChanged { id: String },
     Progress { id: String, name: String, stage: Stage, done: usize, total: usize },
     /// The transcript is saved: read the meeting again.
     Transcribed { id: String },
@@ -531,7 +533,7 @@ impl JobState {
                 (self.done, self.total) = (*done, *total);
             }
             MeetingEvent::Transcribed { .. } => (self.stage, self.done, self.total) = (Some(Stage::Notes), 0, 0),
-            MeetingEvent::SummaryDelta { .. } | MeetingEvent::DocumentDelta { .. } | MeetingEvent::Ended | MeetingEvent::Recording { .. } | MeetingEvent::RecordingEnded { .. } => {}
+            MeetingEvent::QueueChanged { .. } | MeetingEvent::AutoFailed { .. } | MeetingEvent::SummaryDelta { .. } | MeetingEvent::DocumentDelta { .. } | MeetingEvent::Ended | MeetingEvent::Recording { .. } | MeetingEvent::RecordingEnded { .. } => {}
         }
     }
 }

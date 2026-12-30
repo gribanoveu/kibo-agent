@@ -229,6 +229,11 @@ impl Calendar {
         let mut day = match snapshot {
             Some((device, cache)) => {
                 let mut day = cache.day(&device, date);
+                for event in &day.events {
+                    if let Some(row) = cache.schedule.archive(&event.id) {
+                        day.archive.insert(event.id.clone(), row);
+                    }
+                }
                 if let Some(first) = first {
                     day.marked = cache.marked(&device, first);
                 }

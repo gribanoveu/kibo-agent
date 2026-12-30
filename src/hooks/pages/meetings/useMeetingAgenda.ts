@@ -5,8 +5,9 @@ import {
   type CalendarDay, type CalendarEvent,
 } from "../../../lib/pages/meetings/calendar";
 import { errorText } from "../../../lib/ui/i18n";
+import type { MeetingInfo, RecordingInfo } from "../../../lib/pages/meetings/meeting";
 
-export function useMeetingAgenda(picked: string | null, shift: number) {
+export function useMeetingAgenda(picked: string | null, shift: number, list: MeetingInfo[], recordings: RecordingInfo[]) {
   const [now, setNow] = useState(() => new Date());
   const today = localDay(now);
   const date = picked ?? today;
@@ -71,6 +72,12 @@ export function useMeetingAgenda(picked: string | null, shift: number) {
     finally { setPending(false); }
   }
 
+  // Resolve journal IDs against the current archive. Removing a result
+  // removes its link without erasing the scheduler's decision.
+  const available = new Map<string, { id: string; created: string; transcript: boolean }>([
+    ...recordings.map((r) => [r.id, { id: r.id, created: r.created, transcript: false }] as const),
+    ...list.map((m) => [m.id, { id: m.id, created: m.created, transcript: true }] as const),
+  ]);
   const all = events ?? [];
   const upcoming = all.filter((event) => event.end > +now);
   const expanded = expandedDate === date;
@@ -79,6 +86,8 @@ export function useMeetingAgenda(picked: string | null, shift: number) {
     date, month, day, error, today: today === date, pending, expanded,
     canExpand: all.length > 4, toggle: () => expand(expanded ? null : date),
     rows: visible.map((event) => ({
+      fragments: (day?.archive?.[event.id]?.fragments ?? []).flatMap((id) => available.get(id) ?? []),
+      skipped: day?.archive?.[event.id]?.skipped,
       event, future: event.start > +now, current: event.start <= +now && event.end > +now,
       crosses: localDay(new Date(event.start)) !== localDay(new Date(event.end)),
     })),

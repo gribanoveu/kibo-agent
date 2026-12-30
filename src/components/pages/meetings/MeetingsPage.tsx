@@ -21,6 +21,7 @@ import { usePlayer, type Player } from "../../../hooks/pages/meetings/usePlayer"
 import { useRecordingAccess } from "../../../hooks/pages/meetings/useRecordingAccess";
 import {
   audioUrl,
+  recordingUrl,
   callSilent,
   meetingTitle,
   monthDays,
@@ -100,6 +101,9 @@ export function MeetingsPage({ item }: PageContext) {
   const [shift, setShift] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const player = usePlayer(openId && audioUrl(openId));
+  const [previewId, preview] = useState<string | null>(null);
+  const wav = meetings.recordings.find((r) => r.id === previewId);
+  const previewPlayer = usePlayer(wav ? recordingUrl(wav.id) : null);
   const access = useRecordingAccess();
   const [confirmSystem, setConfirmSystem] = useState(false);
   const systemOnly = meetings.recording?.mode === "systemOnly";
@@ -201,7 +205,10 @@ export function MeetingsPage({ item }: PageContext) {
               onPick={setPicked}
             />
             <MeetingsCalendar
-              created={[...meetings.list.map((m) => m.created), ...meetings.recordings.map((r) => r.created)]}
+              list={meetings.list}
+              recordings={meetings.recordings}
+              onOpen={meetings.open}
+              onListen={preview}
               shift={shift}
               picked={picked}
               onShift={(by) => setShift(shift + by)}
@@ -225,6 +232,19 @@ export function MeetingsPage({ item }: PageContext) {
           )
         )}
       </div>
+      {wav && (
+        <Modal open title={wav.title || recordedTitle()} onClose={() => preview(null)}
+          footer={
+            <button type="button" className="btn btn-primary"
+              disabled={meetings.queued.includes(wav.id) || meetings.transcribing === wav.id}
+              onClick={() => { preview(null); meetings.transcribe(wav.id); }}>
+              {t("ui.meet.transcribe")}
+            </button>
+          }>
+          <audio {...previewPlayer.audio} />
+          <PlayerBar player={previewPlayer} seconds={wav.seconds} />
+        </Modal>
+      )}
       <Modal
         open={confirmSystem}
         title={t("ui.meet.systemOnly")}
@@ -595,21 +615,24 @@ function MeetingState({ summarized, writing }: { summarized: boolean; writing: b
 /** One of the three months around today: its days laid out from Monday, the
     ones with a meeting or a recording marked, and the day picked. */
 function MeetingsCalendar({
-  created,
+  list, recordings, onOpen, onListen,
   shift,
   picked,
   onShift,
   onPick,
 }: {
-  /** When each meeting and recording was made, RFC 3339. */
-  created: string[];
+  list: MeetingInfo[];
+  recordings: RecordingInfo[];
+  onOpen: (id: string) => void;
+  onListen: (id: string) => void;
   /** Which of the three months is shown: -1, 0 or 1. */
   shift: number;
   picked: string | null;
   onShift: (by: number) => void;
   onPick: (day: string | null) => void;
 }) {
-  const agenda = useMeetingAgenda(picked, shift);
+  const agenda = useMeetingAgenda(picked, shift, list, recordings);
+  const created = [...list, ...recordings].map((row) => row.created);
   const counts = new Map<string, number>();
   for (const at of created) {
     const key = localDay(new Date(at));
@@ -655,7 +678,7 @@ function MeetingsCalendar({
           })}
         </div>
       </div>
-      <MeetingAgenda key={agenda.date} agenda={agenda} />
+      <MeetingAgenda key={agenda.date} agenda={agenda} onOpen={onOpen} onListen={onListen} />
     </aside>
   );
 }
@@ -804,7 +827,7 @@ function RecordingRow({
           <Mic size={16} />
         </span>
         <span className="meetings-row-body">
-          <span className="meetings-row-name">{recordedTitle()}</span>
+          <span className="meetings-row-name">{r.title || recordedTitle()}</span>
           <span className="meetings-row-meta">
             <span>{time(r.created)}</span>
             <span title={t("ui.meet.duration")}>

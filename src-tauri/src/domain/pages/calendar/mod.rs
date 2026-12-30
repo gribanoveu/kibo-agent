@@ -198,6 +198,7 @@ pub struct CalendarDay {
     pub connected: bool,
     pub updated: Option<i64>,
     pub events: Vec<Occurrence>,
+    pub archive: std::collections::BTreeMap<String, schedule::Archive>,
     pub syncing: bool,
     pub issue: Option<&'static str>,
     pub incomplete: bool,

@@ -35,7 +35,7 @@ import {
   type Recording,
   type RecordingInfo,
 } from "../../../lib/pages/meetings/meeting";
-import { errorText } from "../../../lib/ui/i18n";
+import { errorText, t } from "../../../lib/ui/i18n";
 
 export type Job = MeetingJob;
 
@@ -76,13 +76,20 @@ export function useMeetings(first?: string) {
 
   const openRef = useRef<string | null>(null);
   openRef.current = openId;
-  // What the listener (subscribed once) reads now, without re-subscribing.
-  const autoProcessRef = useRef(false);
-  autoProcessRef.current = autoProcess;
-  const transcribeRef = useRef<(id: string) => void>(() => {});
-
+  const reads = useRef(0);
   const readList = useCallback(
-    () => Promise.all([meetingList().then(setList), meetingRecordings().then(setRecordings)]).catch((e) => setError(errorText(e))),
+    async () => {
+      const current = ++reads.current;
+      try {
+        const [items, calls] = await Promise.all([meetingList(), meetingRecordings()]);
+        if (current === reads.current) {
+          setList(items);
+          setRecordings(calls);
+        }
+      } catch (e) {
+        if (current === reads.current) setError(errorText(e));
+      }
+    },
     [],
   );
   // A read that lands after another meeting was opened is dropped.
@@ -109,11 +116,11 @@ export function useMeetings(first?: string) {
     let unlisten: (() => void) | undefined;
     onMeetingEvent((event) => {
       if (event.kind === "progress") {
-        setJob((now) => now && { ...now, id: event.id, name: event.name, stage: event.stage, done: event.done, total: event.total });
+        setJob((now) => ({ ...(now ?? { kind: "process" as const }), id: event.id, name: event.name, stage: event.stage, done: event.done, total: event.total }));
       } else if (event.kind === "transcribed") {
         void readList();
         // The recording just added opens as soon as there is a transcript to read.
-        if (jobRef.current?.id === event.id) setOpenId(event.id);
+        if (openRef.current === null && jobRef.current?.id === event.id) setOpenId(event.id);
         setJob((now) => (now?.id === event.id ? { ...now, stage: "notes" } : now));
       } else if (event.kind === "recording") {
         if (!stoppedIds.current.has(event.id)) setRecording((now) => hearLevels(now, event));
@@ -122,9 +129,11 @@ export function useMeetings(first?: string) {
         setRecording((now) => (now?.id === event.id ? null : now));
         setError(event.error);
         void readList();
-        // A Stop (`error` null) with "Transcribe when a recording stops" on:
-        // transcribed whichever Stop asked for it — the page's or the menu bar's.
-        if (event.error === null && autoProcessRef.current) transcribeRef.current(event.id);
+      } else if (event.kind === "queueChanged") {
+        void readList();
+      } else if (event.kind === "autoFailed") {
+        setError(t("ui.calendar.autoFailed"));
+        void readList();
       } else if (event.kind === "summaryDelta" || event.kind === "documentDelta") {
         const topic = event.kind === "documentDelta" ? event.topic : null;
         setDraft((now) => ({ id: event.id, topic, text: (now?.id === event.id && now.topic === topic ? now.text : "") + event.text }));
@@ -199,7 +208,6 @@ export function useMeetings(first?: string) {
     if (jobRef.current !== null) setQueued((now) => (now.includes(id) ? now : [...now, id]));
     else transcribeNow(id);
   };
-  transcribeRef.current = transcribe;
   // ponytail: the queue is the page's; one left when the page closes stays in the list for Transcribe.
   useEffect(() => {
     if (job !== null || queued.length === 0) return;
@@ -231,8 +239,6 @@ export function useMeetings(first?: string) {
       stoppedIds.current.add(id);
       setRecording((current) => current?.id === was.id ? null : current);
       await readList();
-      // Auto-transcribing is the recordingEnded event's doing, so a Stop from
-      // the menu bar transcribes the same way.
     } catch (e) {
       setRecording((current) => current?.id === was.id ? null : current);
       setError(errorText(e));
@@ -339,8 +345,8 @@ export function useMeetings(first?: string) {
     recordings,
     recording,
     switching,
-    queued,
-    transcribing,
+    queued: [...queued, ...recordings.filter((r) => r.queued).map((r) => r.id)],
+    transcribing: transcribing ?? (job?.kind === "process" ? job.id : null) ?? null,
     autoProcess,
     denoise,
     microphone,

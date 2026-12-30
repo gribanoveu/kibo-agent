@@ -32,6 +32,9 @@ pub(super) fn meeting_event_sink<R: Runtime>(app: &AppHandle<R>) -> MeetingEvent
         if matches!(event, MeetingEvent::RecordingEnded { .. }) {
             crate::tray::recording(&app, app.state::<Arc<MeetingNotes>>().recording().is_some());
         }
+        if matches!(event, MeetingEvent::AutoFailed { .. }) {
+            let _ = super::schedule_notifications::send(&app, "ui.calendar.autoFailed");
+        }
         let _ = app.emit(MEETING_EVENT, event);
     })
 }
@@ -257,11 +260,15 @@ pub fn meeting_job(notes: State<'_, Arc<MeetingNotes>>) -> Option<JobState> {
 
 /// `meeting://<id>`: the meeting's recording for the page's player.
 pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    builder.register_asynchronous_uri_scheme_protocol(meeting_audio::SCHEME, |_ctx, request, responder| {
+    builder.register_asynchronous_uri_scheme_protocol(meeting_audio::SCHEME, |ctx, request, responder| {
         let path = request.uri().path().to_string();
+        let notes = ctx.app_handle().state::<Arc<MeetingNotes>>().inner().clone();
         let range = request.headers().get("range").and_then(|v| v.to_str().ok()).map(str::to_string);
         // Off the webview's thread: a range is a read from disk.
-        tauri::async_runtime::spawn_blocking(move || responder.respond(meeting_audio::respond(&path, range.as_deref())));
+        tauri::async_runtime::spawn_blocking(move || {
+            let active = notes.recording();
+            responder.respond(meeting_audio::respond(&path, range.as_deref(), active.as_ref().map(|r| r.id.as_str())));
+        });
     })
 }
 

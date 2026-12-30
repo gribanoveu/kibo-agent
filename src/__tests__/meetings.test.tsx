@@ -8,6 +8,7 @@ import { localDay } from "../lib/pages/board/board";
 // the page follows the one it started and ignores the rest.
 
 let stored: Meeting[];
+let fragments: string[] = [];
 let scheduledDate: string | null = null;
 const calendarListeners = new Set<() => void>();
 let calls: { command: string; args?: Record<string, unknown> }[] = [];
@@ -112,6 +113,7 @@ mock.module("@tauri-apps/api/core", () => ({
     if (command === "meeting_calendar_day") {
       const start = Date.parse(at(1, 15));
       return Promise.resolve({
+        archive: { "0": { fragments, skipped: null } },
         connected: !!scheduledDate, marked: scheduledDate ? [scheduledDate] : [],
         issue: scheduledDate ? "calendar.network" : null, updated: scheduledDate ? Date.now() : null,
         events: args?.date === scheduledDate ? Array.from({ length: 5 }, (_, i) => ({
@@ -208,6 +210,7 @@ const late = (day: number) => {
 
 beforeEach(() => {
   scheduledDate = null;
+  fragments = [];
   calls = [];
   stored = [structuredClone(call)];
   voiceMemoryOn = false;
@@ -406,6 +409,18 @@ describe("the meetings page", () => {
     fireEvent.click(screen.getByText("Выпуск в пятницу"));
     await settle();
     expect(screen.getByRole("heading", { name: "Выпуск в пятницу" })).toBeTruthy();
+  });
+
+  test("a background transcription leaves another open meeting on screen", async () => {
+    render(<MeetingsPage openPane={() => {}} />);
+    fireEvent.click(await screen.findByText("planning.wav"));
+    await screen.findByRole("article", { name: "planning.wav" });
+    await emit({ kind: "progress", id: "m2", name: "Daily", stage: "speech", done: 1, total: 4 });
+    stored.push({ ...structuredClone(call), id: "m2", name: "Daily" });
+    await emit({ kind: "transcribed", id: "m2" });
+    await emit({ kind: "ended" });
+    expect(screen.getByRole("article", { name: "planning.wav" })).toBeTruthy();
+    expect(calls.some((c) => c.command === "meeting_get" && c.args?.id === "m2")).toBe(false);
   });
 
   test("a recording added shows its stage, opens on its transcript, and streams only its own notes", async () => {
@@ -669,7 +684,7 @@ describe("the meetings page", () => {
     expect(screen.queryByText("Not transcribed")).toBeNull();
   });
 
-  test("with Auto-transcribe on, a recording stopped is transcribed at once", async () => {
+  test("with Auto-transcribe on, a Stop delegates transcription to the backend", async () => {
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
     expect(screen.queryByRole("switch")).toBeNull();
@@ -685,10 +700,10 @@ describe("the meetings page", () => {
     await settle();
     fireEvent.click(within(screen.getByRole("status", { name: "Recording" })).getByText("Stop"));
     await settle();
-    expect(calls.filter((c) => c.command === "meeting_process_recording").map((c) => c.args?.id)).toEqual(["r1"]);
+    expect(calls.filter((c) => c.command === "meeting_process_recording").map((c) => c.args?.id)).toEqual([]);
   });
 
-  test("with Auto-transcribe on, a recording stopped from the menu bar is transcribed; one that failed is not", async () => {
+  test("with Auto-transcribe on, the menu bar event never duplicates the backend job", async () => {
     autoOn = true;
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
@@ -701,7 +716,7 @@ describe("the meetings page", () => {
     expect(calls.some((c) => c.command === "meeting_process_recording")).toBe(false);
     await emit({ kind: "recordingEnded", id: "r1", error: null });
     await settle();
-    expect(calls.filter((c) => c.command === "meeting_process_recording").map((c) => c.args?.id)).toEqual(["r1"]);
+    expect(calls.filter((c) => c.command === "meeting_process_recording").map((c) => c.args?.id)).toEqual([]);
   });
 
   test("noise reduction on the microphone is on until turned off, and stays as set", async () => {
@@ -992,6 +1007,21 @@ describe("the meetings page", () => {
 
     fireEvent.click(screen.getByText("All meetings"));
     expect(screen.getByText("planning.wav")).toBeTruthy();
+  });
+
+  test("the agenda opens the available fragments and ignores deleted results", async () => {
+    scheduledDate = localDay();
+    fragments = ["r1", "m1", "gone"];
+    recordings = [{ id: "r1", created: at(0, 15), seconds: 40 }];
+    stored = [{ ...structuredClone(call), id: "m1" }];
+    render(<MeetingsPage openPane={() => {}} />);
+    fireEvent.click(await screen.findByText(/Listen ·/));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector("audio")?.getAttribute("src")).toContain("/recordings/r1");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByText(/Open transcript ·/));
+    await waitFor(() => expect(calls.some((c) => c.command === "meeting_get" && c.args?.id === "m1")).toBe(true));
+    expect(calls.some((c) => c.args?.id === "gone")).toBe(false);
   });
 
   test("an empty archive still shows the selected offline schedule and excludes only one slot", async () => {

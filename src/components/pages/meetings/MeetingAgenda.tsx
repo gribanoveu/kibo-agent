@@ -4,7 +4,11 @@ import { RefreshCw } from "../../icons";
 import { MeetingCalendar } from "./MeetingCalendar";
 import "./MeetingAgenda.css";
 
-export function MeetingAgenda({ agenda }: { agenda: ReturnType<typeof useMeetingAgenda> }) {
+export function MeetingAgenda({ agenda, onOpen, onListen }: {
+  agenda: ReturnType<typeof useMeetingAgenda>;
+  onOpen: (id: string) => void;
+  onListen: (id: string) => void;
+}) {
   const t = useT();
   const { date, day, error, rows, pending } = agenda;
   const issue = error ?? (day?.issue && t(day.issue));
@@ -30,7 +34,7 @@ export function MeetingAgenda({ agenda }: { agenda: ReturnType<typeof useMeeting
       {day && !day.connected && !day.syncing && <MeetingCalendar connect />}
       {day?.connected && !day.syncing && !issue && !day.incomplete && !rows.length &&
         <p>{t(agenda.today ? "ui.calendar.empty" : "ui.calendar.emptyDay")}</p>}
-      {rows.map(({ event, future, current, crosses }) => {
+      {rows.map(({ event, future, current, crosses, fragments, skipped }) => {
         const format = crosses ? full : time;
         const subject = event.subject || t("ui.calendar.untitled");
         return (
@@ -43,6 +47,13 @@ export function MeetingAgenda({ agenda }: { agenda: ReturnType<typeof useMeeting
             {day?.active?.occurrence === event.id && (
               <strong>{t("ui.calendar.until", { time: time.format(day.active.deadline) })}</strong>
             )}
+            {fragments.map((part) => (
+              <button type="button" className="btn btn-ghost" key={part.id}
+                onClick={() => part.transcript ? onOpen(part.id) : onListen(part.id)}>
+                {t(part.transcript ? "ui.calendar.openTranscript" : "ui.calendar.listen", { time: time.format(new Date(part.created)) })}
+              </button>
+            ))}
+            {skipped && <small>{t(`ui.calendar.skipped.${skipped}`)}</small>}
             {future && event.eligible ? (
               <button type="button" className="btn btn-ghost" disabled={pending}
                 aria-pressed={event.excluded} onClick={() => agenda.exclude(event)}>

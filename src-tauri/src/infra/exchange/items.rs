@@ -47,6 +47,8 @@ pub fn entry(n: &Node) -> Result<Entry> {
     if end < start {
         return Err(BAD);
     }
+    // Calendar:Sensitivity. Never persist non-public subjects in the archive.
+    let hidden = num(n, 0x425, 0)? != 0;
     let mut exceptions = Vec::new();
     if let Some(list) = n.get(0x414) {
         for ex in list.children.iter().filter(|x| x.tag == 0x413) {
@@ -56,14 +58,22 @@ pub fn entry(n: &Node) -> Result<Entry> {
                 removed: num(ex, 0x415, 0)? == 1 || num(ex, 0x418, 0)? & 4 != 0,
                 start: time(ex, 0x427)?,
                 end: time(ex, 0x412)?,
-                subject: ex.get(0x426).map(|s| s.text.clone()),
+                subject: if hidden || num(ex, 0x425, 0)? != 0 {
+                    Some(String::new())
+                } else {
+                    ex.get(0x426).map(|s| s.text.clone())
+                },
             });
         }
     }
     Ok(Entry {
         start,
         end,
-        subject: n.get(0x426).map(|s| s.text.clone()).unwrap_or_default(),
+        subject: if hidden {
+            String::new()
+        } else {
+            n.get(0x426).map(|s| s.text.clone()).unwrap_or_default()
+        },
         participation: participation(n)?,
         // An unsupported zone marks this series incomplete, without dropping other events.
         zone: super::timezone::parse(n.get(0x405).map(|s| s.text.as_str())).ok(),

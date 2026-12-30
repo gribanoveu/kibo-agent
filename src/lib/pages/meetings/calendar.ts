@@ -18,6 +18,10 @@ export type CalendarEvent = {
 };
 export type ActiveRecording = { id: string; occurrence: string; end: number; deadline: number };
 export type CalendarDay = {
+  archive?: Record<string, {
+    fragments: string[];
+    skipped: "manualRecording" | "conflict" | "missed" | "failed" | null;
+  }>;
   automatic: boolean;
   paused: boolean;
   active: ActiveRecording | null;

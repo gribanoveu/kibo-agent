@@ -78,6 +78,38 @@ pub struct Skip {
     pub reason: SkipReason,
 }
 
+#[derive(Default, Serialize)]
+pub struct Archive {
+    pub fragments: Vec<String>,
+    pub skipped: Option<&'static str>,
+}
+
+impl Schedule {
+    pub fn archive(&self, occurrence: &str) -> Option<Archive> {
+        let mut row = Archive::default();
+        for run in self.runs.iter().filter(|r| r.occurrence == occurrence) {
+            match run.phase {
+                Phase::Saved(_) | Phase::Interrupted => row.fragments.push(run.recording.clone()),
+                Phase::Failed => {
+                    // A device failure can leave a playable fragment. The
+                    // archive filters missing and subsequently deleted files.
+                    row.fragments.push(run.recording.clone());
+                    row.skipped = Some("failed");
+                }
+                _ => {}
+            }
+        }
+        if let Some(skip) = self.skipped.get(occurrence) {
+            row.skipped = Some(match skip.reason {
+                SkipReason::ManualRecording => "manualRecording",
+                SkipReason::Conflict => "conflict",
+                SkipReason::Missed => "missed",
+            });
+        }
+        (!row.fragments.is_empty() || row.skipped.is_some()).then_some(row)
+    }
+}
+
 impl Run {
     pub fn deadline(&self) -> i64 {
         self.end.saturating_add(i64::from(self.delay) * MINUTE)

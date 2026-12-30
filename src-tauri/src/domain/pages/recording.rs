@@ -37,6 +37,8 @@ pub struct RecordingState {
 /// A call recorded and not yet made into a meeting: a row of the list.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RecordingInfo {
+    pub title: Option<String>,
+    pub queued: bool,
     pub id: String,
     /// When it began — its file last written, less its length — RFC 3339.
     pub created: String,

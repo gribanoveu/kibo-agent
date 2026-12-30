@@ -74,6 +74,9 @@ export const withoutTopics = (notes: string) => notes.replace(/^##[ \t]*document
 export const audioUrl = (id: string, windows = windowsFrame) =>
   `${windows ? "http://meeting.localhost" : "meeting://localhost"}/${encodeURIComponent(id)}`;
 
+export const recordingUrl = (id: string) =>
+  `${windowsFrame ? "http://meeting.localhost" : "meeting://localhost"}/recordings/${encodeURIComponent(id)}`;
+
 export type MeetingInfo = {
   id: string;
   name: string;
@@ -90,6 +93,8 @@ export type MeetingInfo = {
 export type Stage = "decode" | "speech" | "speakers" | "notes";
 
 export type MeetingEvent =
+  | { kind: "queueChanged"; id: string }
+  | { kind: "autoFailed"; id: string }
   | { kind: "progress"; id: string; name: string; stage: Stage; done: number; total: number }
   /** The transcript is saved: read the meeting again. */
   | { kind: "transcribed"; id: string }
@@ -104,6 +109,8 @@ export type MeetingEvent =
 
 /** A call recorded and not yet made into a meeting (`domain::pages::recording`). */
 export type RecordingInfo = {
+  title?: string | null;
+  queued?: boolean;
   id: string;
   /** When it began, RFC 3339. */
   created: string;

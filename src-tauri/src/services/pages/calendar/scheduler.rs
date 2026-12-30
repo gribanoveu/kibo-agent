@@ -16,6 +16,7 @@ pub trait ScheduledRecorder: Send + Sync {
     fn start_system(
         &self,
         id: &str,
+        subject: &str,
         sink: &MeetingEventSink,
     ) -> std::result::Result<(), MeetingError>;
     fn stop_owned(&self, id: &str) -> std::result::Result<(), MeetingError>;
@@ -242,7 +243,7 @@ impl Scheduler {
 
     fn open(&self, run: Run) -> Outcome<Option<Run>> {
         let now = (self.clock)();
-        let valid = self.calendar.edit_schedule(|s, cache, device, state| {
+        let subject = self.calendar.edit_schedule(|s, cache, device, state| {
             if s.active() != Some(&run) {
                 return Err(Error::Detached);
             }
@@ -257,25 +258,28 @@ impl Scheduler {
                 complete: state.synced && !agenda.incomplete && state.issue != Some(Error::Store),
                 revoked: revoked(state.issue),
             };
-            let valid = s.enabled_at.is_some()
-                && window.fresh(now)
-                && window.events.iter().any(|e| {
+            let valid = s.enabled_at.is_some() && window.fresh(now);
+            let event = window.events.iter().find(|e| {
+                valid && {
                     e.id == run.occurrence
                         && e.version == run.version
                         && e.eligible
                         && !e.excluded
                         && e.start <= now
                         && now < e.end
-                });
-            if !valid {
+                }
+            });
+            if event.is_none() {
                 s.runs.pop();
             }
-            Ok(valid)
+            Ok(event.map(|e| e.subject.clone()))
         })?;
-        if !valid {
+        let Some(subject) = subject else {
             return Ok(None);
-        }
-        let started = self.recorder.start_system(&run.recording, &self.levels);
+        };
+        let started = self
+            .recorder
+            .start_system(&run.recording, &subject, &self.levels);
         let at = (self.clock)();
         let committed = self.calendar.edit_schedule(|s, _, _, _| {
             if s.active() != Some(&run) {

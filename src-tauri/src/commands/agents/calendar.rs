@@ -33,11 +33,18 @@ pub fn install<R: Runtime>(app: &tauri::App<R>) {
     app.manage(calendar.clone());
     let app_handle = app.handle().clone();
     let event_sink = super::meeting::meeting_event_sink(&app_handle);
+    let notes = app.state::<Arc<MeetingNotes>>().inner().clone();
+    if let Ok(exe) = std::env::current_exe() {
+        let models =
+            crate::infra::speech::speech::models_dir(app.path().resource_dir().ok().as_deref());
+        notes.launch_queue(exe, models, event_sink.clone());
+    }
+    let queue_events = event_sink.clone();
     let wake = Arc::downgrade(&calendar);
     let errors = app_handle.clone();
     let scheduler = Scheduler::new(
         calendar.clone(),
-        app.state::<Arc<MeetingNotes>>().inner().clone(),
+        notes.clone(),
         Arc::new(|| chrono::Utc::now().timestamp_millis()),
         Arc::new(move |event| {
             if matches!(&event, MeetingEvent::RecordingEnded { .. }) {
@@ -51,9 +58,12 @@ pub fn install<R: Runtime>(app: &tauri::App<R>) {
     );
     app.manage(Background::launch(
         scheduler,
-        Arc::new(move |signal| {
-            schedule_notifications::report(&app_handle, signal);
-        }),
+        notes.scheduled_events(
+            Arc::new(move |signal| {
+                schedule_notifications::report(&app_handle, signal);
+            }),
+            queue_events,
+        ),
     ));
     tauri::async_runtime::spawn_blocking(move || {
         calendar.set_enabled(features::enabled().is_on(Feature::MeetingNotes))

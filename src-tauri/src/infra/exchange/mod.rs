@@ -302,6 +302,17 @@ mod tests {
         assert!(cache.entries.is_empty());
     }
     #[test]
+    fn non_public_subject_is_never_an_archive_name() {
+        let mut bytes = add("A", "secret");
+        bytes.truncate(bytes.len() - 4);
+        field(&mut bytes, 0x25, "2");
+        bytes.extend([1, 1, 0, 0]);
+        let mut cache = Cache::default();
+        let mut pages = [folders("1"), page("1", &[], false), page("2", &bytes, false)].into_iter();
+        refresh_cache(&mut cache, &mut |_, _| Ok(pages.next().unwrap())).unwrap();
+        assert!(cache.entries["A"].subject.is_empty());
+    }
+    #[test]
     fn no_people_or_invitation_body_in_cache() {
         let mut bytes = add("A", "meeting");
         bytes.truncate(bytes.len() - 4);

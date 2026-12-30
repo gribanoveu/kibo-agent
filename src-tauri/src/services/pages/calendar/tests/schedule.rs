@@ -18,6 +18,7 @@ impl ScheduledRecorder for Audio {
     fn start_system(
         &self,
         id: &str,
+        _: &str,
         _: &MeetingEventSink,
     ) -> std::result::Result<(), MeetingError> {
         self.starts.fetch_add(1, Ordering::Relaxed);
@@ -214,6 +215,14 @@ fn background_records_without_a_page_and_the_tray_can_stop_the_session() {
         matches!(rx.recv_timeout(Duration::from_secs(5)).unwrap(),Signal::Saved(r) if r.phase==Phase::Saved(Reason::Manual))
     );
     assert!(f.c.active_recording().is_none());
+    let date = chrono::DateTime::from_timestamp_millis(f.start)
+        .unwrap()
+        .with_timezone(&chrono::Local)
+        .date_naive();
+    assert_eq!(
+        f.c.day(Some(date), None).unwrap().archive[&run.occurrence].fragments,
+        [run.recording.clone()]
+    );
     driver.set(false, Access::Unknown).unwrap();
     assert_eq!(f.audio.starts.load(Ordering::Relaxed), 1);
     driver.shutdown();
