@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-30 Join calls from the Exchange agenda, see ongoing meetings highlighted and include events with conference links in auto-recording.
 - 2026-12-30 Allow the assistant to read Exchange meeting titles and times for a day from Recording settings in Meetings.
 - 2026-12-30 Meetings refreshes the active recording when the window regains focus. Auto-recording stays paused after Exchange denies access until a sync succeeds.
 - 2026-12-30 On Windows the calendar sheet shows the real notification state from the system's registry switches instead of «Unknown».

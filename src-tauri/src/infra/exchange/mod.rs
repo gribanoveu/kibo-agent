@@ -88,13 +88,13 @@ impl CalendarSource for ActiveSync {
             account.policy_key = policy::negotiate(&post)?;
         }
         let mut send = |cmd: &str, b: &[u8]| post(cmd, b, &account.policy_key);
-        // EX-1 snapshots lack invitation responses. Rebuild once so unchanged
-        // series also acquire these fields. The service restores local exclusions.
-        if !account.cache.participation_loaded {
+        // Rebuild older snapshots once, including unchanged recurring invitations.
+        // The service restores local settings and exclusions before publication.
+        if !account.cache.links_loaded {
             account.cache = Cache::default();
         }
         refresh_cache(&mut account.cache, &mut send)?;
-        account.cache.participation_loaded = true;
+        account.cache.links_loaded = true;
         Ok(())
     }
 }
@@ -149,7 +149,11 @@ fn request(id: &str, key: &str) -> Vec<u8> {
         field(&mut bytes, 0x15, "100"); // WindowSize
         bytes.push(0x57); // Options
         field(&mut bytes, 0x18, "6"); // three months of history and future events
-        bytes.push(1);
+        // AirSyncBase:BodyPreference. HTML keeps the destination behind "Join".
+        bytes.extend([0, 17, 0x45]);
+        field(&mut bytes, 6, "2");
+        field(&mut bytes, 7, "32768");
+        bytes.extend([1, 0, 0, 1]);
     }
     bytes.extend([1, 1, 1]);
     bytes
@@ -306,11 +310,23 @@ mod tests {
         let mut bytes = add("A", "secret");
         bytes.truncate(bytes.len() - 4);
         field(&mut bytes, 0x25, "2");
+        field(&mut bytes, 0x17, "https://zoom.us/j/secret");
         bytes.extend([1, 1, 0, 0]);
         let mut cache = Cache::default();
         let mut pages = [folders("1"), page("1", &[], false), page("2", &bytes, false)].into_iter();
         refresh_cache(&mut cache, &mut |_, _| Ok(pages.next().unwrap())).unwrap();
         assert!(cache.entries["A"].subject.is_empty());
+        assert!(cache.entries["A"].participation.join_url.is_none());
+    }
+    #[test]
+    fn sync_requests_bounded_html_only_after_the_initial_handshake() {
+        let tree = wbxml::decode(&request("calendar", "key")).unwrap();
+        let options = tree.get(0x1c).unwrap().get(0x0f).unwrap().get(0x17).unwrap();
+        let preference = options.get(0x1105).unwrap();
+        assert_eq!(preference.value(0x1106).unwrap(), "2");
+        assert_eq!(preference.value(0x1107).unwrap(), "32768");
+        let tree = wbxml::decode(&request("calendar", "0")).unwrap();
+        assert!(tree.get(0x1c).unwrap().get(0x0f).unwrap().get(0x17).is_none());
     }
     #[test]
     fn no_people_or_invitation_body_in_cache() {
@@ -322,9 +338,9 @@ mod tests {
         bytes.extend([0x47, 0x48]);
         field(&mut bytes, 0x09, "private-attendee@example.org");
         bytes.extend([1, 1]);
-        bytes.extend([0, 17]);
-        field(&mut bytes, 0xb, "private body");
-        bytes.extend([1, 1, 0, 0]);
+        bytes.extend([0, 17, 0x4a]);
+        field(&mut bytes, 0xb, r#"private body <a href="https://corp.ktalk.ru/room">Join</a>"#);
+        bytes.extend([1, 1, 1, 0, 0]);
         let mut cache = Cache::default();
         let mut pages = [
             folders("1"),
@@ -334,6 +350,7 @@ mod tests {
         .into_iter();
         refresh_cache(&mut cache, &mut |_, _| Ok(pages.next().unwrap())).unwrap();
         let event = &cache.entries["A"];
+        assert_eq!(event.participation.join_url.as_deref(), Some("https://corp.ktalk.ru/room"));
         assert_eq!(event.participation.response, Some(1));
         assert_eq!(event.participation.attendees, Some(true));
         let saved = serde_json::to_string(&cache).unwrap();

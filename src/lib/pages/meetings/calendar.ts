@@ -10,6 +10,7 @@ export type CalendarEvent = {
   start: number;
   end: number;
   subject: string;
+  joinUrl: string | null;
   meeting: boolean;
   eligible: boolean;
   excluded: boolean;

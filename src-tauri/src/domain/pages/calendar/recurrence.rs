@@ -105,24 +105,25 @@ impl Entry {
             let status = details.status.or(base.status).unwrap_or_default();
             let all_day = details.all_day.or(base.all_day).unwrap_or_default();
             let attendees = details.attendees.or(base.attendees).unwrap_or_default();
-            let meeting = status & 1 != 0;
-            let eligible = meeting
-                && !all_day
-                && to > from
-                && match response {
-                    Some(1) => attendees,
-                    Some(3) => true,
-                    _ => false,
-                };
+            let join_url = if details.clear_join_url {
+                None
+            } else {
+                details.join_url.as_ref().or(base.join_url.as_ref())
+            };
+            let meeting = status & 1 != 0 || join_url.is_some();
+            let confirmed = response == Some(3) || (response == Some(1) && attendees);
+            let eligible = meeting && !all_day && to > from && response != Some(4)
+                && (confirmed || join_url.is_some());
             let fingerprint = |value: Vec<u8>| blake3::hash(&value).to_hex().to_string();
             let id = fingerprint(serde_json::to_vec(&(source, original)).map_err(|_| BAD)?);
             let version = fingerprint(
                 serde_json::to_vec(&(
-                    from, to, title, status, all_day, response, attendees, &self.zone,
+                    from, to, title, status, all_day, response, attendees, &self.zone, join_url.is_some(),
                 ))
                 .map_err(|_| BAD)?,
             );
             result.push(Occurrence {
+                join_url: join_url.cloned(),
                 id,
                 version,
                 subject: title.to_string(),
@@ -248,6 +249,25 @@ mod tests {
     }
 
     #[test]
+    fn a_room_is_sufficient_unless_declined_cancelled_or_all_day() {
+        let mut event: Entry = serde_json::from_value(serde_json::json!({
+            "start":utc(1), "end":utc(1) + Duration::hours(1), "subject":"Team",
+            "join_url":"https://corp.ktalk.ru/team", "exceptions":[]
+        })).unwrap();
+        let read = |event: &Entry| event.occurrences(("a", "c", "one"), local(1)).unwrap();
+        assert!(read(&event)[0].eligible);
+        event.participation.response = Some(2);
+        assert!(read(&event)[0].eligible);
+        event.participation.response = Some(4);
+        assert!(!read(&event)[0].eligible);
+        event.participation.response = None;
+        event.participation.all_day = Some(true);
+        assert!(!read(&event)[0].eligible);
+        event.participation.status = Some(5);
+        assert!(read(&event).is_empty());
+    }
+
+    #[test]
     fn moved_instance_keeps_identity_and_cancelled_instance_disappears() {
         let mut entry = Entry {
             subject: "Series".into(),
@@ -292,6 +312,12 @@ mod tests {
         assert_eq!(old.id, moved.id);
         assert_ne!(old.version, moved.version);
         assert_ne!(old.id, entry.occurrences(source, local(29)).unwrap()[0].id);
+        entry.participation.join_url = Some("https://zoom.us/j/123".into());
+        let inherited = entry.occurrences(source, local(23)).unwrap().remove(0);
+        assert!(inherited.eligible);
+        assert_eq!(inherited.join_url, entry.participation.join_url);
+        entry.exceptions[0].participation.clear_join_url = true;
+        assert!(!entry.occurrences(source, local(23)).unwrap()[0].eligible);
         entry.exceptions[0].removed = true;
         assert!(entry.occurrences(source, local(23)).unwrap().is_empty());
     }

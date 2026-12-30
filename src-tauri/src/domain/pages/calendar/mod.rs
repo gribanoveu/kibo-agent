@@ -1,4 +1,5 @@
 //! One read-only work calendar. Only the day view crosses IPC in this direction.
+pub mod links;
 mod recurrence;
 pub mod schedule;
 pub mod zone;
@@ -123,7 +124,7 @@ pub struct Cache {
     #[serde(default)]
     pub excluded: BTreeSet<String>,
     #[serde(default)]
-    pub participation_loaded: bool,
+    pub links_loaded: bool,
     pub folder: String,
     pub cursor: String,
     pub updated: i64,
@@ -132,6 +133,9 @@ pub struct Cache {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Participation {
+    pub join_url: Option<String>,
+    #[serde(default)]
+    pub clear_join_url: bool,
     pub response: Option<u32>,
     pub attendees: Option<bool>,
     pub status: Option<u32>,
@@ -176,6 +180,7 @@ pub struct Rule {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Occurrence {
+    pub join_url: Option<String>,
     pub id: String,
     pub version: String,
     pub start: i64,
