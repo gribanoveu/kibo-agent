@@ -10,6 +10,7 @@ import { Switch } from "../../ui/Switch";
 import { Dropdown } from "../../ui/Dropdown";
 import { MeetingAgenda } from "./MeetingAgenda";
 import { useMeetingAgenda } from "../../../hooks/pages/meetings/useMeetingAgenda";
+import { useMeetingCalendar } from "../../../hooks/pages/meetings/useMeetingCalendar";
 import { MeetingCalendar } from "./MeetingCalendar";
 import { useMeetings, type Job } from "../../../hooks/pages/meetings/useMeetings";
 import { sizeLabel } from "../../../lib/pages/artifacts/prototype";
@@ -341,6 +342,8 @@ function RecordingOptions({
 }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
+  const calendar = useMeetingCalendar();
+  const connected = !!calendar.day?.connected;
 
   useEffect(() => {
     if (!open) return;
@@ -392,6 +395,27 @@ function RecordingOptions({
             <Switch label={t("ui.meet.rec.denoise")} on={denoise} onChange={onDenoise} />
             {t("ui.meet.rec.denoise")}
           </label>
+          <label className={`meetings-auto${connected ? "" : " off"}`} title={connected ? undefined : t("ui.meet.auto.calendar")}>
+            <Switch label={t("ui.calendar.auto")} on={!!calendar.day?.automatic} disabled={!connected}
+              onChange={calendar.toggleAuto} />
+            {t("ui.calendar.auto")}
+          </label>
+          {!connected && <small className="meetings-options-hint">{t("ui.meet.auto.calendar")}</small>}
+          {connected && calendar.day?.automatic && <small className="meetings-options-hint">{t("ui.meet.startMuted")}</small>}
+          {calendar.confirmAuto && !calendar.day?.automatic && (
+            <>
+              <p className="meetings-options-note">{t("ui.calendar.autoNote")}</p>
+              <div className="meetings-options-actions">
+                <button type="button" className="btn btn-ghost" disabled={calendar.pending} onClick={calendar.cancelAuto}>
+                  {t("ui.common.cancel")}
+                </button>
+                <button type="button" className="btn btn-primary" disabled={calendar.busy} onClick={calendar.enableAuto}>
+                  {t("ui.calendar.enable")}
+                </button>
+              </div>
+            </>
+          )}
+          {calendar.error && <p className="meetings-options-hint" role="alert">{calendar.error}</p>}
         </div>
       )}
     </div>

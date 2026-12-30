@@ -204,6 +204,35 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-popover);
 }
+/* The options' long notes wrap inside the menu rather than widening it. */
+.meetings-options-note,
+.meetings-options-hint {
+  max-width: 240px;
+  margin: 0;
+  white-space: normal;
+  line-height: 1.45;
+}
+.meetings-options-note {
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+.meetings-options-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+.meetings-options [role="alert"] {
+  color: var(--red);
+}
+.meetings-options-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* A switch the page cannot honour yet — no calendar to read meetings from. */
+.meetings-auto.off {
+  cursor: default;
+  color: var(--text-faint);
+}
 /* Record is the page's main action: red, the colour of recording. */
 .meetings-record {
   background: var(--red);

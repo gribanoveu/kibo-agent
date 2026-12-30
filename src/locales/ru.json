@@ -1971,6 +1971,7 @@
   "ui.meet.access.of": "Разрешение: {name}",
   "ui.meet.all": "Все встречи",
   "ui.meet.allow": "Разрешить",
+  "ui.meet.auto.calendar": "Чтобы записывать встречи автоматически, добавьте календарь Exchange",
   "ui.meet.calendar": "Календарь",
   "ui.meet.calendar.next": "Следующий месяц",
   "ui.meet.calendar.prev": "Предыдущий месяц",

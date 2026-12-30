@@ -1943,6 +1943,7 @@
   "ui.meet.access.of": "{name} permission",
   "ui.meet.all": "All meetings",
   "ui.meet.allow": "Allow",
+  "ui.meet.auto.calendar": "Add an Exchange calendar to record meetings automatically",
   "ui.meet.calendar": "Calendar",
   "ui.meet.calendar.next": "Next month",
   "ui.meet.calendar.prev": "Previous month",

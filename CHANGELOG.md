@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-30 Turn automatic meeting recording on in the recording settings beside Record, with a reminder to add an Exchange calendar while none is connected.
 - 2026-12-30 The Exchange calendar dialog holds only connection and recording settings: today's event list stays in the schedule under the month.
 - 2026-12-30 Use one Record button and turn the microphone on during a scheduled recording from Meetings or the macOS menu bar without starting a new file.
 - 2026-12-30 On a narrow Meetings page the calendar and the Exchange agenda share one row, as wide as the archive below, instead of the agenda dropping under the calendar in a 264px column.

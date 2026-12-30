@@ -54,7 +54,7 @@ test("calendar connects only with explicit consent and clears the password on cl
   fireEvent.click(screen.getByRole("switch"));
   expect(connect.disabled).toBe(false);
   fireEvent.click(connect);
-  await screen.findByRole("switch", { name: "Record meetings automatically" });
+  await screen.findByLabelText(/Keep recording after/);
   expect(calls.filter((c) => c === "meeting_calendar_connect")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
   expect(calls).not.toContain("meeting_calendar_disconnect");
@@ -100,26 +100,6 @@ test("the auto-recording delay accepts whole minutes only and survives reopening
   fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
   expect((await screen.findByLabelText(/Keep recording after/) as HTMLInputElement).value).toBe("120");
   expect(calls).not.toContain("meeting_record_start");
-});
-
-test("scheduled capture requires confirmation, warns about blocked banners and disables immediately", async () => {
-  day = { ...empty(), connected: true };
-  render(<MeetingCalendar />);
-  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
-  const toggle = await screen.findByRole("switch", { name: "Record meetings automatically" });
-  await screen.findByText(/Notifications are blocked/);
-  fireEvent.click(toggle);
-  expect(screen.getByText(/even when you have not joined/)).toBeTruthy();
-  expect(calls).not.toContain("meeting_schedule_set");
-  fireEvent.click(screen.getByText("Cancel"));
-  expect(day.automatic).toBe(false);
-  fireEvent.click(toggle);
-  fireEvent.click(screen.getByText("Enable auto-recording"));
-  await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
-  fireEvent.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
-  expect(calls.filter((c) => c === "meeting_schedule_set")).toHaveLength(2);
-  expect(calls).not.toContain("meeting_recording_access_request");
 });
 
 test("the window can stop the displayed automatic recording without opening Meetings", async () => {

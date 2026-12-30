@@ -10,6 +10,7 @@ import { localDay } from "../lib/pages/board/board";
 let stored: Meeting[];
 let fragments: string[] = [];
 let scheduledDate: string | null = null;
+let autoRecord = false;
 const calendarListeners = new Set<() => void>();
 let calls: { command: string; args?: Record<string, unknown> }[] = [];
 let finishProcess: (result: { id?: string; error?: string }) => void = () => {};
@@ -117,12 +118,19 @@ mock.module("@tauri-apps/api/core", () => ({
         archive: { "0": { fragments, skipped: null } },
         connected: !!scheduledDate, marked: scheduledDate ? [scheduledDate] : [],
         issue: scheduledDate ? "calendar.network" : null, updated: scheduledDate ? Date.now() : null,
+        automatic: autoRecord, active: null, paused: false, delayMinutes: 15, syncing: false, incomplete: false,
         events: args?.date === scheduledDate ? Array.from({ length: 5 }, (_, i) => ({
           id: String(i), subject: "Workshop " + i, start, end: start + 3600000, eligible: i === 0,
           excluded: calls.some((c) => c.command === "meeting_calendar_exclude" && c.args?.id === String(i)),
         })) : [],
       });
     }
+    if (command === "meeting_schedule_set") {
+      autoRecord = Boolean(args!.on);
+      calendarListeners.forEach((f) => f());
+      return Promise.resolve(null);
+    }
+    if (command === "meeting_schedule_permission") return Promise.resolve(["denied", true]);
     if (command === "meeting_calendar_exclude") calendarListeners.forEach((f) => f());
     if (command === "meeting_list") return Promise.resolve(stored.map(info));
     if (command === "meeting_get") return Promise.resolve(structuredClone(stored.find((m) => m.id === args!.id)));
@@ -211,6 +219,7 @@ const late = (day: number) => {
 
 beforeEach(() => {
   scheduledDate = null;
+  autoRecord = false;
   fragments = [];
   calls = [];
   stored = [structuredClone(call)];
@@ -754,6 +763,36 @@ describe("the meetings page", () => {
     fireEvent.click(gear());
     await settle();
     expect(toggle().getAttribute("aria-checked")).toBe("false");
+  });
+
+  test("auto-recording sits in the recording settings: off without a calendar, confirmed once when turned on", async () => {
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    const gear = () => screen.getByRole("button", { name: "Recording settings" });
+    fireEvent.click(gear());
+    const off = screen.getByRole("switch", { name: "Record meetings automatically" }) as HTMLButtonElement;
+    expect(off.disabled).toBe(true);
+    expect(screen.getByText("Add an Exchange calendar to record meetings automatically")).toBeTruthy();
+    cleanup();
+
+    scheduledDate = localDay();
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    fireEvent.click(gear());
+    const toggle = screen.getByRole("switch", { name: "Record meetings automatically" }) as HTMLButtonElement;
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    fireEvent.click(toggle);
+    expect(screen.getByText(/even when you have not joined/)).toBeTruthy();
+    expect(calls.some((c) => c.command === "meeting_schedule_set")).toBe(false);
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(autoRecord).toBe(false);
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByText("Enable auto-recording"));
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+    expect(calls.filter((c) => c.command === "meeting_schedule_set")).toHaveLength(2);
+    expect(calls.some((c) => c.command === "meeting_recording_access_request")).toBe(false);
   });
 
   test("the microphone recorded from is chosen in the settings and kept; one unplugged says so", async () => {
