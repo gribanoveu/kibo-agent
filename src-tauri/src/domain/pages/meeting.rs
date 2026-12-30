@@ -13,6 +13,7 @@ use nalgebra::{DMatrix, SymmetricEigen};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::domain::ui::ui_error::UiError;
 use crate::domain::ui::ui_text::UiText;
 
 use crate::domain::chat::chat_record;
@@ -486,7 +487,8 @@ pub enum MeetingEvent {
     Recording { id: String, mode: super::recording::CaptureMode, seconds: f32, mic: f32, call: f32, muted: bool },
     /// The call stopped being recorded: asked for with a Stop (`None`), or
     /// by itself and why (`Some`) — its file is kept as far as it was written.
-    RecordingEnded { id: String, error: Option<String> },
+    /// The reason is a code the window translates, as every failure on the wire.
+    RecordingEnded { id: String, error: Option<UiError> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

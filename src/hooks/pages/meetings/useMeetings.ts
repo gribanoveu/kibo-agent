@@ -128,7 +128,7 @@ export function useMeetings(first?: string) {
       } else if (event.kind === "recordingEnded") {
         stoppedIds.current.add(event.id);
         setRecording((now) => (now?.id === event.id ? null : now));
-        setError(event.error);
+        setError(event.error ? errorText(event.error) : null);
         void readList();
       } else if (event.kind === "queueChanged") {
         void readList();

@@ -1,4 +1,4 @@
-import { t } from "../../ui/i18n";
+import { t, type UiError } from "../../ui/i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "../../ui/backend";
@@ -105,7 +105,7 @@ export type MeetingEvent =
   /** A call being recorded: how long by now, how loud each side, 0 to 1 — at most ten a second — and whether the microphone is written as silence now. */
   | { kind: "recording"; mode: CaptureMode; id: string; seconds: number; mic: number; call: number; muted: boolean }
   /** The call stopped being recorded: asked for with a Stop (`null`), or by itself and why. */
-  | { kind: "recordingEnded"; id: string; error: string | null };
+  | { kind: "recordingEnded"; id: string; error: UiError | null };
 
 /** A call recorded and not yet made into a meeting (`domain::pages::recording`). */
 export type RecordingInfo = {

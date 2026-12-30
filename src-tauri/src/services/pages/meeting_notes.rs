@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::domain::ui::features::Feature;
+use crate::domain::ui::ui_error::UiError;
 use crate::domain::llm::llm::{ChatRequest, LlmMessage, StreamEvent};
 use crate::domain::pages::meeting::{self, JobKind, JobState, Meeting, MeetingError, MeetingEvent, MeetingEventSink, Sound, Stage};
 use crate::domain::pages::recording::{self, CaptureMode, RecordingInfo, RecordingState};
@@ -190,7 +191,7 @@ impl MeetingNotes {
         let (told, named) = (sink.clone(), id.clone());
         let levels = Box::new(move |l: recording::Levels| told(recording_event(&named, mode, l)));
         let (told, named) = (sink.clone(), id.clone());
-        let ended = Box::new(move |e: MeetingError| told(MeetingEvent::RecordingEnded { id: named, error: Some(e.to_string()) }));
+        let ended = Box::new(move |e: MeetingError| told(MeetingEvent::RecordingEnded { id: named, error: Some(UiError::of(&e)) }));
         let microphone = match mode {
             CaptureMode::Both => settings_store::load().unwrap_or_default().meeting_microphone,
             CaptureMode::SystemOnly => None,
@@ -212,7 +213,7 @@ impl MeetingNotes {
         let result = self.recorder.stop_owned(Some(&id));
         if result.is_ok() { self.saved(&id, sink); }
         if !matches!(result, Err(MeetingError::NotRecording)) {
-            sink(MeetingEvent::RecordingEnded { id, error: result.as_ref().err().map(ToString::to_string) });
+            sink(MeetingEvent::RecordingEnded { id, error: result.as_ref().err().map(UiError::of) });
         }
         Ok(result?)
     }

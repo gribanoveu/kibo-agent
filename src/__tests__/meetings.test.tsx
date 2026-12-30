@@ -606,7 +606,8 @@ describe("the meetings page", () => {
 
     recordingNow = null;
     recordings = [{ id: "r1", created: "2026-10-21T10:00:00Z", seconds: 40 }];
-    await emit({ kind: "recordingEnded", id: "r1", error: "meeting notes: No space left on device" });
+    // The window reads the code and its params, not the message beside them.
+    await emit({ kind: "recordingEnded", id: "r1", error: { code: "meeting.store", params: { reason: "No space left on device" }, message: "saving failed" } });
     await settle();
     expect(screen.queryByRole("status", { name: "Recording" })).toBeNull();
     expect(screen.getByText("meeting notes: No space left on device")).toBeTruthy();
@@ -727,7 +728,7 @@ describe("the meetings page", () => {
     await settle();
     await emit({ kind: "recording", id: "r1", seconds: 5, mic: 0.1, call: 0.1, muted: false });
     // One that ended by itself names a failure, not a Stop: nothing to transcribe.
-    await emit({ kind: "recordingEnded", id: "r2", error: "meeting notes: No space left on device" });
+    await emit({ kind: "recordingEnded", id: "r2", error: { code: "meeting.store", params: { reason: "No space left on device" }, message: "meeting notes: No space left on device" } });
     await settle();
     expect(calls.some((c) => c.command === "meeting_process_recording")).toBe(false);
     await emit({ kind: "recordingEnded", id: "r1", error: null });

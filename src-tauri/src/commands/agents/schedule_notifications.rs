@@ -1,11 +1,14 @@
 //! Notification bodies come only from the interface catalog. No subject,
 //! account, server response or device error goes to the lock screen.
+use std::collections::BTreeMap;
+
 use crate::domain::{
     pages::{
         calendar::schedule::{Phase, Reason, Signal},
         meeting::MeetingEvent,
     },
     ui::settings::UiLanguage,
+    ui::ui_error::UiError,
 };
 #[cfg(target_os = "macos")]
 use crate::services::pages::meeting_notes::MeetingNotes;
@@ -16,11 +19,7 @@ use tauri::Manager;
 use tauri::{AppHandle, Emitter, Runtime};
 use tauri_plugin_notification::NotificationExt;
 
-fn text(key: &str) -> String {
-    let language = crate::infra::stores::settings_store::load()
-        .unwrap_or_default()
-        .ui_language
-        .resolve(sys_locale::get_locale().as_deref());
+fn text_in(language: UiLanguage, key: &str) -> String {
     let catalog = if language == UiLanguage::Russian {
         include_str!("../../../../src/locales/ru.json")
     } else {
@@ -30,6 +29,14 @@ fn text(key: &str) -> String {
         .ok()
         .and_then(|map| map.get(key)?.as_str().map(str::to_owned))
         .unwrap_or_else(|| key.to_owned())
+}
+
+fn text(key: &str) -> String {
+    let language = crate::infra::stores::settings_store::load()
+        .unwrap_or_default()
+        .ui_language
+        .resolve(sys_locale::get_locale().as_deref());
+    text_in(language, key)
 }
 
 pub(super) fn send<R: Runtime>(
@@ -63,7 +70,12 @@ pub(super) fn report<R: Runtime>(app: &AppHandle<R>, signal: Signal) {
         }),
         Signal::Failed(Some(id)) => Some(MeetingEvent::RecordingEnded {
             id,
-            error: Some(text(key)),
+            // The window translates the code; the message is the log's English copy.
+            error: Some(UiError {
+                code: key.to_string(),
+                params: BTreeMap::new(),
+                message: text_in(UiLanguage::English, key),
+            }),
         }),
         _ => None,
     };
