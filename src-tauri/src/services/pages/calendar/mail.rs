@@ -1,6 +1,8 @@
 //! Mail borrows the connection, never the calendar's SyncKey or scheduler.
 use super::{revoked, Calendar, State};
-use crate::domain::pages::mail::{Inbox, MailCursor, MailError, MailRequest, MailSource};
+use crate::domain::pages::mail::{
+    Inbox, MailCursor, MailError, MailRequest, MailSettings, MailSource,
+};
 use crate::domain::pages::{
     calendar::Account,
     mail::{Attachment, SaveAttachment, MAX_ATTACHMENT},
@@ -20,8 +22,51 @@ impl State {
 }
 
 impl Calendar {
-    pub fn mail_connected(&self) -> bool {
-        self.lock().snapshot.is_some()
+    pub fn mail_settings(&self, enabled: bool) -> Option<MailSettings> {
+        if !enabled {
+            return None;
+        }
+        self.lock()
+            .snapshot
+            .as_ref()
+            .map(|(_, cache)| cache.mail.clone())
+    }
+
+    pub fn save_mail_settings(
+        &self,
+        enabled: bool,
+        session: &str,
+        settings: MailSettings,
+    ) -> Result<(), MailError> {
+        if !enabled {
+            return Err(MailError::Disabled);
+        }
+        settings.validate()?;
+        let mut state = self.lock();
+        if state
+            .mail_cursor
+            .as_ref()
+            .is_none_or(|cursor| cursor.session != session)
+        {
+            return Err(MailError::Detached);
+        }
+        let (device, cache) = state.snapshot.as_ref().ok_or(MailError::Detached)?;
+        if cache.mail == settings {
+            return Ok(());
+        }
+        let mut account = self.store.load()?.ok_or(MailError::Detached)?;
+        if *device != account.device {
+            return Err(MailError::Detached);
+        }
+        account.cache.mail = settings;
+        self.store.save(&account)?;
+        state.snapshot = Some((
+            account.device.clone(),
+            Arc::new(std::mem::take(&mut account.cache)),
+        ));
+        drop(state);
+        self.changed();
+        Ok(())
     }
 
     pub fn cancel_mail(&self) {

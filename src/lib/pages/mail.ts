@@ -19,7 +19,11 @@ export type MailMessage = {
 
 export type InboxSnapshot = { session: string; folder: string; folders: MailFolder[]; messages: MailMessage[]; partial: boolean };
 
-export const mailConnected = () => invoke<boolean>("mail_connected");
+export type ReadMode = "manual" | "immediate" | "delayed";
+export type MailSettings = { readMode: ReadMode; period: Period; signature: string };
+export const mailSettings = () => invoke<MailSettings | null>("mail_settings");
+export const saveMailSettings = (session: string, settings: MailSettings) =>
+  invoke<void>("mail_settings_save", { session, settings });
 
 export type MailFolder = { id: string; name: string; kind: number; parent: string | null };
 export type Period = "week" | "month" | "all";

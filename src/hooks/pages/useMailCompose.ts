@@ -23,7 +23,7 @@ function readFile(file: File) {
   });
 }
 
-export function useMailCompose(session?: string) {
+export function useMailCompose(session?: string, signature = "") {
   const [draft, setDraft] = useState<Draft>();
   const [open, show] = useState(false);
   const [review, setReview] = useState(false);
@@ -72,7 +72,7 @@ export function useMailCompose(session?: string) {
     }
     const source = message ? mode === "forward" ? { forward: message.id } : { reply: message.id } : null;
     setDraft({ mode, source, input: { to: "", cc: "", bcc: "" }, people: initialPeople(mode, message, own, person), unknownSelf: mode === "replyAll" && !own.length,
-      subject: initialSubject(mode, message), body: "", files: [] });
+      subject: initialSubject(mode, message), body: signature.trim() ? "\n\n" + signature.trim() : "", files: [] });
     show(true);
   }
 

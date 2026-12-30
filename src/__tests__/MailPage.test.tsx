@@ -1,7 +1,9 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { InboxSnapshot, MailRequest } from "../lib/pages/mail";
+import type { InboxSnapshot, MailRequest, MailSettings } from "../lib/pages/mail";
 
+const defaults: MailSettings = { readMode: "manual", period: "week", signature: "" };
+let settings = defaults;
 let connected = false;
 let threaded = false;
 let reads = 0;
@@ -24,13 +26,18 @@ const snapshot: InboxSnapshot = {
 };
 
 mock.module("@tauri-apps/api/core", () => ({
-  invoke: async (name: string, args: { request: MailRequest }) => {
+  invoke: async (name: string, args: { request: MailRequest; settings: MailSettings }) => {
     if (name === "mail_send") {
       submissions.push(args.request);
       if (fail) throw { code: "mail.unconfirmed" };
       return;
     }
-    if (name === "mail_connected") return connected;
+    if (name === "mail_settings") return connected ? settings : null;
+    if (name === "mail_settings_save") {
+      if (fail) throw { code: "mail.store" };
+      settings = args.settings;
+      return;
+    }
     if (name === "mail_save_attachment") { saved.push(args.request); return true; }
     if (name !== "mail_inbox") throw new Error(name);
     reads++;
@@ -85,6 +92,7 @@ const { MailPage } = await import("../components/pages/mail/MailPage");
 afterEach(() => {
   cleanup();
   connected = false;
+  settings = defaults;
   threaded = false;
   reads = 0;
   saved.length = 0;
@@ -121,6 +129,7 @@ test("inbox search is local and plain text stays inert when opened", async () =>
   await act(async () => listeners.forEach((f) => f()));
   expect(reads).toBe(1);
   connected = false;
+  settings = defaults;
   threaded = false;
   await act(async () => listeners.forEach((f) => f()));
   await screen.findByText("Open Meetings");
@@ -386,4 +395,98 @@ test("empty, active-only and over-complex formatted bodies fall back to text", a
   expect(mailHtml("<div>".repeat(100) + "deep")).toBeNull();
   expect(mailHtml("x".repeat(1_048_577))).toBeNull();
   expect(mailHtml('<a href="https://example.org">Read</a>')).toEqual(["Read", " (https://example.org)"]);
+});
+
+test("mail settings persist after save, apply the initial period on next open and sign drafts once", async () => {
+  connected = true;
+  const page = render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("Mail settings"));
+  fireEvent.click(screen.getByTitle("Mark as read"));
+  fireEvent.click(await screen.findByRole("option", { name: "After 3 seconds" }));
+  fireEvent.click(screen.getByTitle("Initial time range"));
+  fireEvent.click(await screen.findByRole("option", { name: "Last month" }));
+  fireEvent.change(screen.getByLabelText("Signature"), { target: { value: "Regards,\nAlex" } });
+  fail = true;
+  fireEvent.click(screen.getByText("Save"));
+  await screen.findByRole("alert");
+  expect(settings).toEqual(defaults);
+  fail = false;
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(settings).toEqual({ readMode: "delayed", period: "month", signature: "Regards,\nAlex" });
+  expect(reads).toBe(1);
+  fireEvent.click(screen.getByLabelText("New message"));
+  expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("\n\nRegards,\nAlex");
+  fireEvent.click(screen.getByLabelText("Close"));
+  fireEvent.click(screen.getByLabelText("Draft"));
+  expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("\n\nRegards,\nAlex");
+  page.unmount();
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  expect(requests.at(-1)).toEqual({ kind: "open", folder: null, period: "month" });
+});
+
+test("immediate marking keeps the unread reader open and respects a manual reversal", async () => {
+  connected = true;
+  settings = { ...defaults, readMode: "immediate" };
+  const focus = document.hasFocus;
+  document.hasFocus = () => true;
+  try {
+    render(<MailPage openPage={() => {}} />);
+    await screen.findByText("Planning");
+    fireEvent.click(screen.getByLabelText("Unread"));
+    fireEvent.click(screen.getByText("Planning"));
+    fireEvent.click(await screen.findByLabelText("Mark as unread"));
+    await screen.findByLabelText("Mark as read");
+    expect(screen.getByLabelText("Unread message")).toBeTruthy();
+    expect(requests.filter((r) => r.kind === "setRead").map((r) => r.read)).toEqual([true, false]);
+  } finally {
+    document.hasFocus = focus;
+  }
+});
+
+test("three-second marking requires uninterrupted foreground viewing of the same unread message", async () => {
+  connected = true;
+  settings = { ...defaults, readMode: "delayed" };
+  const focus = document.hasFocus;
+  const start = window.setTimeout;
+  const cancel = window.clearTimeout;
+  const clock = new Map<number, () => void>();
+  let next = -1;
+  document.hasFocus = () => true;
+  window.setTimeout = ((fn, ms, ...args) => {
+    if (ms !== 3000) return start.call(window, fn, ms, ...args);
+    clock.set(--next, fn);
+    return next;
+  }) as typeof window.setTimeout;
+  window.clearTimeout = (id) => {
+    if (id !== undefined && clock.delete(id)) return;
+    cancel.call(window, id);
+  };
+  try {
+    const page = render(<MailPage openPage={() => {}} />);
+    fireEvent.click(await screen.findByText("Planning"));
+    expect(clock.size).toBe(1);
+    fireEvent.click(screen.getByText("Invoice"));
+    expect(clock.size).toBe(0);
+    fireEvent.click(screen.getByText("Planning"));
+    fireEvent.blur(window);
+    expect(clock.size).toBe(0);
+    fireEvent.focus(window);
+    expect(clock.size).toBe(1);
+    page.rerender(<MailPage visible={false} openPage={() => {}} />);
+    expect(clock.size).toBe(0);
+    page.rerender(<MailPage visible openPage={() => {}} />);
+    expect(clock.size).toBe(1);
+    expect(reads).toBe(1);
+    await act(async () => { for (const tick of clock.values()) tick(); });
+    await screen.findByLabelText("Mark as unread");
+    expect(requests.at(-1)).toEqual({ kind: "setRead", session: "test", id: "1", read: true });
+    expect(clock.size).toBe(0);
+  } finally {
+    window.setTimeout = start;
+    window.clearTimeout = cancel;
+    document.hasFocus = focus;
+  }
 });

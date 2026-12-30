@@ -1,0 +1,30 @@
+.mail-settings { font-size: var(--fs-md); color: var(--text); }
+.mail-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  gap: 6px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.mail-setting:first-child { padding-top: 0; }
+.mail-setting .chip { font-size: var(--fs-sm); color: var(--text); }
+.mail-settings label { display: block; margin-top: 14px; }
+.mail-settings textarea {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 10px;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+  background: var(--bg-field);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  resize: vertical;
+  outline: none;
+}
+.mail-settings textarea:focus { border-color: var(--border-box-focus); }
+.mail-settings p { margin: 6px 0 0; color: var(--text-dim); font-size: var(--fs-sm); line-height: 1.45; }
+.mail-settings [role="alert"] { color: var(--red); }

@@ -5,13 +5,39 @@ use crate::domain::ui::ui_text::UiText;
 use serde::Serialize;
 use std::sync::atomic::AtomicBool;
 
-#[derive(Clone, Copy, Default, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Period {
     #[default]
     Week,
     Month,
     All,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReadMode {
+    #[default]
+    Manual,
+    Immediate,
+    Delayed,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MailSettings {
+    pub read_mode: ReadMode,
+    pub period: Period,
+    pub signature: String,
+}
+
+impl MailSettings {
+    pub fn validate(&self) -> Result<(), MailError> {
+        if self.signature.encode_utf16().count() > 2000 || self.signature.contains('\0') {
+            return Err(MailError::Signature);
+        }
+        Ok(())
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -207,6 +233,8 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Use a signature of up to 2000 characters without null bytes.")]
+    Signature,
     #[error("Formatted mail is unavailable. The plain text is still available.")]
     Html,
     #[error("Cannot display this image. Use PNG or JPEG up to 4 MiB.")]
@@ -263,6 +291,7 @@ impl UiText for MailError {
         match self {
             Self::FlagFailed => "mail.flagFailed",
             Self::Image => "mail.image",
+            Self::Signature => "mail.signature",
             Self::Html => "mail.html",
             Self::MoveFailed => "mail.moveFailed",
             Self::InvalidDraft => "mail.invalidDraft",
@@ -288,6 +317,7 @@ impl MailError {
         vec![
             Self::FlagFailed,
             Self::Image,
+            Self::Signature,
             Self::Html,
             Self::MoveFailed,
             Self::InvalidDraft,

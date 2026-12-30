@@ -377,6 +377,7 @@ impl Calendar {
             if let Some((_, current)) = &state.snapshot {
                 account.cache.excluded.clone_from(&current.excluded);
                 account.cache.schedule.clone_from(&current.schedule);
+                account.cache.mail.clone_from(&current.mail);
             }
             self.store.save(&account)?;
             state.synced = true;
@@ -615,6 +616,28 @@ mod tests {
     }
 
     #[test]
+    fn mail_settings_belong_to_the_connected_account_and_survive_cache_rebuilds() {
+        use crate::domain::pages::mail::{MailSettings, Period, ReadMode};
+        let store = Arc::new(Memory::default());
+        let c = calendar(store.clone(), |account| { account.cache = Cache::default(); Ok(()) });
+        c.connect(login(), true).unwrap();
+        assert_eq!(c.mail_settings(true).unwrap().read_mode, ReadMode::Manual);
+        let session = c.mail_inbox(&MailReader, true, MailRequest::Open { folder: None, period: Default::default() }).unwrap().session;
+        let settings = MailSettings { signature: "Regards".into(), period: Period::Month, read_mode: ReadMode::Delayed };
+        assert!(c.save_mail_settings(false, &session, settings.clone()).is_err());
+        assert!(c.save_mail_settings(true, "stale", settings.clone()).is_err());
+        assert!(c.save_mail_settings(true, &session, MailSettings { signature: "x".repeat(2001), ..Default::default() }).is_err());
+        c.save_mail_settings(true, &session, settings.clone()).unwrap();
+        c.sync().unwrap();
+        assert!(store.load().unwrap().unwrap().cache.mail == settings);
+        assert!(c.mail_settings(true).unwrap() == settings);
+        assert!(c.mail_settings(false).is_none());
+        c.disconnect().unwrap();
+        c.connect(login(),true).unwrap();
+        assert!(c.mail_settings(true).unwrap() == MailSettings::default());
+    }
+
+    #[test]
     fn mail_requires_its_own_feature_and_drops_a_disconnected_accounts_reply() {
         use crate::domain::pages::mail::MailError;
         let open = || MailRequest::Open { folder: None, period: Default::default() };
@@ -631,9 +654,9 @@ mod tests {
         assert!(matches!(c.mail_inbox(&reader, true, open()), Err(MailError::Detached)));
         c.connect(login(), true).unwrap();
         assert!(matches!(c.mail_inbox(&reader, false, open()), Err(MailError::Disabled)));
-        assert!(c.mail_connected());
+        assert!(c.mail_settings(true).is_some());
         assert!(matches!(c.mail_inbox(&reader, true, open()), Err(MailError::Detached)));
-        assert!(!c.mail_connected());
+        assert!(c.mail_settings(true).is_none());
     }
 
     #[test]

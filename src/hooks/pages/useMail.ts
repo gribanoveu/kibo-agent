@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mailHtml, type MailNode } from "../../lib/pages/mailHtml";
-import { mailThreads, folderOptions, mailConnected, mailInbox, mailSaveAttachment, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
-import { onCalendarChanged } from "../../lib/pages/meetings/calendar";
+import { mailThreads, folderOptions, mailInbox, mailSaveAttachment, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
 import { errorText, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
 import { useMailCompose } from "./useMailCompose";
-import { useLiveRead } from "../ui/useLiveRead";
+import { useMailReadTimer, useMailSettings } from "./useMailSettings";
 
-export function useMail() {
-  const connection = useLiveRead<boolean | null>(mailConnected, onCalendarChanged, null);
-  const connected = connection.value;
+export function useMail(visible = true) {
   const [snapshot, setSnapshot] = useState<InboxSnapshot>();
+  const settings = useMailSettings(snapshot?.session);
+  const { connected } = settings;
+  const initialPeriod = useRef<Period>("week");
+  initialPeriod.current = settings.value?.period ?? "week";
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState<MailRequest["kind"] | "attachment">();
   const [saving, setSaving] = useState<string>();
@@ -24,7 +25,7 @@ export function useMail() {
   const [query, setQuery] = useState("");
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [unread, setUnread] = useState(false);
-  const compose = useMailCompose(connected ? snapshot?.session : undefined);
+  const compose = useMailCompose(connected ? snapshot?.session : undefined, settings.value?.signature);
   const generation = useRef(0);
 
   const request = useCallback(async (action: MailRequest) => {
@@ -78,7 +79,7 @@ export function useMail() {
   }, []);
 
   useEffect(() => {
-    if (connected) void request({ kind: "open", folder: null, period: "week" });
+    if (connected) void request({ kind: "open", folder: null, period: initialPeriod.current });
     else {
       setSnapshot(undefined);
       setExpanded(new Set());
@@ -114,6 +115,14 @@ export function useMail() {
     ) ?? [];
   }, [snapshot, query, unread, flaggedOnly]);
 
+  const current = connected ? rows.find((m) => m.id === selected) : undefined;
+  const autoRead = useMailReadTimer(snapshot?.session, current?.id, settings.value?.readMode ?? "manual",
+    visible && !!current && !current.read && !pending && !compose.open && !compose.busy && !settings.draft, request);
+  // Automatic marking can remove a row under the unread filter. Keep the
+  // reader open until the user finishes with that message.
+  const reader = current ?? (connected && unread && selected && autoRead.marked === selected
+    ? snapshot?.messages.find((m) => m.id === selected) : undefined);
+
   const threads = useMemo(() => mailThreads(rows, !checked), [rows, checked]);
   function toggleThread(key: string) {
     setExpanded((before) => {
@@ -136,7 +145,10 @@ export function useMail() {
   }
 
   function toggle(id: string) {
-    if (!checked) return select(id);
+    if (!checked) {
+      if (selected !== id) autoRead.arm(rows.find((m) => m.id === id)?.read ? undefined : id);
+      return select(id);
+    }
     if (pending) return;
     if (checked.includes(id)) setChecked(checked.filter((item) => item !== id));
     else if (checked.length < 50) setChecked([...checked, id]);
@@ -174,7 +186,7 @@ export function useMail() {
   }
 
   return {
-    compose, canCompose: !!snapshot && !pending && !compose.busy && !checked,
+    settings, compose, canCompose: !!snapshot && !pending && !compose.busy && !checked,
     threads, expanded, toggleThread,
     formatted: formatted?.id === selected ? formatted : undefined,
     toggleHtml: () => {
@@ -188,9 +200,9 @@ export function useMail() {
     dismissMove: () => setMoved(undefined),
     selectMany: () => { select(undefined); setChecked(checked ? undefined : []); },
     saveAttachment, saving, saved,
-    connected, pending, error: connection.error ?? error, query, setQuery: (value: string) => { setChecked(undefined); setQuery(value); },
+    connected, pending, error: settings.loadError ?? error, query, setQuery: (value: string) => { setChecked(undefined); setQuery(value); },
     unread, setUnread, flaggedOnly, setFlaggedOnly, period,
-    rows, selected: connected ? rows.find((m) => m.id === selected) : undefined, select,
+    rows, selected: reader, select,
     outgoing: [3, 5, 6].includes(snapshot?.folders.find((f) => f.id === snapshot.folder)?.kind ?? 0),
     folders: snapshot?.folders ?? [], folder: snapshot?.folder, partial: snapshot?.partial, empty: !snapshot?.messages.length,
     open, more: () => snapshot && request({ kind: "more", session: snapshot.session }),
@@ -198,6 +210,7 @@ export function useMail() {
       if (snapshot && selected && !pending) void request({ kind: "setFlag", session: snapshot.session, id: selected, flagged });
     },
     setRead: (read: boolean) => {
+      autoRead.arm();
       if (snapshot && selected && !pending) void request({ kind: "setRead", session: snapshot.session, id: selected, read });
     },
     full: () => snapshot && selected && request({ kind: "body", session: snapshot.session, id: selected }),

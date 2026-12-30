@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useCallback, useRef } from "react";
 import type { useMailCompose } from "../../../hooks/pages/useMailCompose";
 import { fields } from "../../../lib/pages/mailCompose";
 import { attachmentSize } from "../../../lib/pages/mail";
@@ -11,6 +11,9 @@ import "./MailCompose.css";
 export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCompose> }) {
   const t = useT();
   const files = useRef<HTMLInputElement>(null);
+  const positionBody = useCallback((field: HTMLTextAreaElement | null) => {
+    if (field) field.setSelectionRange(0, 0);
+  }, []);
   const { draft, review, busy, update } = compose;
   if (!draft) return null;
   const footer = <>
@@ -47,7 +50,7 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
         : <>
           <input aria-label={t("ui.mail.subject")} placeholder={t("ui.mail.subject")} value={draft.subject}
             onChange={(e) => update({ subject: e.target.value })} />
-          <textarea aria-label={t("ui.mail.body")} placeholder={t("ui.mail.body")} value={draft.body}
+          <textarea ref={positionBody} aria-label={t("ui.mail.body")} placeholder={t("ui.mail.body")} value={draft.body}
             onChange={(e) => update({ body: e.target.value })} />
         </>}
       {draft.files.map((file, i) => <div className="mail-address" key={i}>

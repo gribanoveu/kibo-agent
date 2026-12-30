@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 Choose when Exchange marks mail as read, set a starting date range and add an editable signature per account.
+
 - 2026-12-30 Expand Exchange conversations, read formatted messages and preview sanitized inline images on demand.
 
 - 2026-12-30 Flag Exchange messages for follow-up and filter the message list by flag.

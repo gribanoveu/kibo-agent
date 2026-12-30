@@ -1,7 +1,7 @@
 use crate::{
     commands::blocking,
     domain::{
-        pages::mail::{Inbox, MailRequest},
+        pages::mail::{Inbox, MailRequest, MailSettings},
         ui::{features::Feature, ui_error::UiError},
     },
     infra::exchange::ActiveSync,
@@ -11,8 +11,21 @@ use std::sync::Arc;
 use tauri::State;
 
 #[tauri::command]
-pub fn mail_connected(calendar: State<'_, Arc<Calendar>>) -> bool {
-    calendar.mail_connected()
+pub async fn mail_settings(calendar: State<'_, Arc<Calendar>>) -> Result<Option<MailSettings>, UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || Ok::<_, UiError>(calendar.mail_settings(features::enabled().is_on(Feature::Mail)))).await
+}
+
+#[tauri::command]
+pub async fn mail_settings_save(
+    calendar: State<'_, Arc<Calendar>>,
+    session: String,
+    settings: MailSettings,
+) -> Result<(), UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || {
+        calendar.save_mail_settings(features::enabled().is_on(Feature::Mail), &session, settings)
+    }).await
 }
 
 #[tauri::command]

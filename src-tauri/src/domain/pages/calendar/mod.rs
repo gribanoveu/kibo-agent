@@ -120,6 +120,8 @@ impl Drop for Account {
 #[derive(Default, Serialize, Deserialize)]
 pub struct Cache {
     #[serde(default)]
+    pub mail: super::mail::MailSettings,
+    #[serde(default)]
     pub schedule: schedule::Schedule,
     #[serde(default)]
     pub excluded: BTreeSet<String>,

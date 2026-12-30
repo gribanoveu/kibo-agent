@@ -2,13 +2,14 @@ import { Fragment, useMemo } from "react";
 import { useMail } from "../../../hooks/pages/useMail";
 import { attachmentSize, folderOptions, senderParts, type MailMessage, type Period } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { ArrowLeft, ChevronDown, ChevronRight, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, ListChecks, Square, Star, Inbox, RefreshCw, Search, Send, Trash2, X } from "../../icons";
+import { ArrowLeft, ChevronDown, ChevronRight, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, ListChecks, Square, Star, Inbox, RefreshCw, Settings2, Search, Send, Trash2, X } from "../../icons";
 import type { PageContext } from "../../pages";
 import { Dropdown } from "../../ui/Dropdown";
 import { InfoTip } from "../../ui/InfoTip";
 import { Page, PageEmpty } from "../../ui/Page";
 import { recipients, type Person } from "../../../lib/pages/mailCompose";
 import { Recipients } from "./Recipients";
+import { MailSettingsDialog } from "./MailSettingsDialog";
 import { MailHtml } from "./MailHtml";
 import { MailCompose } from "./MailCompose";
 import "./MailPage.css";
@@ -131,9 +132,9 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
   );
 }
 
-export function MailPage({ openPage }: Pick<PageContext, "openPage">) {
+export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "visible">) {
   const t = useT();
-  const mail = useMail();
+  const mail = useMail(visible);
   const { selected, connected, pending, error, compose } = mail;
   const { locked, checked, moved, target } = mail;
   const composeLabel = t(compose.draft ? "ui.mail.draft" : "ui.mail.compose");
@@ -169,11 +170,14 @@ export function MailPage({ openPage }: Pick<PageContext, "openPage">) {
           onPick={(value) => mail.open(undefined, value as Period)} />
         <button type="button" className="iconbtn" title={t("ui.mail.refresh")} aria-label={t("ui.mail.refresh")}
           disabled={locked || !!checked} onClick={() => mail.open()}><RefreshCw size={15} /></button>
+        <button type="button" className="iconbtn" title={t("ui.mail.settings")} aria-label={t("ui.mail.settings")}
+          disabled={!mail.canCompose || !!compose.draft} onClick={mail.settings.show}><Settings2 size={15} /></button>
       </>}
     </div>
   );
   return (
     <Page title={t("ui.page.mail")} bar={bar}>
+      {connected && <MailSettingsDialog settings={mail.settings} periods={periods} />}
       {connected && <MailCompose compose={compose} />}
       {compose.sent && <div className="mail-actions mail-note" role="status">{t("ui.mail.sent")}
         <button className="iconbtn" type="button" aria-label={t("ui.common.close")} onClick={compose.dismiss}><X size={14} /></button>
