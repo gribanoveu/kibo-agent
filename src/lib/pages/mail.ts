@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 export type MailMessage = {
   id: string;
   sender: string;
+  recipient?: string;
   subject: string;
   received: number | null;
   read: boolean;
@@ -10,7 +11,61 @@ export type MailMessage = {
   truncated: boolean;
 };
 
-export type InboxSnapshot = { messages: MailMessage[]; partial: boolean };
+export type InboxSnapshot = { session: string; folder: string; folders: MailFolder[]; messages: MailMessage[]; partial: boolean };
 
 export const mailConnected = () => invoke<boolean>("mail_connected");
-export const mailInbox = () => invoke<InboxSnapshot>("mail_inbox");
+
+export type MailFolder = { id: string; name: string; kind: number; parent: string | null };
+export type Period = "week" | "month" | "all";
+export type MailRequest =
+  | { kind: "open"; folder: string | null; period: Period }
+  | { kind: "more"; session: string }
+  | { kind: "body"; session: string; id: string };
+
+export type MailBatch = Omit<InboxSnapshot, "messages"> & {
+  messages: (Partial<MailMessage> & { id: string })[];
+  removed: string[];
+};
+
+export const mailInbox = (request: MailRequest) => invoke<MailBatch>("mail_inbox", { request });
+
+/** A Sync change can carry just one field, e.g. a read flag from the phone. */
+export function mergeMail(previous: InboxSnapshot | undefined, batch: MailBatch): InboxSnapshot {
+  const prior = previous?.session === batch.session ? previous : undefined;
+  const messages = new Map(prior?.messages.map((m) => [m.id, m]));
+  for (const id of batch.removed) messages.delete(id);
+  for (const patch of batch.messages) {
+    const base = messages.get(patch.id) ?? { sender: "", subject: "", text: "", read: false, received: null, truncated: false };
+    messages.set(patch.id, { ...base, ...patch });
+  }
+  return {
+    session: batch.session, folder: batch.folder, partial: batch.partial,
+    folders: prior?.folders ?? batch.folders,
+    messages: [...messages.values()].sort((a, b) => (b.received ?? 0) - (a.received ?? 0) || a.id.localeCompare(b.id)),
+  };
+}
+
+export function senderParts(sender: string) {
+  const parts = sender.match(/^\s*"?(.+?)"?\s*<([^<>]+)>\s*$/);
+  return parts ? { name: parts[1].trim(), address: parts[2] } : { name: sender, address: "" };
+}
+
+const order = [2, 5, 3, 6, 4, 12, 1];
+
+export function folderOptions(folders: MailFolder[]) {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  return [...folders].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name))
+    .map((folder) => {
+      const names = [folder.name];
+      const seen = new Set([folder.id]);
+      let parent = folder.parent;
+      while (parent && !seen.has(parent)) {
+        const node = byId.get(parent);
+        if (!node) break;
+        names.unshift(node.name);
+        seen.add(parent);
+        parent = node.parent;
+      }
+      return { value: folder.id, label: names.join(" / "), kind: folder.kind };
+    });
+}

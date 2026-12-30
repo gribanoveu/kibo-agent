@@ -1,6 +1,6 @@
 //! Mail borrows the connection, never the calendar's SyncKey or scheduler.
 use super::{revoked, Calendar, State};
-use crate::domain::pages::mail::{Inbox, MailError, MailSource};
+use crate::domain::pages::mail::{Inbox, MailCursor, MailError, MailRequest, MailSource};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -20,15 +20,22 @@ impl Calendar {
     }
 
     pub fn cancel_mail(&self) {
-        self.lock().cancel_mail();
+        let mut state = self.lock();
+        state.cancel_mail();
+        state.mail_cursor = None;
     }
 
-    pub fn mail_inbox(&self, source: &dyn MailSource, enabled: bool) -> Result<Inbox, MailError> {
+    pub fn mail_inbox(
+        &self,
+        source: &dyn MailSource,
+        enabled: bool,
+        request: MailRequest,
+    ) -> Result<Inbox, MailError> {
         if !enabled {
             return Err(MailError::Disabled);
         }
         let token = Arc::new(AtomicBool::new(false));
-        let device = {
+        let (device, mut cursor, body) = {
             let mut state = self.lock();
             if revoked(state.issue) {
                 return Err(MailError::Access);
@@ -39,9 +46,36 @@ impl Calendar {
                 .ok_or(MailError::Detached)?
                 .0
                 .clone();
+            let (cursor, body) = match request {
+                MailRequest::Open { folder, period } => (
+                    MailCursor {
+                        folder: folder.unwrap_or_default(),
+                        period,
+                        session: uuid::Uuid::new_v4().to_string(),
+                        ..Default::default()
+                    },
+                    None,
+                ),
+                MailRequest::More { session } => {
+                    let cursor = state
+                        .mail_cursor
+                        .as_ref()
+                        .filter(|c| c.session == session && c.more)
+                        .ok_or(MailError::Detached)?;
+                    (cursor.clone(), None)
+                }
+                MailRequest::Body { session, id } => {
+                    let cursor = state
+                        .mail_cursor
+                        .as_ref()
+                        .filter(|c| c.session == session && c.ids.contains(&id))
+                        .ok_or(MailError::Detached)?;
+                    (cursor.clone(), Some(id))
+                }
+            };
             state.cancel_mail();
             state.mail_request = Some(token.clone());
-            device
+            (device, cursor, body)
         };
         // Do not block recording deadlines while the keychain or Exchange answers.
         let result = (|| {
@@ -49,7 +83,9 @@ impl Calendar {
             if token.load(Ordering::Acquire) || account.device != device {
                 return Err(MailError::Detached);
             }
-            source.inbox(&account, &token).map_err(MailError::from)
+            source
+                .read(&account, &token, &mut cursor, body.as_deref())
+                .map_err(MailError::from)
         })();
         let mut state = self.lock();
         if token.load(Ordering::Acquire) {
@@ -59,6 +95,11 @@ impl Calendar {
         if revoked(state.issue) {
             return Err(MailError::Access);
         }
-        result
+        let mut batch = result?;
+        batch.session.clone_from(&cursor.session);
+        batch.folder.clone_from(&cursor.folder);
+        batch.partial = cursor.more;
+        state.mail_cursor = Some(cursor);
+        Ok(batch)
     }
 }

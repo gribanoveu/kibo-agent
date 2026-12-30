@@ -140,12 +140,17 @@ fn folder_request() -> Vec<u8> {
     folders
 }
 
-fn folder_id(body: &[u8], kind: &str) -> Result<String> {
+fn folder_changes(body: &[u8]) -> Result<Node> {
     let root = wbxml::decode(body)?;
     if root.tag != 0x716 {
         return Err(BAD);
     }
     check(root.value(0x70c)?)?;
+    Ok(root)
+}
+
+fn folder_id(body: &[u8], kind: &str) -> Result<String> {
+    let root = folder_changes(body)?;
     let folder = root
         .require(0x70e)?
         .children
@@ -292,7 +297,8 @@ mod tests {
             ("1", folder_page("inbox", "2", &add, true)),
             ("2", folder_page("inbox", "3", &change, true)),
         ].into_iter();
-        let inbox = mail::read(|cmd, bytes| {
+        let mut cursor = crate::domain::pages::mail::MailCursor::default();
+        let inbox = mail::read(&mut cursor, None, |cmd, bytes| {
             if cmd == "FolderSync" { return Ok(folders("1")); }
             assert_eq!(cmd, "Sync");
             let (key, response) = pages.next().unwrap();
@@ -307,11 +313,57 @@ mod tests {
             }
             Ok(response)
         }).unwrap();
-        assert!(inbox.partial);
+        assert!(cursor.more);
         assert_eq!(inbox.messages.len(), 1);
         let m = &inbox.messages[0];
-        assert_eq!((&*m.sender, &*m.subject, &*m.text), ("Ann", "Tomorrow", "hello"));
-        assert!(m.received.is_some() && m.read && m.truncated);
+        assert_eq!((m.sender.as_deref(), m.subject.as_deref(), m.text.as_deref()), (Some("Ann"), Some("Tomorrow"), Some("hello")));
+        assert!(m.received.is_some() && m.read == Some(true) && m.truncated == Some(true));
+        assert_eq!(inbox.folders.len(), 1);
+        assert!(cursor.ids.contains("one"));
+        let mut delete = vec![0x49];
+        field(&mut delete, 13, "one");
+        delete.push(1);
+        let next = mail::read(&mut cursor, None, |cmd, bytes| {
+            assert_eq!(cmd, "Sync");
+            let root = wbxml::decode(bytes)?;
+            assert_eq!(root.require(0x1c)?.require(0x0f)?.value(0x0b)?, "3");
+            Ok(folder_page("inbox", "4", &delete, false))
+        }).unwrap();
+        assert_eq!(next.removed, ["one"]);
+        assert!(cursor.ids.is_empty() && !cursor.more);
+    }
+
+    #[test]
+    fn mail_only_opens_a_mail_folder_from_the_hierarchy() {
+        use crate::domain::pages::mail::{MailCursor, Period};
+        let mut cursor = MailCursor { folder: "calendar".into(), ..Default::default() };
+        assert!(mail::read(&mut cursor, None, |cmd, _| {
+            assert_eq!(cmd, "FolderSync");
+            Ok(folders("1"))
+        }).is_err());
+
+        let mut cursor = MailCursor { folder: "sent".into(), period: Period::Month, ..Default::default() };
+        let batch = mail::read(&mut cursor, None, |cmd, bytes| {
+            if cmd == "FolderSync" {
+                let mut tree = folders("1");
+                tree.truncate(tree.len()-2);
+                tree.push(0x4f);
+                field(&mut tree, 8, "sent");
+                field(&mut tree, 7, "Sent Items");
+                field(&mut tree, 10, "5");
+                tree.extend([1,1,1]);
+                return Ok(tree);
+            }
+            let root = wbxml::decode(bytes)?;
+            let c = root.require(0x1c)?.require(0x0f)?;
+            assert_eq!(c.value(0x12)?, "sent");
+            if c.value(0x0b)? == "0" {
+                return Ok(folder_page("sent", "1", &[], false));
+            }
+            assert_eq!(c.require(0x17)?.value(0x18)?, "5");
+            Ok(vec![])
+        }).unwrap();
+        assert_eq!(batch.folders[1].name, "Sent Items");
     }
 
     fn add(id: &str, title: &str) -> Vec<u8> {

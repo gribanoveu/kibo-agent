@@ -22,6 +22,7 @@ struct State {
     snapshot: Option<(String, Arc<Cache>)>,
     active: Option<Arc<AtomicBool>>,
     mail_request: Option<Arc<AtomicBool>>,
+    mail_cursor: Option<crate::domain::pages::mail::MailCursor>,
     issue: Option<Error>,
     next: i64,
 }
@@ -462,12 +463,39 @@ mod tests {
         c.set_enabled(true);
         c
     }
+    use crate::domain::pages::mail::{Inbox, MailCursor, MailRequest, MailSource};
+    struct MailReader;
+    impl MailSource for MailReader {
+        fn read(&self, _: &Account, _: &AtomicBool, cursor: &mut MailCursor, body: Option<&str>) -> Result<Inbox> {
+            if let Some(id) = body {
+                assert_eq!(id, "known");
+            }
+            cursor.ids.insert("known".into());
+            Ok(Inbox::default())
+        }
+    }
+
+    #[test]
+    fn only_the_current_folder_and_returned_messages_are_fetchable() {
+        let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
+        c.connect(login(), true).unwrap();
+        let open = || c.mail_inbox(&MailReader, true, MailRequest::Open { folder: None, period: Default::default() }).unwrap().session;
+        let session = open();
+        let fetch = |id: &str| c.mail_inbox(&MailReader, true, MailRequest::Body { session: session.clone(), id: id.into() });
+        assert!(fetch("known").is_ok());
+        assert!(fetch("unknown").is_err());
+        assert!(c.mail_inbox(&MailReader, true, MailRequest::More { session: session.clone() }).is_err());
+        assert_ne!(open(), session);
+        assert!(fetch("known").is_err());
+    }
+
     #[test]
     fn mail_requires_its_own_feature_and_drops_a_disconnected_accounts_reply() {
-        use crate::domain::pages::mail::{Inbox, MailError, MailSource};
+        use crate::domain::pages::mail::MailError;
+        let open = || MailRequest::Open { folder: None, period: Default::default() };
         struct Reader(Arc<Calendar>);
         impl MailSource for Reader {
-            fn inbox(&self, _: &Account, cancel: &AtomicBool) -> Result<Inbox> {
+            fn read(&self, _: &Account, cancel: &AtomicBool, _: &mut MailCursor, _: Option<&str>) -> Result<Inbox> {
                 self.0.disconnect()?;
                 assert!(cancel.load(Ordering::Acquire));
                 Ok(Inbox::default())
@@ -475,11 +503,11 @@ mod tests {
         }
         let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
         let reader = Reader(c.clone());
-        assert!(matches!(c.mail_inbox(&reader, true), Err(MailError::Detached)));
+        assert!(matches!(c.mail_inbox(&reader, true, open()), Err(MailError::Detached)));
         c.connect(login(), true).unwrap();
-        assert!(matches!(c.mail_inbox(&reader, false), Err(MailError::Disabled)));
+        assert!(matches!(c.mail_inbox(&reader, false, open()), Err(MailError::Disabled)));
         assert!(c.mail_connected());
-        assert!(matches!(c.mail_inbox(&reader, true), Err(MailError::Detached)));
+        assert!(matches!(c.mail_inbox(&reader, true, open()), Err(MailError::Detached)));
         assert!(!c.mail_connected());
     }
 

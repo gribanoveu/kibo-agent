@@ -1,62 +1,86 @@
-import { useEffect, useMemo, useState } from "react";
-import { mailConnected, mailInbox, type InboxSnapshot } from "../../lib/pages/mail";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { mailConnected, mailInbox, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
 import { onCalendarChanged } from "../../lib/pages/meetings/calendar";
 import { errorText } from "../../lib/ui/i18n";
+import { matches } from "../../lib/shortcuts";
 import { useLiveRead } from "../ui/useLiveRead";
 
 export function useMail() {
-  // Calendar events include recording and sync progress. Only a change of
-  // connection should trigger a new mail request.
   const connection = useLiveRead<boolean | null>(mailConnected, onCalendarChanged, null);
   const connected = connection.value;
   const [snapshot, setSnapshot] = useState<InboxSnapshot>();
   const [error, setError] = useState<string>();
-  const [loading, setLoading] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState<MailRequest["kind"]>();
+  const [period, setPeriod] = useState<Period>("week");
   const [selected, select] = useState<string>();
   const [query, setQuery] = useState("");
   const [unread, setUnread] = useState(false);
+  const generation = useRef(0);
+
+  const request = useCallback(async (action: MailRequest) => {
+    const current = ++generation.current;
+    setError(undefined);
+    setPending(action.kind);
+    try {
+      const batch = await mailInbox(action);
+      if (current !== generation.current) return;
+      setSnapshot((previous) => mergeMail(previous, batch));
+      if (action.kind === "open") setPeriod(action.period);
+      select((id) => id && (batch.removed.includes(id) ||
+        (action.kind === "open" && !batch.messages.some((m) => m.id === id))) ? undefined : id);
+    } catch (reason) {
+      if (current !== generation.current) return;
+      setError(errorText(reason));
+    } finally {
+      if (current === generation.current) setPending(undefined);
+    }
+  }, []);
 
   useEffect(() => {
-    let live = true;
-    setError(undefined);
-    if (!connected) {
+    if (connected) void request({ kind: "open", folder: null, period: "week" });
+    else {
       setSnapshot(undefined);
       select(undefined);
       setQuery("");
       setUnread(false);
-      setLoading(false);
-      return;
+      setPending(undefined);
+      setError(undefined);
     }
-    setLoading(true);
-    void mailInbox().then(
-      (next) => {
-        if (!live) return;
-        setSnapshot(next);
-        select((id) => next.messages.some((m) => m.id === id) ? id : undefined);
-      },
-      (reason) => {
-        if (!live) return;
-        setSnapshot(undefined);
-        select(undefined);
-        setError(errorText(reason));
-      },
-    ).finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-  }, [connected, attempt]);
+    return () => { generation.current++; };
+  }, [connected, request]);
+
+  useEffect(() => {
+    if (!selected) return;
+    const close = (e: KeyboardEvent) => {
+      if (matches(e, "close") && !e.defaultPrevented && !document.querySelector('[role="listbox"],[role="dialog"]')) select(undefined);
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [selected]);
 
   const rows = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return snapshot?.messages.filter((message) =>
-      (!unread || !message.read) && (!term || [message.sender, message.subject, message.text]
+      (!unread || !message.read) && (!term || [message.sender, message.recipient ?? "", message.subject, message.text]
         .some((value) => value.toLocaleLowerCase().includes(term))),
     ) ?? [];
   }, [snapshot, query, unread]);
 
+  function open(folder = snapshot?.folder ?? null, range = period) {
+    if (folder !== snapshot?.folder || range !== period) {
+      select(undefined);
+      setQuery("");
+      setUnread(false);
+    }
+    void request({ kind: "open", folder, period: range });
+  }
+
   return {
-    connected, loading, error: connection.error ?? error,
+    connected, pending, error: connection.error ?? error, query, setQuery, unread, setUnread, period,
     rows, selected: connected ? rows.find((m) => m.id === selected) : undefined, select,
-    query, setQuery, unread, setUnread, partial: snapshot?.partial, empty: !snapshot?.messages.length,
-    refresh: () => setAttempt((n) => n + 1),
+    outgoing: [3, 5, 6].includes(snapshot?.folders.find((f) => f.id === snapshot.folder)?.kind ?? 0),
+    folders: snapshot?.folders ?? [], folder: snapshot?.folder, partial: snapshot?.partial, empty: !snapshot?.messages.length,
+    open, more: () => snapshot && request({ kind: "more", session: snapshot.session }),
+    full: () => snapshot && selected && request({ kind: "body", session: snapshot.session, id: selected }),
   };
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-30 Browse Exchange mail folders by period, load more messages and read full text alongside the list.
 - 2026-12-30 Enable Exchange Mail in the Catalog to read and search a week of incoming mail without changing read status.
 - 2026-12-30 Join calls from the Exchange agenda, see ongoing meetings highlighted and include events with conference links in auto-recording.
 - 2026-12-30 Allow the assistant to read Exchange meeting titles and times for a day from Recording settings in Meetings.

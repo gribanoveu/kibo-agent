@@ -1,26 +1,33 @@
-//! A bounded read-only Inbox snapshot. A fresh SyncKey belongs only to this
-//! request. No client Commands, read receipts, MIME, attachments or HTML.
+//! Read-only mail Sync and ItemOperations. Only plain text crosses IPC.
 use super::{
-    collection, field, folder_id, folder_request, transport, wbxml, ActiveSync, Node, Result, BAD,
-    HEADER,
+    collection, field, folder_changes, folder_request, transport, wbxml, ActiveSync, Node, Result,
+    BAD, HEADER,
 };
 use crate::domain::pages::{
     calendar::{Account, CalendarError},
-    mail::{Inbox, MailSource, Message},
+    mail::{Inbox, MailCursor, MailFolder, MailSource, Message, Period},
 };
 use std::{collections::HashMap, sync::atomic::AtomicBool};
 
 impl MailSource for ActiveSync {
-    fn inbox(&self, account: &Account, cancel: &AtomicBool) -> Result<Inbox> {
+    fn read(
+        &self,
+        account: &Account,
+        cancel: &AtomicBool,
+        cursor: &mut MailCursor,
+        body: Option<&str>,
+    ) -> Result<Inbox> {
         if account.policy_key.is_empty() {
             return Err(CalendarError::Policy);
         }
         let post = transport(&account.credentials, &account.device, cancel)?;
-        read(|cmd, bytes| post(cmd, bytes, &account.policy_key))
+        read(cursor, body, |cmd, bytes| {
+            post(cmd, bytes, &account.policy_key)
+        })
     }
 }
 
-fn request(folder: &str, key: &str) -> Vec<u8> {
+fn request(folder: &str, key: &str, period: Period) -> Vec<u8> {
     let mut b = HEADER.to_vec();
     b.extend([0x45, 0x5c, 0x4f]);
     field(&mut b, 0x0b, key);
@@ -29,7 +36,15 @@ fn request(folder: &str, key: &str) -> Vec<u8> {
         field(&mut b, 0x13, "1");
         field(&mut b, 0x15, "50");
         b.push(0x57);
-        field(&mut b, 0x18, "3"); // one week
+        field(
+            &mut b,
+            0x18,
+            match period {
+                Period::Week => "3",
+                Period::Month => "5",
+                Period::All => "0",
+            },
+        );
         b.extend([0, 17, 0x45]);
         field(&mut b, 6, "1"); // AirSyncBase plain text
         field(&mut b, 7, "32768");
@@ -41,10 +56,13 @@ fn request(folder: &str, key: &str) -> Vec<u8> {
 
 fn update(message: &mut Message, data: &Node) -> Result<()> {
     if let Some(sender) = data.get(0x218) {
-        message.sender.clone_from(&sender.text);
+        message.sender = Some(sender.text.clone());
+    }
+    if let Some(recipient) = data.get(0x216).or_else(|| data.get(0x211)) {
+        message.recipient = Some(recipient.text.clone());
     }
     if let Some(subject) = data.get(0x214) {
-        message.subject.clone_from(&subject.text);
+        message.subject = Some(subject.text.clone());
     }
     if let Some(received) = data.get(0x20f) {
         message.received = chrono::DateTime::parse_from_rfc3339(&received.text)
@@ -52,74 +70,194 @@ fn update(message: &mut Message, data: &Node) -> Result<()> {
             .map(|t| t.timestamp_millis());
     }
     if let Some(read) = data.get(0x215) {
-        message.read = read.text == "1";
+        message.read = Some(read.text == "1");
     }
     if let Some(body) = data.get(0x110a) {
-        message.text.clear();
-        message.truncated = body.get(0x110d).is_some_and(|n| n.text == "1");
-        if body.value(0x1106)? == "1" {
-            if let Some(text) = body.get(0x110b) {
-                message.text = text.text.chars().take(32768).collect();
-                message.truncated |= message.text.len() < text.text.len();
-            }
-        }
+        message.truncated = Some(body.get(0x110d).is_some_and(|n| n.text == "1"));
+        message.text = Some(if body.value(0x1106)? == "1" {
+            body.get(0x110b).map(|n| n.text.clone()).unwrap_or_default()
+        } else {
+            String::new()
+        });
     }
     Ok(())
 }
 
-pub(super) fn read(mut send: impl FnMut(&str, &[u8]) -> Result<Vec<u8>>) -> Result<Inbox> {
-    let folder = folder_id(&send("FolderSync", &folder_request())?, "2")?;
-    let mut key = String::from("0");
+fn folders(bytes: &[u8]) -> Result<Vec<MailFolder>> {
+    let root = folder_changes(bytes)?;
+    let mut list = Vec::new();
+    for f in &root.require(0x70e)?.children {
+        if f.tag != 0x70f {
+            continue;
+        }
+        let kind = match f.value(0x70a)?.parse::<u8>() {
+            Ok(k @ (1..=6 | 12)) => k,
+            _ => continue,
+        };
+        let id = f.value(0x708)?.to_owned();
+        list.push(MailFolder {
+            name: f
+                .get(0x707)
+                .map(|n| n.text.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| id.clone()),
+            parent: f.get(0x709).map(|n| n.text.clone()).filter(|v| v != "0"),
+            id,
+            kind,
+        });
+    }
+    Ok(list)
+}
+
+fn fetch(folder: &str, id: &str) -> Vec<u8> {
+    let mut b = HEADER.to_vec();
+    b.extend([0, 20, 0x45, 0x46]); // ItemOperations / Fetch
+    field(&mut b, 7, "Mailbox");
+    b.extend([0, 0]);
+    field(&mut b, 0x12, folder);
+    field(&mut b, 0x0d, id);
+    b.extend([0, 20, 0x48, 0, 17, 0x45]); // Options / BodyPreference
+    field(&mut b, 6, "1");
+    b.extend([1, 1, 1, 1]);
+    b
+}
+
+fn full_message(bytes: &[u8], folder: &str, id: &str) -> Result<Message> {
+    let root = wbxml::decode(bytes)?;
+    if root.tag != 0x1405 || root.value(0x140d)? != "1" {
+        return Err(BAD);
+    }
+    let item = root.require(0x140e)?.require(0x1406)?;
+    if item.value(0x140d)? != "1" || item.value(0x12)? != folder || item.value(0x0d)? != id {
+        return Err(BAD);
+    }
+    let mut message = Message {
+        id: id.into(),
+        ..Default::default()
+    };
+    update(&mut message, item.require(0x140b)?)?;
+    if message.text.as_deref().is_none_or(str::is_empty) || message.truncated == Some(true) {
+        return Err(BAD);
+    }
+    Ok(message)
+}
+
+pub(super) fn read(
+    cursor: &mut MailCursor,
+    body: Option<&str>,
+    mut send: impl FnMut(&str, &[u8]) -> Result<Vec<u8>>,
+) -> Result<Inbox> {
+    let mut batch = Inbox::default();
+    if let Some(id) = body {
+        let bytes = send("ItemOperations", &fetch(&cursor.folder, id))?;
+        batch
+            .messages
+            .push(full_message(&bytes, &cursor.folder, id)?);
+        return Ok(batch);
+    }
+    if cursor.key.is_empty() {
+        batch.folders = folders(&send("FolderSync", &folder_request())?)?;
+        let folder = batch
+            .folders
+            .iter()
+            .find(|f| {
+                if cursor.folder.is_empty() {
+                    f.kind == 2
+                } else {
+                    f.id == cursor.folder
+                }
+            })
+            .ok_or(CalendarError::Denied)?;
+        cursor.folder.clone_from(&folder.id);
+        cursor.key = "0".into();
+    }
     let mut rows = HashMap::<String, Message>::new();
-    let mut partial = false;
-    // Initial key exchange, then at most two windows. Exchange can send fewer
-    // than requested, so MoreAvailable, not the row count, decides completeness.
-    for _ in 0..3 {
-        let initial = key == "0";
-        let bytes = send("Sync", &request(&folder, &key))?;
+    let mut removed = std::collections::HashSet::new();
+    // Two windows per click, plus the initial handshake only on Open.
+    let pages = if cursor.key == "0" { 3 } else { 2 };
+    for _ in 0..pages {
+        let initial = cursor.key == "0";
+        let bytes = send("Sync", &request(&cursor.folder, &cursor.key, cursor.period))?;
         if bytes.is_empty() && !initial {
-            partial = false;
+            cursor.more = false;
             break;
         }
         let root = wbxml::decode(&bytes)?;
-        let c = collection(&root, &folder)?;
+        let c = collection(&root, &cursor.folder)?;
         let next = c.value(0x0b)?;
-        partial = c.get(0x14).is_some();
-        if partial && next == key {
+        cursor.more = c.get(0x14).is_some();
+        if cursor.more && next == cursor.key {
             return Err(BAD);
         }
         if let Some(commands) = c.get(0x16) {
             for op in &commands.children {
                 let id = op.value(0x0d)?;
                 match op.tag {
-                    7 => {
-                        let mut message = Message {
-                            id: id.into(),
-                            ..Default::default()
-                        };
-                        update(&mut message, op.require(0x1d)?)?;
-                        rows.insert(id.into(), message);
-                    }
-                    8 => {
-                        if let Some(message) = rows.get_mut(id) {
+                    7 | 8 => {
+                        if op.tag == 7 {
+                            cursor.ids.insert(id.into());
+                            removed.remove(id);
+                        }
+                        if cursor.ids.contains(id) {
+                            let message = rows.entry(id.into()).or_insert_with(|| Message {
+                                id: id.into(),
+                                ..Default::default()
+                            });
                             update(message, op.require(0x1d)?)?;
                         }
                     }
                     9 | 0x21 => {
+                        cursor.ids.remove(id);
                         rows.remove(id);
+                        removed.insert(id.to_owned());
                     }
                     _ => return Err(BAD),
                 }
             }
         }
-        key = next.to_owned();
-        if !initial && !partial {
+        cursor.key = next.to_owned();
+        if !initial && !cursor.more {
             break;
         }
     }
-    let mut messages: Vec<_> = rows.into_values().collect();
-    messages.sort_by(|a, b| b.received.cmp(&a.received).then_with(|| a.id.cmp(&b.id)));
-    partial |= messages.len() > 100;
-    messages.truncate(100);
-    Ok(Inbox { messages, partial })
+    batch.messages = rows.into_values().collect();
+    batch.removed = removed.into_iter().collect();
+    Ok(batch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fetch_is_bound_to_the_requested_message_and_plain_text() {
+        let request = wbxml::decode(&fetch("box", "m")).unwrap();
+        let item = request.require(0x1406).unwrap();
+        assert_eq!(item.value(0x12), Ok("box"));
+        assert_eq!(item.value(0x0d), Ok("m"));
+        assert_eq!(
+            item.require(0x1408)
+                .unwrap()
+                .require(0x1105)
+                .unwrap()
+                .value(0x1106),
+            Ok("1")
+        );
+        let mut b = HEADER.to_vec();
+        b.extend([0, 20, 0x45]);
+        field(&mut b, 13, "1");
+        b.extend([0x4e, 0x46]);
+        field(&mut b, 13, "1");
+        b.extend([0, 0]);
+        field(&mut b, 0x12, "box");
+        field(&mut b, 13, "m");
+        b.extend([0, 20, 0x4b, 0, 17, 0x4a]);
+        field(&mut b, 6, "1");
+        field(&mut b, 11, "Complete");
+        b.extend([1, 1, 1, 1, 1]);
+        assert_eq!(
+            full_message(&b, "box", "m").unwrap().text.as_deref(),
+            Some("Complete")
+        );
+        assert!(full_message(&b, "box", "other").is_err());
+    }
 }
