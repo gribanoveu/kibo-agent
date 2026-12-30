@@ -5,10 +5,13 @@
 //! shows that answer). In development the app runs without its bundle and the
 //! plugin's desktop path — notify-rust, which posts as Terminal and needs no
 //! permission — is what posts; Windows and Linux post through the same plugin.
+//! On Windows the switches the user has in Settings are two registry values —
+//! the global toast switch and the app's own, keyed by the identifier the
+//! plugin posts with — and those are read here.
 //!
 //! The plugin's desktop `request_permission` answers Granted without asking
 //! the OS, so it is not what tells status here: `Unknown` is the honest answer
-//! wherever the OS was not asked.
+//! wherever the OS was not asked or read.
 use crate::domain::pages::recording::Access;
 use crate::domain::ui::notifications::NotificationError;
 
@@ -30,17 +33,25 @@ pub fn system_center() -> bool {
 }
 
 /// What the OS says about the app's permission to post notifications.
-pub fn status() -> Access {
+/// `identifier` is the app's (`AppHandle::config().identifier`), the name
+/// Windows keys the app's own switch under.
+pub fn status(identifier: &str) -> Access {
+    let _ = identifier;
     #[cfg(target_os = "macos")]
     if !tauri::is_dev() {
         return imp::status();
     }
+    #[cfg(windows)]
+    return imp::status(identifier);
     Access::Unknown
 }
 
 /// Asks the OS when it has not been asked yet; what access is after. The
 /// prompt is the system's and may stay up for as long as the user takes.
-pub fn request() -> Access {
+/// Windows has no prompt for a desktop app: its registry switches are what
+/// there is to read.
+pub fn request(identifier: &str) -> Access {
+    let _ = identifier;
     #[cfg(target_os = "macos")]
     if !tauri::is_dev() {
         let now = imp::status();
@@ -50,17 +61,22 @@ pub fn request() -> Access {
         imp::request();
         return imp::status();
     }
+    #[cfg(windows)]
+    return imp::status(identifier);
     Access::Unknown
 }
 
 /// One notification shown now, through the OS's notification center: asks the
 /// OS first when it never was, and a refused permission is an error, not silence.
-pub fn post(title: &str, body: &str) -> Result<(), NotificationError> {
-    if request() != Access::Granted {
+pub fn post(identifier: &str, title: &str, body: &str) -> Result<(), NotificationError> {
+    if request(identifier) != Access::Granted {
         return Err(NotificationError::NotAllowed);
     }
     #[cfg(target_os = "macos")]
-    return imp::post(title, body);
+    {
+        let _ = identifier;
+        return imp::post(title, body);
+    }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (title, body);
@@ -77,6 +93,41 @@ fn access_of(value: isize) -> Access {
         1 => Access::Denied,
         2 | 3 | 4 => Access::Granted,
         _ => Access::Unknown,
+    }
+}
+
+/// Windows' two switches, each `Some` only when the registry had the value:
+/// the global toast switch (`ToastEnabled`) and this app's own (`Enabled`).
+/// Either off is no notifications; a switch never set is Windows' default — on.
+#[cfg(any(windows, test))]
+fn windows_access(toast: Option<bool>, app: Option<bool>) -> Access {
+    match (toast, app) {
+        (Some(false), _) | (_, Some(false)) => Access::Denied,
+        _ => Access::Granted,
+    }
+}
+
+#[cfg(windows)]
+mod imp {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+
+    use super::windows_access;
+    use crate::domain::pages::recording::Access;
+
+    const PUSH: &str = r"Software\Microsoft\Windows\CurrentVersion\PushNotifications";
+    const SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
+
+    /// Windows has no prompt for a desktop app: its switches in Settings are
+    /// registry values — the global toast switch, and the app's own under its
+    /// identifier (the one the plugin posts with).
+    pub(super) fn status(identifier: &str) -> Access {
+        windows_access(flag(PUSH, "ToastEnabled"), flag(&format!(r"{SETTINGS}\{identifier}"), "Enabled"))
+    }
+
+    fn flag(key: &str, name: &str) -> Option<bool> {
+        let value: u32 = RegKey::predef(HKEY_CURRENT_USER).open_subkey(key).ok()?.get_value(name).ok()?;
+        Some(value != 0)
     }
 }
 
@@ -202,9 +253,28 @@ mod tests {
     }
 
     #[test]
+    fn windows_switches_read_as_an_access() {
+        assert_eq!(windows_access(Some(true), Some(true)), Access::Granted);
+        assert_eq!(windows_access(Some(true), Some(false)), Access::Denied, "the app's own switch off");
+        assert_eq!(windows_access(Some(false), Some(true)), Access::Denied, "all toasts off");
+        assert_eq!(windows_access(Some(false), None), Access::Denied);
+        assert_eq!(windows_access(None, Some(false)), Access::Denied);
+        assert_eq!(windows_access(Some(true), None), Access::Granted);
+        assert_eq!(windows_access(None, None), Access::Granted, "a switch never set is Windows' default — on");
+    }
+
+    #[test]
     fn a_build_that_runs_without_its_bundle_asks_the_os_nothing() {
-        // Tests build without the custom protocol, as development does.
-        assert_eq!(status(), Access::Unknown);
-        assert_eq!(request(), Access::Unknown);
+        // Tests build without the custom protocol, as development does: on
+        // macOS there is no bundle to ask; Windows has no prompt to give — it
+        // reads the registry switches the user has.
+        let now = status("com.kibo.agent.test");
+        if cfg!(windows) {
+            assert!(matches!(now, Access::Granted | Access::Denied), "the registry answers");
+            assert_eq!(request("com.kibo.agent.test"), now);
+        } else {
+            assert_eq!(now, Access::Unknown);
+            assert_eq!(request("com.kibo.agent.test"), Access::Unknown);
+        }
     }
 }

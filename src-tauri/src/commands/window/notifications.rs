@@ -15,7 +15,7 @@ use crate::infra::notifications;
 /// (macOS release), through the notification plugin everywhere else.
 pub(crate) fn post<R: Runtime>(app: &AppHandle<R>, title: &str, body: &str) -> Result<(), NotificationError> {
     if notifications::system_center() {
-        return notifications::post(title, body);
+        return notifications::post(&app.config().identifier, title, body);
     }
     use tauri_plugin_notification::NotificationExt;
     app.notification()

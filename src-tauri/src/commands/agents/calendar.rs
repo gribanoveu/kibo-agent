@@ -103,11 +103,13 @@ pub(super) fn schedule_error(error: ScheduleError) -> UiError {
 }
 
 #[tauri::command]
-pub async fn meeting_schedule_set(
+pub async fn meeting_schedule_set<R: Runtime>(
+    app: AppHandle<R>,
     driver: State<'_, Arc<Background>>,
     on: bool,
 ) -> Result<(), UiError> {
     let driver = driver.inner().clone();
+    let identifier = app.config().identifier.clone();
     blocking(move || {
         let access = if on {
             recording_access::call_status()
@@ -115,9 +117,10 @@ pub async fn meeting_schedule_set(
             Access::Unknown
         };
         driver.set(on, access).map_err(schedule_error)?;
-        // Turning it on is when the app asks the OS to show its notifications.
+        // Turning it on is when the OS's permission to show notifications is asked —
+        // on macOS, where asking is a prompt; Windows has only switches to read.
         if on {
-            notifications::request();
+            notifications::request(&identifier);
         }
         Ok::<(), UiError>(())
     })
@@ -133,10 +136,11 @@ pub async fn meeting_schedule_active(
 }
 
 #[tauri::command]
-pub async fn meeting_schedule_permission() -> Result<(Access, bool), UiError> {
-    blocking(|| {
+pub async fn meeting_schedule_permission<R: Runtime>(app: AppHandle<R>) -> Result<(Access, bool), UiError> {
+    let identifier = app.config().identifier.clone();
+    blocking(move || {
         Ok::<_, UiError>((
-            notifications::status(),
+            notifications::status(&identifier),
             notifications::settings_url().is_some(),
         ))
     })
