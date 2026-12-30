@@ -28,6 +28,10 @@ mock.module("@tauri-apps/api/core", () => ({
     reads++;
     const req = args.request;
     requests.push(req);
+    if (req.kind === "setRead") {
+      if (fail) throw { code: "mail.readStatus" };
+      return { ...snapshot, removed: [], messages: [{ id: req.id, read: req.read }] };
+    }
     if (req.kind === "body") return { ...snapshot, removed: [], messages: [{ id: req.id, text: "Full message", truncated: false }] };
     if (req.kind === "more") return { ...snapshot, partial: false, removed: ["2"], messages: [{ id: "1", read: true }, { id: "3", subject: "Older" }] };
     if (req.folder === "sent") return { ...snapshot, session: "new", folder: "sent", removed: [], messages: [
@@ -132,4 +136,27 @@ test("only the chosen attachment is saved and only after a click", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save notes.pdf" }));
   await screen.findByText("Saved");
   expect(saved).toEqual([{ session: "test", message: "1", attachment: "a1" }]);
+});
+
+test("only explicit, confirmed changes update the read flag and unread filter", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  expect(requests).toHaveLength(1);
+  fail = true;
+  fireEvent.click(screen.getByLabelText("Mark as read"));
+  await screen.findByRole("alert");
+  expect(screen.getByLabelText("Unread message")).toBeTruthy();
+  fail = false;
+  fireEvent.click(screen.getByLabelText("Mark as read"));
+  await screen.findByLabelText("Mark as unread");
+  expect(requests.at(-1)).toEqual({ kind: "setRead", session: "test", id: "1", read: true });
+  expect(screen.queryByLabelText("Unread message")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Mark as unread"));
+  await screen.findByLabelText("Unread message");
+  expect(requests.at(-1)).toEqual({ kind: "setRead", session: "test", id: "1", read: false });
+  fireEvent.click(screen.getByRole("button", { name: "Unread" }));
+  fireEvent.click(screen.getByLabelText("Mark as read"));
+  await waitFor(() => expect(screen.queryByText("Planning")).toBeNull());
+  expect(screen.queryByRole("complementary")).toBeNull();
 });

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 Mark Exchange messages as read or unread from the message header.
+
 - 2026-12-30 Open Mail above Meetings in the sidebar and switch folders above the two-column mail view.
 
 - 2026-12-30 View Exchange mail attachments and save individual files up to 25 MiB.

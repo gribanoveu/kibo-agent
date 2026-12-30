@@ -466,8 +466,8 @@ mod tests {
     use crate::domain::pages::mail::{Inbox, MailCursor, MailRequest, MailSource};
     struct MailReader;
     impl MailSource for MailReader {
-        fn read(&self, _: &Account, _: &AtomicBool, cursor: &mut MailCursor, body: Option<&str>) -> Result<Inbox> {
-            if let Some(id) = body {
+        fn execute(&self, _: &Account, _: &AtomicBool, cursor: &mut MailCursor, request: &MailRequest) -> Result<Inbox> {
+            if let MailRequest::Body { id, .. } | MailRequest::SetRead { id, .. } = request {
                 assert_eq!(id, "known");
             }
             cursor.ids.insert("known".into());
@@ -482,10 +482,14 @@ mod tests {
         let open = || c.mail_inbox(&MailReader, true, MailRequest::Open { folder: None, period: Default::default() }).unwrap().session;
         let session = open();
         let fetch = |id: &str| c.mail_inbox(&MailReader, true, MailRequest::Body { session: session.clone(), id: id.into() });
+        let mark = |id: &str| c.mail_inbox(&MailReader, true, MailRequest::SetRead { session: session.clone(), id: id.into(), read: true });
+        assert!(mark("known").is_ok());
+        assert!(mark("unknown").is_err());
         assert!(fetch("known").is_ok());
         assert!(fetch("unknown").is_err());
         assert!(c.mail_inbox(&MailReader, true, MailRequest::More { session: session.clone() }).is_err());
         assert_ne!(open(), session);
+        assert!(mark("known").is_err());
         assert!(fetch("known").is_err());
     }
 
@@ -520,7 +524,7 @@ mod tests {
         let open = || MailRequest::Open { folder: None, period: Default::default() };
         struct Reader(Arc<Calendar>);
         impl MailSource for Reader {
-            fn read(&self, _: &Account, cancel: &AtomicBool, _: &mut MailCursor, _: Option<&str>) -> Result<Inbox> {
+            fn execute(&self, _: &Account, cancel: &AtomicBool, _: &mut MailCursor, _: &MailRequest) -> Result<Inbox> {
                 self.0.disconnect()?;
                 assert!(cancel.load(Ordering::Acquire));
                 Ok(Inbox::default())

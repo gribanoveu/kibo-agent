@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useMail } from "../../../hooks/pages/useMail";
 import { attachmentSize, folderOptions, senderParts, type MailMessage, type Period } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { ArrowLeft, ChevronDown, CircleDot, Download, FilePen, FileText, Folder, Inbox, RefreshCw, Search, Send, Trash2, X } from "../../icons";
+import { ArrowLeft, ChevronDown, CircleCheck, CircleDot, Download, FilePen, FileText, Folder, Inbox, RefreshCw, Search, Send, Trash2, X } from "../../icons";
 import type { PageContext } from "../../pages";
 import { Dropdown } from "../../ui/Dropdown";
 import { InfoTip } from "../../ui/InfoTip";
@@ -34,6 +34,7 @@ function MessageRow({ message, mail, date }: { message: MailMessage; mail: Mail;
 function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
   const t = useT();
   const sender = senderParts(message.sender);
+  const action = t(message.read ? "ui.mail.markUnread" : "ui.mail.markRead");
   const title = message.subject || t("ui.mail.noSubject");
   return (
     <aside className="mail-reader text-scale" aria-label={title}>
@@ -42,6 +43,10 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
           <ArrowLeft size={16} />
         </button>
         <h2>{title}</h2>
+        <button type="button" className="iconbtn" title={action} aria-label={action}
+          disabled={!!mail.pending} onClick={() => mail.setRead(!message.read)}>
+          {message.read ? <CircleDot size={16} /> : <CircleCheck size={16} />}
+        </button>
       </div>
       <div className="mail-meta">
         <span className="mail-avatar" aria-hidden>{Array.from(sender.name)[0]?.toLocaleUpperCase() || <Inbox size={16} />}</span>
@@ -96,7 +101,7 @@ export function MailPage({ openPage }: Pick<PageContext, "openPage">) {
   const bar = (
     <div className="mail-bar">
       <div className="mail-title"><Inbox size={17} /><strong>{t("ui.page.mail")}</strong>
-        <InfoTip below text={t("ui.mail.readOnly")} />
+        <InfoTip below text={t("ui.mail.readHint")} />
       </div>
       {connected && <>
         <label className="mail-search">

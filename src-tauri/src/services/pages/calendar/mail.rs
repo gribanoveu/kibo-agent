@@ -40,7 +40,7 @@ impl Calendar {
             return Err(MailError::Disabled);
         }
         let token = Arc::new(AtomicBool::new(false));
-        let (device, mut cursor, body) = {
+        let (device, mut cursor) = {
             let mut state = self.lock();
             if revoked(state.issue) {
                 return Err(MailError::Access);
@@ -51,36 +51,33 @@ impl Calendar {
                 .ok_or(MailError::Detached)?
                 .0
                 .clone();
-            let (cursor, body) = match request {
-                MailRequest::Open { folder, period } => (
-                    MailCursor {
-                        folder: folder.unwrap_or_default(),
-                        period,
-                        session: uuid::Uuid::new_v4().to_string(),
-                        ..Default::default()
-                    },
-                    None,
-                ),
+            let cursor = match &request {
+                MailRequest::Open { folder, period } => MailCursor {
+                    folder: folder.clone().unwrap_or_default(),
+                    period: *period,
+                    session: uuid::Uuid::new_v4().to_string(),
+                    ..Default::default()
+                },
                 MailRequest::More { session } => {
                     let cursor = state
                         .mail_cursor
                         .as_ref()
-                        .filter(|c| c.session == session && c.more)
+                        .filter(|c| &c.session == session && c.more)
                         .ok_or(MailError::Detached)?;
-                    (cursor.clone(), None)
+                    cursor.clone()
                 }
-                MailRequest::Body { session, id } => {
+                MailRequest::Body { session, id } | MailRequest::SetRead { session, id, .. } => {
                     let cursor = state
                         .mail_cursor
                         .as_ref()
-                        .filter(|c| c.session == session && c.ids.contains(&id))
+                        .filter(|c| &c.session == session && c.ids.contains(id))
                         .ok_or(MailError::Detached)?;
-                    (cursor.clone(), Some(id))
+                    cursor.clone()
                 }
             };
             state.cancel_mail();
             state.mail_request = Some(token.clone());
-            (device, cursor, body)
+            (device, cursor)
         };
         // Do not block recording deadlines while the keychain or Exchange answers.
         let result = (|| {
@@ -89,8 +86,13 @@ impl Calendar {
                 return Err(MailError::Detached);
             }
             source
-                .read(&account, &token, &mut cursor, body.as_deref())
-                .map_err(MailError::from)
+                .execute(&account, &token, &mut cursor, &request)
+                .map_err(|error| match (&request, MailError::from(error)) {
+                    (MailRequest::SetRead { .. }, MailError::Protocol | MailError::Network) => {
+                        MailError::ReadStatus
+                    }
+                    (_, error) => error,
+                })
         })();
         let mut state = self.lock();
         if token.load(Ordering::Acquire) {

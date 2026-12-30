@@ -21,6 +21,7 @@ export type Period = "week" | "month" | "all";
 export type MailRequest =
   | { kind: "open"; folder: string | null; period: Period }
   | { kind: "more"; session: string }
+  | { kind: "setRead"; session: string; id: string; read: boolean }
   | { kind: "body"; session: string; id: string };
 
 export type MailBatch = Omit<InboxSnapshot, "messages"> & {

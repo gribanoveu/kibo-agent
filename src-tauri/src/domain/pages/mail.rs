@@ -23,6 +23,11 @@ pub enum MailRequest {
     More {
         session: String,
     },
+    SetRead {
+        session: String,
+        id: String,
+        read: bool,
+    },
     Body {
         session: String,
         id: String,
@@ -130,17 +135,19 @@ pub struct Message {
 }
 
 pub trait MailSource {
-    fn read(
+    fn execute(
         &self,
         account: &Account,
         cancel: &AtomicBool,
         cursor: &mut MailCursor,
-        body: Option<&str>,
+        request: &MailRequest,
     ) -> Result<Inbox, CalendarError>;
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Exchange did not confirm the read status. Refresh the folder.")]
+    ReadStatus,
     #[error("Attachments larger than 25 MiB cannot be downloaded.")]
     TooLarge,
     #[error("The attachment could not be saved. Check the destination and try again.")]
@@ -179,6 +186,7 @@ impl From<CalendarError> for MailError {
 impl UiText for MailError {
     fn code(&self) -> &'static str {
         match self {
+            Self::ReadStatus => "mail.readStatus",
             Self::TooLarge => "mail.tooLarge",
             Self::Save => "mail.save",
             Self::Download => "mail.download",
@@ -196,6 +204,7 @@ impl UiText for MailError {
 impl MailError {
     pub fn ui_samples() -> Vec<Self> {
         vec![
+            Self::ReadStatus,
             Self::TooLarge,
             Self::Save,
             Self::Download,

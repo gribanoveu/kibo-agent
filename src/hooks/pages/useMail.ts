@@ -110,6 +110,9 @@ export function useMail() {
     outgoing: [3, 5, 6].includes(snapshot?.folders.find((f) => f.id === snapshot.folder)?.kind ?? 0),
     folders: snapshot?.folders ?? [], folder: snapshot?.folder, partial: snapshot?.partial, empty: !snapshot?.messages.length,
     open, more: () => snapshot && request({ kind: "more", session: snapshot.session }),
+    setRead: (read: boolean) => {
+      if (snapshot && selected && !pending) void request({ kind: "setRead", session: snapshot.session, id: selected, read });
+    },
     full: () => snapshot && selected && request({ kind: "body", session: snapshot.session, id: selected }),
   };
 }

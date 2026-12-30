@@ -87,7 +87,7 @@
 .mail-more { margin: 12px auto; }
 .mail-reader { padding: 18px clamp(16px, 2.4cqw, 40px); overflow-wrap: anywhere; user-select: text; }
 .mail-reader-head { align-items: flex-start; color: var(--text); }
-.mail-reader-head h2 { font-size: var(--fs-lg); line-height: 1.4; margin: 0; }
+.mail-reader-head h2 { flex: 1; min-width: 0; font-size: var(--fs-lg); line-height: 1.4; margin: 0; }
 .mail-meta { flex-wrap: wrap; padding: 18px 0; border-bottom: 1px solid var(--border-soft); gap: 10px; }
 .mail-meta time { margin-left: auto; }
 .mail-meta strong { color: var(--text); font-size: var(--fs-md); }

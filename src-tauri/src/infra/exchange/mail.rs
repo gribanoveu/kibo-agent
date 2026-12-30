@@ -1,30 +1,76 @@
-//! Read-only mail Sync and ItemOperations. Only plain text crosses IPC.
+//! Mail Sync and ItemOperations. Only plain text crosses IPC.
 use super::{
     collection, field, folder_changes, folder_request, transport, wbxml, ActiveSync, Node, Result,
     BAD, HEADER,
 };
 use crate::domain::pages::{
     calendar::{Account, CalendarError},
-    mail::{Inbox, MailCursor, MailFolder, MailSource, Message, Period},
+    mail::{Inbox, MailCursor, MailFolder, MailRequest, MailSource, Message, Period},
 };
 use std::{collections::HashMap, sync::atomic::AtomicBool};
 
 impl MailSource for ActiveSync {
-    fn read(
+    fn execute(
         &self,
         account: &Account,
         cancel: &AtomicBool,
         cursor: &mut MailCursor,
-        body: Option<&str>,
+        request: &MailRequest,
     ) -> Result<Inbox> {
         if account.policy_key.is_empty() {
             return Err(CalendarError::Policy);
         }
         let post = transport(&account.credentials, &account.device, cancel, 8_388_608)?;
-        read(cursor, body, |cmd, bytes| {
-            post(cmd, bytes, &account.policy_key)
-        })
+        let send = |cmd: &str, bytes: &[u8]| post(cmd, bytes, &account.policy_key);
+        match request {
+            MailRequest::SetRead { id, read, .. } => set_read(cursor, id, *read, send),
+            MailRequest::Body { id, .. } => read(cursor, Some(id), send),
+            MailRequest::More { .. } | MailRequest::Open { .. } => read(cursor, None, send),
+        }
     }
+}
+
+fn set_read(
+    cursor: &mut MailCursor,
+    id: &str,
+    read: bool,
+    send: impl FnOnce(&str, &[u8]) -> Result<Vec<u8>>,
+) -> Result<Inbox> {
+    let mut b = HEADER.to_vec();
+    b.extend([0x45, 0x5c, 0x4f]);
+    field(&mut b, 0x0b, &cursor.key);
+    field(&mut b, 0x12, &cursor.folder);
+    field(&mut b, 0x13, "0"); // GetChanges off: preserve the pending page.
+    b.extend([0x56, 0x48]); // Commands / Change
+    field(&mut b, 0x0d, id);
+    b.extend([0x5d, 0, 2]); // ApplicationData / Email
+    field(&mut b, 0x15, if read { "1" } else { "0" });
+    b.extend([1; 6]);
+
+    let root = wbxml::decode(&send("Sync", &b)?)?;
+    let c = collection(&root, &cursor.folder)?;
+    // Successful flag changes normally have no per-item response.
+    if let Some(responses) = c.get(6) {
+        for item in &responses.children {
+            if item.tag != 8 || item.value(13)? != id || item.value(14)? != "1" {
+                return Err(BAD);
+            }
+        }
+    }
+    if c.get(0x16)
+        .is_some_and(|commands| !commands.children.is_empty())
+    {
+        return Err(BAD);
+    }
+    cursor.key = c.value(0x0b)?.to_owned();
+    Ok(Inbox {
+        messages: vec![Message {
+            id: id.into(),
+            read: Some(read),
+            ..Default::default()
+        }],
+        ..Default::default()
+    })
 }
 
 fn request(folder: &str, key: &str, period: Period) -> Vec<u8> {
@@ -231,6 +277,54 @@ pub(super) fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn read_flag_only_advances_the_key_on_success_and_preserves_paging() {
+        let mut cursor = MailCursor {
+            key: "a".into(),
+            folder: "box".into(),
+            more: true,
+            ..Default::default()
+        };
+        for (flag, failed) in [(true, true), (true, false), (false, false)] {
+            let previous = cursor.key.clone();
+            let next = if flag { "b" } else { "c" };
+            let result = set_read(&mut cursor, "m", flag, |cmd, bytes| {
+                assert_eq!(cmd, "Sync");
+                let root = wbxml::decode(bytes)?;
+                let c = root.require(0x1c)?.require(15)?;
+                assert_eq!(c.value(11)?, previous);
+                assert_eq!(c.value(18)?, "box");
+                assert_eq!(c.value(19)?, "0");
+                let change = c.require(0x16)?.require(8)?;
+                assert_eq!(change.value(13)?, "m");
+                let data = change.require(0x1d)?;
+                assert_eq!(data.children.len(), 1);
+                assert_eq!(data.value(0x215)?, if flag { "1" } else { "0" });
+                let mut b = HEADER.to_vec();
+                b.extend([0x45, 0x5c, 0x4f]);
+                field(&mut b, 11, next);
+                field(&mut b, 18, "box");
+                field(&mut b, 14, "1");
+                if failed {
+                    b.extend([0x46, 0x48]);
+                    field(&mut b, 13, "m");
+                    field(&mut b, 14, "8");
+                    b.extend([1, 1]);
+                }
+                b.extend([1; 3]);
+                Ok(b)
+            });
+            assert!(cursor.more);
+            if failed {
+                assert!(result.is_err());
+                assert_eq!(cursor.key, previous);
+            } else {
+                assert_eq!(result.unwrap().messages[0].read, Some(flag));
+                assert_eq!(cursor.key, next);
+            }
+        }
+    }
+
     #[test]
     fn fetch_is_bound_to_the_requested_message_and_plain_text() {
         let request = wbxml::decode(&fetch("box", "m")).unwrap();
