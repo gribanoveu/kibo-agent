@@ -30,6 +30,8 @@ const NETWORK_ALLOWED: &[&str] = &[
     "src/infra/llm/catalog_http.rs",
     "src/infra/mongo/mongo_client.rs",
     "src/infra/kafka/kafka_client.rs",
+    // Exchange ActiveSync — the calendar the user connected (`docs/90`, `docs/08`).
+    "src/infra/exchange/mod.rs",
     "src/infra/http/http_client.rs",
     "src/infra/git/bitbucket_client.rs",
     // The updater plugin, and nothing else in the app: it asks GitHub for the

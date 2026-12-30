@@ -20,6 +20,9 @@ export function useMeetingCalendar() {
   const [draft, setDraft] = useState<string | null>(null);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [permission, setPermission] = useState<[Access, boolean]>(["unknown", false]);
+  // Sent to the OS afresh after a test notification: it asked the permission
+  // if it never had, and the sheet should show what the answer was.
+  const [permissionReads, setPermissionReads] = useState(0);
   useEffect(() => {
     if (!day?.connected) return;
     let live = true;
@@ -30,7 +33,7 @@ export function useMeetingCalendar() {
     read();
     window.addEventListener("focus", read);
     return () => { live = false; window.removeEventListener("focus", read); };
-  }, [day?.connected]);
+  }, [day?.connected, permissionReads]);
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
@@ -93,6 +96,7 @@ export function useMeetingCalendar() {
       setError(t("ui.calendar.blocked"));
     } finally {
       setTesting(false);
+      setPermissionReads((n) => n + 1);
     }
   }
 

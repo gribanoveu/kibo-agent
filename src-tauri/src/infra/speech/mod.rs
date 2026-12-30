@@ -8,4 +8,3 @@ pub mod recording_access;
 pub mod speech;
 pub mod tinyasr;
 pub mod voices_store;
-pub mod notification_access;

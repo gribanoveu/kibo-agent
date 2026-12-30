@@ -17,7 +17,9 @@ use std::sync::Arc;
 #[cfg(target_os = "macos")]
 use tauri::Manager;
 use tauri::{AppHandle, Emitter, Runtime};
-use tauri_plugin_notification::NotificationExt;
+
+use super::super::window::notifications::post;
+use crate::domain::ui::notifications::NotificationError;
 
 fn text_in(language: UiLanguage, key: &str) -> String {
     let catalog = if language == UiLanguage::Russian {
@@ -39,15 +41,16 @@ fn text(key: &str) -> String {
     text_in(language, key)
 }
 
-pub(super) fn send<R: Runtime>(
-    app: &AppHandle<R>,
-    key: &str,
-) -> tauri_plugin_notification::Result<()> {
-    app.notification()
-        .builder()
-        .title(app.package_info().name.clone())
-        .body(text(key))
-        .show()
+/// The banner beside a signal; a refusal to show it is the window's to read.
+pub(super) fn send<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<(), UiError> {
+    post(app, &app.package_info().name, &text(key)).map_err(|e| match e {
+        NotificationError::NotAllowed => UiError {
+            code: "ui.calendar.blocked".to_string(),
+            params: BTreeMap::new(),
+            message: e.to_string(),
+        },
+        e => UiError::raw(e),
+    })
 }
 
 pub(super) fn report<R: Runtime>(app: &AppHandle<R>, signal: Signal) {

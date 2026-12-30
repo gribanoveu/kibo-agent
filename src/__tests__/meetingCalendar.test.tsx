@@ -119,6 +119,22 @@ test("the dialog shows short states and keeps its long notes in info tips", asyn
   expect(screen.getByRole("tooltip").textContent).toBe("Notifications are blocked. Watch the recording indicator in Kibo.");
 });
 
+test("a test notification asks the OS, and the sheet then reads what it answered", async () => {
+  day = { ...empty(), connected: true };
+  permission = ["notAsked", true];
+  openCalendar();
+  await screen.findByText("Not asked");
+  const reads = calls.filter((c) => c === "meeting_schedule_permission").length;
+  fireEvent.click(screen.getByRole("button", { name: "Test notifications" }));
+  const button = screen.getByRole("button", { name: "Test notifications" }) as HTMLButtonElement;
+  await waitFor(() => expect(button.disabled).toBe(true));
+  // The prompt was answered while the test notification was on its way.
+  permission = ["granted", true];
+  await act(async () => finishTest());
+  await waitFor(() => expect(screen.getByText("Allowed")).toBeTruthy());
+  expect(calls.filter((c) => c === "meeting_schedule_permission").length).toBeGreaterThan(reads);
+});
+
 test("the OS's answer about notifications reads as its own state: not asked, allowed, unknown", async () => {
   day = { ...empty(), connected: true };
   permission = ["notAsked", true];
@@ -126,7 +142,7 @@ test("the OS's answer about notifications reads as its own state: not asked, all
   const asked = await screen.findByText("Not asked");
   expect(asked.className).toContain("warn");
   fireEvent.click(screen.getAllByRole("button", { name: "More info" })[0]);
-  expect(screen.getByRole("tooltip").textContent).toContain("Turn them on in System Settings");
+  expect(screen.getByRole("tooltip").textContent).toContain("Kibo asks when auto-recording is turned on");
   cleanup();
 
   permission = ["granted", true];

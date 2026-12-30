@@ -135,7 +135,7 @@ pub(crate) async fn record_stop<R: Runtime>(app: &AppHandle<R>, notes: Arc<Meeti
 
 #[cfg(target_os = "macos")]
 pub(crate) fn microphone_failed<R: Runtime>(app: &AppHandle<R>) {
-    let _ = super::schedule_notifications::send(app, "meeting.mic_switch");
+    let _ = super::schedule_notifications::send(app, "ui.calendar.noticeMic");
 }
 
 /// Your microphone written as silence (`muted`) in the recording, or heard

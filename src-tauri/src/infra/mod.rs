@@ -6,6 +6,7 @@ pub mod kafka;
 pub mod kube;
 pub mod mongo;
 pub mod mcp;
+pub mod notifications;
 pub mod prototype;
 pub mod speech;
 pub mod process;

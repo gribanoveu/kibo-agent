@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-30 On macOS Kibo posts notifications through `UNUserNotificationCenter` and asks permission when it first needs it, so the calendar sheet shows the real system permission instead of «Unknown».
 - 2026-12-30 A recording that fails to stop says why in the interface language instead of an English message.
 - 2026-12-30 Skipping a meeting from auto-recording is an icon in the meeting's row, with a note under its title once skipped.
 - 2026-12-30 The meetings calendar has a Today button under its grid: it returns to the current month, picks today and puts the focus on that day.

@@ -10,7 +10,8 @@ use crate::domain::{
     ui::{features::Feature, ui_error::UiError},
 };
 use crate::infra::exchange::{ActiveSync, EncryptedCalendar};
-use crate::infra::speech::{notification_access, recording_access};
+use crate::infra::notifications;
+use crate::infra::speech::recording_access;
 use crate::services::pages::{
     calendar::scheduler::{Background, ScheduleError, Scheduler},
     meeting_notes::MeetingNotes,
@@ -113,7 +114,12 @@ pub async fn meeting_schedule_set(
         } else {
             Access::Unknown
         };
-        driver.set(on, access).map_err(schedule_error)
+        driver.set(on, access).map_err(schedule_error)?;
+        // Turning it on is when the app asks the OS to show its notifications.
+        if on {
+            notifications::request();
+        }
+        Ok::<(), UiError>(())
     })
     .await
 }
@@ -130,8 +136,8 @@ pub async fn meeting_schedule_active(
 pub async fn meeting_schedule_permission() -> Result<(Access, bool), UiError> {
     blocking(|| {
         Ok::<_, UiError>((
-            notification_access::status(),
-            notification_access::settings_url().is_some(),
+            notifications::status(),
+            notifications::settings_url().is_some(),
         ))
     })
     .await
@@ -139,16 +145,13 @@ pub async fn meeting_schedule_permission() -> Result<(Access, bool), UiError> {
 
 #[tauri::command]
 pub async fn meeting_schedule_test<R: Runtime>(app: AppHandle<R>) -> Result<(), UiError> {
-    blocking(move || {
-        schedule_notifications::send(&app, "ui.calendar.noticeTest").map_err(UiError::raw)
-    })
-    .await
+    blocking(move || schedule_notifications::send(&app, "ui.calendar.noticeTest")).await
 }
 
 #[tauri::command]
 pub async fn meeting_schedule_settings() -> Result<(), UiError> {
     blocking(|| {
-        let url = notification_access::settings_url().ok_or(MeetingError::NoSystemSetting)?;
+        let url = notifications::settings_url().ok_or(MeetingError::NoSystemSetting)?;
         tauri_plugin_opener::open_url(url, None::<&str>).map_err(UiError::raw)
     })
     .await

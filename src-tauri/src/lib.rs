@@ -372,6 +372,7 @@ pub fn run() {
             commands::window::updates::app_update_check,
             commands::window::updates::app_update_download,
             commands::window::updates::app_update_install,
+            commands::window::notifications::system_notify,
             commands::workspace::workspace::workspaces_restore,
             commands::workspace::workspace::workspace_add,
             commands::workspace::workspace::workspace_close,

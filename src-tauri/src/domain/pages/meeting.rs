@@ -181,9 +181,9 @@ pub enum MeetingError {
     AlreadyRecording,
     #[error("nothing is being recorded")]
     NotRecording,
-    #[error("allow microphone access to enable it")]
+    #[error("Allow Kibo to access the microphone in system settings to turn it on.")]
     MicAccess,
-    #[error("allow system audio capture before recording")]
+    #[error("Allow system audio capture before recording.")]
     CallAccess,
     #[error("this call is still being recorded — stop it first")]
     StillRecording,

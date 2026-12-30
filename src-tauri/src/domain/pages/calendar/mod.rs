@@ -39,7 +39,7 @@ pub enum CalendarError {
     Busy,
     #[error("Select a date in the previous, current or next month.")]
     Range,
-    #[error("The recording extension must be between 0 and 120 minutes.")]
+    #[error("Enter a whole number from 0 to 120 minutes.")]
     Delay,
 }
 
