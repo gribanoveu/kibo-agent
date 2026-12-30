@@ -34,7 +34,10 @@ impl MailSource for ActiveSync {
                 collect_addresses(root.require(0x121d)?.require(0x1207)?, &mut batch.addresses);
                 Ok(batch)
             }
-            MailRequest::SetRead { id, read, .. } => set_read(cursor, id, *read, send),
+            MailRequest::SetRead { id, read, .. } => change(cursor, id, Change::Read(*read), send),
+            MailRequest::SetFlag { id, flagged, .. } => {
+                change(cursor, id, Change::Flag(*flagged), send)
+            }
             MailRequest::Body { id, .. } => read(cursor, Some(id), send),
             MailRequest::More { .. } | MailRequest::Open { .. } => read(cursor, None, send),
         }
@@ -92,10 +95,15 @@ fn collect_addresses(node: &Node, addresses: &mut Vec<String>) {
     }
 }
 
-fn set_read(
+enum Change {
+    Read(bool),
+    Flag(bool),
+}
+
+fn change(
     cursor: &mut MailCursor,
     id: &str,
-    read: bool,
+    change: Change,
     send: impl FnOnce(&str, &[u8]) -> Result<Vec<u8>>,
 ) -> Result<Inbox> {
     let mut b = HEADER.to_vec();
@@ -106,7 +114,27 @@ fn set_read(
     b.extend([0x56, 0x48]); // Commands / Change
     field(&mut b, 0x0d, id);
     b.extend([0x5d, 0, 2]); // ApplicationData / Email
-    field(&mut b, 0x15, if read { "1" } else { "0" });
+    let mut patch = Message {
+        id: id.into(),
+        ..Default::default()
+    };
+    match change {
+        Change::Read(read) => {
+            field(&mut b, 0x15, if read { "1" } else { "0" });
+            patch.read = Some(read);
+        }
+        Change::Flag(flagged) => {
+            if flagged {
+                b.push(0x7a); // Email:Flag
+                field(&mut b, 0x3b, "2");
+                field(&mut b, 0x3d, "Follow up");
+                b.push(1);
+            } else {
+                b.push(0x3a); // Empty Flag clears follow-up.
+            }
+            patch.flagged = Some(flagged);
+        }
+    }
     b.extend([1; 6]);
 
     let root = wbxml::decode(&send("Sync", &b)?)?;
@@ -126,11 +154,7 @@ fn set_read(
     }
     cursor.key = c.value(0x0b)?.to_owned();
     Ok(Inbox {
-        messages: vec![Message {
-            id: id.into(),
-            read: Some(read),
-            ..Default::default()
-        }],
+        messages: vec![patch],
         ..Default::default()
     })
 }
@@ -182,6 +206,9 @@ fn update(message: &mut Message, data: &Node) -> Result<()> {
         message.received = chrono::DateTime::parse_from_rfc3339(&received.text)
             .ok()
             .map(|t| t.timestamp_millis());
+    }
+    if let Some(flag) = data.get(0x23a) {
+        message.flagged = Some(flag.value(0x23b).ok() == Some("2"));
     }
     if let Some(read) = data.get(0x215) {
         message.read = Some(read.text == "1");
@@ -400,6 +427,52 @@ mod tests {
     }
 
     #[test]
+    fn follow_up_round_trips_without_changing_read_state() {
+        let mut cursor = MailCursor {
+            key: "1".into(),
+            folder: "in".into(),
+            ..Default::default()
+        };
+        for flagged in [true, false] {
+            let result = change(&mut cursor, "m", Change::Flag(flagged), |cmd, bytes| {
+                assert_eq!(cmd, "Sync");
+                let root = wbxml::decode(bytes)?;
+                let data = root
+                    .require(28)?
+                    .require(15)?
+                    .require(22)?
+                    .require(8)?
+                    .require(29)?;
+                assert_eq!(data.children.len(), 1);
+                let flag = data.require(0x23a)?;
+                if flagged {
+                    assert_eq!(flag.value(0x23b)?, "2");
+                    assert_eq!(flag.value(0x23d)?, "Follow up");
+                } else {
+                    assert!(flag.children.is_empty());
+                }
+                let mut m = Message {
+                    read: Some(false),
+                    ..Default::default()
+                };
+                update(&mut m, data)?;
+                assert_eq!(m.flagged, Some(flagged));
+                assert_eq!(m.read, Some(false));
+                let mut b = HEADER.to_vec();
+                b.extend([0x45, 0x5c, 0x4f]);
+                field(&mut b, 11, if flagged { "2" } else { "3" });
+                field(&mut b, 18, "in");
+                field(&mut b, 14, "1");
+                b.extend([1; 3]);
+                Ok(b)
+            })
+            .unwrap();
+            assert_eq!(result.messages[0].flagged, Some(flagged));
+            assert_eq!(result.messages[0].read, None);
+        }
+    }
+
+    #[test]
     fn read_flag_only_advances_the_key_on_success_and_preserves_paging() {
         let mut cursor = MailCursor {
             key: "a".into(),
@@ -410,7 +483,7 @@ mod tests {
         for (flag, failed) in [(true, true), (true, false), (false, false)] {
             let previous = cursor.key.clone();
             let next = if flag { "b" } else { "c" };
-            let result = set_read(&mut cursor, "m", flag, |cmd, bytes| {
+            let result = change(&mut cursor, "m", Change::Read(flag), |cmd, bytes| {
                 assert_eq!(cmd, "Sync");
                 let root = wbxml::decode(bytes)?;
                 let c = root.require(0x1c)?.require(15)?;

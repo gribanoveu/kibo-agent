@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useMail } from "../../../hooks/pages/useMail";
 import { attachmentSize, folderOptions, senderParts, type MailMessage, type Period } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { ArrowLeft, ChevronDown, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, ListChecks, Square, Inbox, RefreshCw, Search, Send, Trash2, X } from "../../icons";
+import { ArrowLeft, ChevronDown, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, ListChecks, Square, Star, Inbox, RefreshCw, Search, Send, Trash2, X } from "../../icons";
 import type { PageContext } from "../../pages";
 import { Dropdown } from "../../ui/Dropdown";
 import { InfoTip } from "../../ui/InfoTip";
@@ -29,6 +29,7 @@ function MessageRow({ message, mail, date }: { message: MailMessage; mail: Mail;
       {!message.read && <span className="mail-dot" role="img" aria-label={t("ui.mail.unreadMessage")} />}
       <span className="mail-sender" title={sender?.address || sender?.name}>{sender?.name || t("ui.mail.noSender")}</span>
       <span className="mail-row-meta">
+        {message.flagged && <span className="mail-flag" role="img" aria-label={t("ui.mail.flagged")}><Star size={13} /></span>}
         {!!message.attachments?.length && <span role="img" aria-label={t("ui.mail.attachments")}><FileText size={13} /></span>}
         {message.received !== null && <time>{date.format(message.received)}</time>}
       </span>
@@ -57,6 +58,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
   const cc = useMemo(() => recipients(message.cc), [message.cc]);
   const disabled = !mail.canCompose || !!mail.compose.draft;
   const reply = disabled ? undefined : (p: Person) => void mail.compose.begin("reply", message, p);
+  const flagAction = t(message.flagged ? "ui.mail.unflag" : "ui.mail.flag");
   const action = t(message.read ? "ui.mail.markUnread" : "ui.mail.markRead");
   const title = message.subject || t("ui.mail.noSubject");
   return (
@@ -66,6 +68,10 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
           <ArrowLeft size={16} />
         </button>
         <h2>{title}</h2>
+        <button type="button" className="iconbtn mail-toggle-flag" title={flagAction} aria-label={flagAction}
+          aria-pressed={!!message.flagged} disabled={mail.compose.busy || !!mail.pending} onClick={() => mail.setFlag(!message.flagged)}>
+          <Star size={15} />
+        </button>
         <MoveActions mail={mail} />
         <button type="button" className="iconbtn" title={action} aria-label={action}
           disabled={mail.compose.busy || !!mail.pending} onClick={() => mail.setRead(!message.read)}>
@@ -185,8 +191,10 @@ export function MailPage({ openPage }: Pick<PageContext, "openPage">) {
                 <Dropdown below label={<span>{active?.label ?? t("ui.mail.inbox")}</span>} title={t("ui.mail.folders")}
                   options={folders} value={mail.folder ?? ""} locked={locked} onPick={(id) => mail.open(id)} />
               </div>
-              <button type="button" className="btn btn-ghost" aria-pressed={mail.unread} onClick={() => mail.setUnread(!mail.unread)}>
-                <CircleDot size={13} />{t("ui.mail.unread")}
+              <button type="button" className="iconbtn" title={t("ui.mail.flaggedOnly")} aria-label={t("ui.mail.flaggedOnly")}
+                aria-pressed={mail.flaggedOnly} onClick={() => mail.setFlaggedOnly(!mail.flaggedOnly)}><Star size={14} /></button>
+              <button type="button" className="btn btn-ghost mail-unread" aria-label={t("ui.mail.unread")} title={t("ui.mail.unread")} aria-pressed={mail.unread} onClick={() => mail.setUnread(!mail.unread)}>
+                <CircleDot size={13} /><span>{t("ui.mail.unread")}</span>
               </button>
             </>}
             <button type="button" className="iconbtn" aria-label={t(checked ? "ui.mail.stopSelecting" : "ui.mail.select")}

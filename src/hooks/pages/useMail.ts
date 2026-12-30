@@ -19,6 +19,7 @@ export function useMail() {
   const [checked, setChecked] = useState<string[]>();
   const [moved, setMoved] = useState<{ destination: string; count: number; total: number }>();
   const [query, setQuery] = useState("");
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [unread, setUnread] = useState(false);
   const compose = useMailCompose(connected ? snapshot?.session : undefined);
   const generation = useRef(0);
@@ -64,6 +65,7 @@ export function useMail() {
       select(undefined);
       setQuery("");
       setUnread(false);
+      setFlaggedOnly(false);
       setPending(undefined);
       setError(undefined);
     }
@@ -82,10 +84,10 @@ export function useMail() {
   const rows = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return snapshot?.messages.filter((message) =>
-      (!unread || !message.read) && (!term || [message.sender, message.recipient ?? "", message.cc ?? "", message.subject, message.text]
+      (!flaggedOnly || message.flagged) && (!unread || !message.read) && (!term || [message.sender, message.recipient ?? "", message.cc ?? "", message.subject, message.text]
         .some((value) => value.toLocaleLowerCase().includes(term))),
     ) ?? [];
-  }, [snapshot, query, unread]);
+  }, [snapshot, query, unread, flaggedOnly]);
 
   const destinations = useMemo(() => folderOptions(snapshot?.folders ?? [])
     .filter((f) => f.value !== snapshot?.folder && f.kind !== 6), [snapshot?.folder, snapshot?.folders]);
@@ -131,6 +133,7 @@ export function useMail() {
       select(undefined);
       setQuery("");
       setUnread(false);
+      setFlaggedOnly(false);
     }
     void request({ kind: "open", folder, period: range });
   }
@@ -142,11 +145,14 @@ export function useMail() {
     selectMany: () => { select(undefined); setChecked(checked ? undefined : []); },
     saveAttachment, saving, saved,
     connected, pending, error: connection.error ?? error, query, setQuery: (value: string) => { setChecked(undefined); setQuery(value); },
-    unread, setUnread, period,
+    unread, setUnread, flaggedOnly, setFlaggedOnly, period,
     rows, selected: connected ? rows.find((m) => m.id === selected) : undefined, select,
     outgoing: [3, 5, 6].includes(snapshot?.folders.find((f) => f.id === snapshot.folder)?.kind ?? 0),
     folders: snapshot?.folders ?? [], folder: snapshot?.folder, partial: snapshot?.partial, empty: !snapshot?.messages.length,
     open, more: () => snapshot && request({ kind: "more", session: snapshot.session }),
+    setFlag: (flagged: boolean) => {
+      if (snapshot && selected && !pending) void request({ kind: "setFlag", session: snapshot.session, id: selected, flagged });
+    },
     setRead: (read: boolean) => {
       if (snapshot && selected && !pending) void request({ kind: "setRead", session: snapshot.session, id: selected, read });
     },

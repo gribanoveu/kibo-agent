@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 Flag Exchange messages for follow-up and filter the message list by flag.
+
 - 2026-12-30 Move up to 50 Exchange messages between folders or to Deleted Items and restore them from there.
 
 - 2026-12-30 Compose, reply, reply all and forward Exchange mail with attachments. Search long recipient lists and reply to a single participant.

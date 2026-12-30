@@ -41,6 +41,10 @@ mock.module("@tauri-apps/api/core", () => ({
         messages: [], removed: req.ids.slice(0, 1) };
     }
     if (req.kind === "addresses") return { addresses: ["me@org.com"] };
+    if (req.kind === "setFlag") {
+      if (fail) throw { code: "mail.flagFailed" };
+      return { ...snapshot, removed: [], messages: [{ id: req.id, flagged: req.flagged }] };
+    }
     if (req.kind === "setRead") {
       if (fail) throw { code: "mail.readStatus" };
       return { ...snapshot, removed: [], messages: [{ id: req.id, read: req.read }] };
@@ -291,4 +295,25 @@ test("a partial bulk move only removes confirmed messages and keeps the rest che
   expect(screen.getByRole("checkbox", { name: /Invoice/ }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(screen.getByLabelText("Stop selecting"));
   expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("follow-up flags combine with unread filtering and only change on confirmation", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fail = true;
+  fireEvent.click(screen.getByLabelText("Flag message"));
+  await screen.findByRole("alert");
+  expect(screen.queryByLabelText("Flagged")).toBeNull();
+  fail = false;
+  fireEvent.click(screen.getByLabelText("Flag message"));
+  await screen.findByLabelText("Flagged");
+  expect(requests.at(-1)).toEqual({ kind: "setFlag", session: "test", id: "1", flagged: true });
+  fireEvent.click(screen.getByLabelText("Flagged only"));
+  expect(screen.queryByText("Invoice")).toBeNull();
+  fireEvent.click(screen.getByText("Unread"));
+  expect(screen.getByLabelText("Unread message")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Remove flag"));
+  await waitFor(() => expect(screen.queryByText("Planning")).toBeNull());
+  expect(requests.at(-1)).toEqual({ kind: "setFlag", session: "test", id: "1", flagged: false });
 });

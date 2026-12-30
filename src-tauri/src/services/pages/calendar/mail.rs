@@ -82,7 +82,9 @@ impl Calendar {
                         .ok_or(MailError::Detached)?;
                     cursor.clone()
                 }
-                MailRequest::Body { session, id } | MailRequest::SetRead { session, id, .. } => {
+                MailRequest::Body { session, id }
+                | MailRequest::SetFlag { session, id, .. }
+                | MailRequest::SetRead { session, id, .. } => {
                     let cursor = state
                         .mail_cursor
                         .as_ref()
@@ -106,6 +108,9 @@ impl Calendar {
                 .map_err(|error| match (&request, MailError::from(error)) {
                     (MailRequest::Move { .. }, MailError::Protocol | MailError::Network) => {
                         MailError::MoveFailed
+                    }
+                    (MailRequest::SetFlag { .. }, MailError::Protocol | MailError::Network) => {
+                        MailError::FlagFailed
                     }
                     (MailRequest::SetRead { .. }, MailError::Protocol | MailError::Network) => {
                         MailError::ReadStatus

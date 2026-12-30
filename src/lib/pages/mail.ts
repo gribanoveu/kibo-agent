@@ -10,6 +10,7 @@ export type MailMessage = {
   subject: string;
   received: number | null;
   read: boolean;
+  flagged?: boolean;
   text: string;
   truncated: boolean;
 };
@@ -25,6 +26,7 @@ export type MailRequest =
   | { kind: "move"; session: string; ids: string[]; destination: string }
   | { kind: "addresses"; session: string }
   | { kind: "more"; session: string }
+  | { kind: "setFlag"; session: string; id: string; flagged: boolean }
   | { kind: "setRead"; session: string; id: string; read: boolean }
   | { kind: "body"; session: string; id: string };
 

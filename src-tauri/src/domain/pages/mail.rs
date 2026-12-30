@@ -32,6 +32,11 @@ pub enum MailRequest {
         ids: Vec<String>,
         destination: String,
     },
+    SetFlag {
+        session: String,
+        id: String,
+        flagged: bool,
+    },
     SetRead {
         session: String,
         id: String,
@@ -154,6 +159,8 @@ pub struct Message {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub flagged: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncated: Option<bool>,
@@ -173,6 +180,8 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Exchange did not confirm the flag change. Refresh the folder.")]
+    FlagFailed,
     #[error("Exchange did not confirm the move. Refresh the folder.")]
     MoveFailed,
     #[error("Delivery is uncertain. Check Sent Items before retrying.")]
@@ -221,6 +230,7 @@ impl From<CalendarError> for MailError {
 impl UiText for MailError {
     fn code(&self) -> &'static str {
         match self {
+            Self::FlagFailed => "mail.flagFailed",
             Self::MoveFailed => "mail.moveFailed",
             Self::InvalidDraft => "mail.invalidDraft",
             Self::SendFailed => "mail.sendFailed",
@@ -243,6 +253,7 @@ impl UiText for MailError {
 impl MailError {
     pub fn ui_samples() -> Vec<Self> {
         vec![
+            Self::FlagFailed,
             Self::MoveFailed,
             Self::InvalidDraft,
             Self::SendFailed,
