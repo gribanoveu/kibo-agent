@@ -54,7 +54,7 @@ test("calendar connects only with explicit consent and clears the password on cl
   fireEvent.click(screen.getByRole("switch"));
   expect(connect.disabled).toBe(false);
   fireEvent.click(connect);
-  await screen.findByText("No events today.");
+  await screen.findByRole("switch", { name: "Record meetings automatically" });
   expect(calls.filter((c) => c === "meeting_calendar_connect")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
   expect(calls).not.toContain("meeting_calendar_disconnect");
@@ -63,17 +63,14 @@ test("calendar connects only with explicit consent and clears the password on cl
   expect(calls).toContain("meeting_calendar_disconnect");
 });
 
-test("last saved events remain visible offline and only a change signal triggers another read", async () => {
-  day = { ...empty(), connected: true, updated: Date.now(), issue: "calendar.network",
-    events: [{ id: "slot", subject: "Standup", start: 10000, end: 20000, allDay: false, recurring: true, version: "a", meeting: true, eligible: true, excluded: false }] };
+test("a network failure shows an alert in the dialog and a change signal clears it", async () => {
+  day = { ...empty(), connected: true, updated: Date.now(), issue: "calendar.network" };
   const page = render(<MeetingCalendar />);
   fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
-  await screen.findByText("Standup");
-  expect(screen.getByRole("alert").textContent).toContain("Cannot reach Exchange");
-  day = { ...day, issue: null, events: [] };
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Cannot reach Exchange"));
+  day = { ...day, issue: null };
   listeners.forEach((f) => f());
-  await screen.findByText("No events today.");
-  expect(screen.queryByText("Standup")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   page.unmount();
   await waitFor(() => expect(listeners.size).toBe(0));
 });

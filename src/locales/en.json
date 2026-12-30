@@ -463,7 +463,6 @@
   "ui.calendar.removeNote": "Remove the saved credentials and calendar from this computer? Recordings and notes will stay. The device registration may remain on Exchange.",
   "ui.calendar.server": "Exchange server",
   "ui.calendar.title": "Exchange calendar",
-  "ui.calendar.today": "Today · local time",
   "ui.calendar.openTranscript": "Open transcript · {time}",
   "ui.calendar.listen": "Listen · {time}",
   "ui.calendar.skipped.manualRecording": "A manual recording was running",

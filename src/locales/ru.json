@@ -463,7 +463,6 @@
   "ui.calendar.removeNote": "Удалить данные входа и календарь с этого компьютера? Записи и заметки останутся. Регистрация устройства может сохраниться в Exchange.",
   "ui.calendar.server": "Сервер Exchange",
   "ui.calendar.title": "Календарь Exchange",
-  "ui.calendar.today": "Сегодня · местное время",
   "ui.calendar.openTranscript": "Открыть расшифровку · {time}",
   "ui.calendar.listen": "Прослушать · {time}",
   "ui.calendar.skipped.manualRecording": "Шла ручная запись",

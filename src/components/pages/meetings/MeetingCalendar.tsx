@@ -27,7 +27,6 @@ function CalendarDialog({ close }: { close: () => void }) {
   const { day } = c;
   const issue = c.error ?? (day?.issue && t(day.issue));
   const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
-  const updated = new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" });
   return (
     <Modal open onClose={close} title={t("ui.calendar.title")} footer={
       c.removing ? (
@@ -100,16 +99,6 @@ function CalendarDialog({ close }: { close: () => void }) {
             </div>
             {c.invalidDelay && <small role="alert">{t("calendar.delay")}</small>}
             <small>{t("ui.calendar.delayNote")}</small>
-            <strong>{t("ui.calendar.today")}</strong>
-            {day.updated !== null && <small>{t("ui.calendar.updated", { time: updated.format(day.updated) })}</small>}
-            {day.incomplete && <p>{t("ui.calendar.incomplete")}</p>}
-            {day.events.length === 0 && !day.incomplete && !issue && <p>{t("ui.calendar.empty")}</p>}
-            {day.events.map((event) => (
-              <div className="meeting-calendar-row" key={event.id}>
-                <span>{event.allDay ? t("ui.calendar.allDay") : [time.format(event.start), time.format(event.end)].join(" – ")}</span>
-                <span>{event.subject || t("ui.calendar.untitled")}</span>
-              </div>
-            ))}
           </>
         ) : day && day.issue !== "calendar.store" ? (
           <>
