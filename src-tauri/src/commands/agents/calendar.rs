@@ -83,6 +83,15 @@ pub async fn meeting_calendar_exclude(
     blocking(move || calendar.exclude(date, &id, excluded)).await
 }
 
+#[tauri::command]
+pub async fn meeting_schedule_delay(
+    calendar: State<'_, Arc<Calendar>>,
+    minutes: i32,
+) -> Result<(), UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || calendar.set_delay(minutes)).await
+}
+
 #[test]
 fn channel_name() {
     assert_eq!(CALENDAR_EVENT, "meeting-calendar:changed");

@@ -16,6 +16,7 @@ export type CalendarEvent = {
   recurring: boolean;
 };
 export type CalendarDay = {
+  delayMinutes: number;
   marked: string[];
   connected: boolean;
   updated: number | null;
@@ -29,6 +30,8 @@ export const meetingCalendarDay = (date?: string, month?: string) =>
   invoke<CalendarDay>("meeting_calendar_day", { date: date ?? null, month: month ?? null });
 export const meetingCalendarExclude = (date: string, id: string, excluded: boolean) =>
   invoke<void>("meeting_calendar_exclude", { date, id, excluded });
+export const meetingScheduleDelay = (minutes: number) =>
+  invoke<void>("meeting_schedule_delay", { minutes });
 export const meetingCalendarConnect = (login: CalendarLogin, consent: boolean) =>
   invoke<void>("meeting_calendar_connect", { login, consent });
 export const meetingCalendarSync = () => invoke<void>("meeting_calendar_sync");

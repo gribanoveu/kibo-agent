@@ -136,8 +136,19 @@ impl Recorder {
 
     /// The recording ended and its file whole; its id.
     pub fn stop(&self) -> Result<String, MeetingError> {
+        self.stop_owned(None)
+    }
+
+    /// Ownership and the transition to Stopping share the slot lock. An old
+    /// timer must not even cancel a new session still opening its devices.
+    pub(crate) fn stop_owned(&self, expected: Option<&str>) -> Result<String, MeetingError> {
         let session = {
             let mut slot = self.slot();
+            if let Some(id) = expected {
+                if !matches!(&*slot, Slot::Recording(s) if s.id == id) {
+                    return Err(MeetingError::NotRecording);
+                }
+            }
             match std::mem::take(&mut *slot) {
                 Slot::Recording(session) => {
                     *slot = Slot::Stopping(session.id.clone());
@@ -366,7 +377,7 @@ struct WavWriter {
 
 impl WavWriter {
     fn create(path: &Path) -> Result<Self, MeetingError> {
-        let mut file = File::create(path).map_err(store)?;
+        let mut file = File::create_new(path).map_err(store)?;
         file.write_all(&recording::wav_header(CHANNELS, 0)).map_err(store)?;
         Ok(WavWriter { file, written: 0 })
     }
@@ -790,6 +801,18 @@ mod tests {
         assert_eq!(Recorder::default().stop(), Err(MeetingError::NotRecording));
         assert_eq!(Recorder::default().current(), None);
         assert_eq!(Recorder::default().mute(true), Err(MeetingError::NotRecording));
+    }
+
+    #[test]
+    fn old_deadline_cannot_stop_a_different_recording_or_replace_a_fragment() {
+        let recorder = Recorder::default();
+        recorder.pretend("manual");
+        assert_eq!(recorder.stop_owned(Some("previous")), Err(MeetingError::NotRecording));
+        assert_eq!(recorder.stop().unwrap(), "manual");
+        let path = written(temp("no-overwrite"), &[], &[0.5]);
+        let before = std::fs::read(&path).unwrap();
+        assert!(WavWriter::create(&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
     #[test]

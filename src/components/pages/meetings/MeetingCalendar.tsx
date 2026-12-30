@@ -48,6 +48,26 @@ function CalendarDialog({ close }: { close: () => void }) {
         {issue && <p role="alert">{issue}</p>}
         {c.removing ? <p>{t("ui.calendar.removeNote")}</p> : day?.connected ? (
           <>
+            <div className="meeting-calendar-delay">
+              <label>
+                {t("ui.calendar.delay")}
+                <input inputMode="numeric" value={c.delay} disabled={c.pending} aria-invalid={c.invalidDelay}
+                  onChange={(e) => c.editDelay(e.target.value)} />
+              </label>
+              <button type="button" className="btn btn-ghost" disabled={!c.canSaveDelay} onClick={c.saveDelay}>
+                {t("ui.calendar.saveDelay")}
+              </button>
+            </div>
+            <div className="meeting-calendar-presets">
+              {[0, 5, 10, 15, 30, 60].map((minutes) => (
+                <button key={minutes} type="button" className="btn btn-ghost" disabled={c.pending}
+                  aria-pressed={c.delay === String(minutes)} onClick={() => c.editDelay(String(minutes))}>
+                  {minutes}
+                </button>
+              ))}
+            </div>
+            {c.invalidDelay && <small role="alert">{t("calendar.delay")}</small>}
+            <small>{t("ui.calendar.delayNote")}</small>
             <strong>{t("ui.calendar.today")}</strong>
             {day.updated !== null && <small>{t("ui.calendar.updated", { time: updated.format(day.updated) })}</small>}
             {day.incomplete && <p>{t("ui.calendar.incomplete")}</p>}

@@ -5,15 +5,16 @@ import type { CalendarDay } from "../lib/pages/meetings/calendar";
 let day: CalendarDay;
 const calls: string[] = [];
 const listeners = new Set<() => void>();
-const empty = (): CalendarDay => ({ marked: [], connected: false, updated: null, events: [], issue: null, syncing: false, incomplete: false });
+const empty = (): CalendarDay => ({ delayMinutes: 15, marked: [], connected: false, updated: null, events: [], issue: null, syncing: false, incomplete: false });
 mock.module("@tauri-apps/api/core", () => ({
-  invoke: async (name: string, args?: { consent: boolean }) => {
+  invoke: async (name: string, args?: { consent: boolean; minutes: number }) => {
     calls.push(name);
     if (name === "meeting_calendar_day") return structuredClone(day);
     if (name === "meeting_calendar_connect") {
       expect(args?.consent).toBe(true);
       day = { ...empty(), connected: true, updated: Date.now() };
     }
+    if (name === "meeting_schedule_delay") day = { ...day, delayMinutes: args!.minutes };
     if (name === "meeting_calendar_disconnect") day = empty();
     listeners.forEach((f) => f());
   },
@@ -68,4 +69,31 @@ test("last saved events remain visible offline and only a change signal triggers
   expect(screen.queryByText("Standup")).toBeNull();
   page.unmount();
   await waitFor(() => expect(listeners.size).toBe(0));
+});
+
+test("the auto-recording delay accepts whole minutes only and survives reopening", async () => {
+  day = { ...empty(), connected: true };
+  const page = render(<MeetingCalendar />);
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  const input = await screen.findByLabelText(/Keep recording after/) as HTMLInputElement;
+  const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+  expect(input.value).toBe("15");
+  for (const value of ["", "-1", "121", "1.5"]) {
+    fireEvent.change(input, { target: { value } });
+    expect(save.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toContain("120");
+    expect(day.delayMinutes).toBe(15);
+  }
+  fireEvent.click(screen.getByRole("button", { name: "0" }));
+  fireEvent.click(save);
+  await waitFor(() => expect(day.delayMinutes).toBe(0));
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, { target: { value: "120" } });
+  fireEvent.click(save);
+  await waitFor(() => expect(day.delayMinutes).toBe(120));
+  page.unmount();
+  render(<MeetingCalendar />);
+  fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+  expect((await screen.findByLabelText(/Keep recording after/) as HTMLInputElement).value).toBe("120");
+  expect(calls).not.toContain("meeting_record_start");
 });

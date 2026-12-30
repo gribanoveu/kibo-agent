@@ -24,3 +24,18 @@
 .meeting-calendar-row { display: flex; align-items: center; gap: 0.8em; }
 .meeting-calendar-row { border-top: 1px solid var(--border-soft); padding-top: 0.65em; }
 .meeting-calendar-row span:first-child { flex: 0 0 35%; font-variant-numeric: tabular-nums; }
+.meeting-calendar-delay {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.6em;
+}
+.meeting-calendar-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+}
+.meeting-calendar-presets [aria-pressed="true"] {
+  background: var(--bg-active);
+  color: var(--accent);
+}

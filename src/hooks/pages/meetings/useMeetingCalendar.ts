@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   meetingCalendarConnect, meetingCalendarDay, meetingCalendarDisconnect, meetingCalendarSync,
-  meetingCalendarResume, onCalendarChanged, type CalendarDay, type CalendarLogin,
+  meetingCalendarResume, meetingScheduleDelay, onCalendarChanged, type CalendarDay, type CalendarLogin,
 } from "../../../lib/pages/meetings/calendar";
 import { errorText } from "../../../lib/ui/i18n";
 import { useLiveRead } from "../../ui/useLiveRead";
@@ -14,7 +14,12 @@ export function useMeetingCalendar() {
   const [login, setLogin] = useState(empty);
   const [consent, setConsent] = useState(false);
   const [pending, setPending] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+
+  useEffect(() => {
+    if (!day?.connected) setDraft(null);
+  }, [day?.connected]);
 
   function edit(field: keyof CalendarLogin, value: string) {
     setLogin((prior) => ({ ...prior, [field]: value }));
@@ -49,7 +54,19 @@ export function useMeetingCalendar() {
     }, consent));
   }
 
+  const delay = draft ?? String(day?.delayMinutes ?? 15);
+  const invalidDelay = !/^\d+$/.test(delay) || Number(delay) > 120;
+  const canSaveDelay = !pending && !!day?.connected && !invalidDelay && Number(delay) !== day.delayMinutes;
+  function saveDelay() {
+    if (!canSaveDelay) return;
+    void run(async () => {
+      await meetingScheduleDelay(Number(delay));
+      setDraft(null);
+    });
+  }
+
   return {
+    delay, editDelay: setDraft, invalidDelay, canSaveDelay, saveDelay,
     day, error, login, edit, consent, setConsent, busy, pending, canConnect, connect,
     removing, setRemoving, sync: () => run(meetingCalendarSync), disconnect: () => run(meetingCalendarDisconnect),
   };

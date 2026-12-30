@@ -31,6 +31,31 @@ pub struct MeetingNotes {
     recorder: Recorder,
 }
 
+impl super::calendar::scheduler::ScheduledRecorder for MeetingNotes {
+    fn current_id(&self) -> Option<String> {
+        self.recording().map(|state| state.id)
+    }
+
+    fn start_system(&self, id: &str, sink: &MeetingEventSink) -> Result<(), MeetingError> {
+        self.record_named(id.to_owned(), CaptureMode::SystemOnly, sink).map(|_| ())
+    }
+
+    fn stop_owned(&self, id: &str) -> Result<(), MeetingError> {
+        self.recorder.stop_owned(Some(id))?;
+        if self.fragment_present(id)? { Ok(()) } else { Err(MeetingError::Silent) }
+    }
+
+    fn fragment_present(&self, id: &str) -> Result<bool, MeetingError> {
+        let path = meeting_store::recording(id)?;
+        if self.recorder.holds(id) || !path.try_exists().map_err(|e| MeetingError::Store(e.to_string()))? {
+            return Ok(false);
+        }
+        meeting_recorder::repair(&path)?;
+        let meta = std::fs::metadata(path).map_err(|e| MeetingError::Store(e.to_string()))?;
+        Ok(length(&meta) > 0.0)
+    }
+}
+
 /// What a level of a recording tells the page: the length, both sides and
 /// whether the microphone is written as silence right now.
 fn recording_event(id: &str, mode: CaptureMode, l: recording::Levels) -> MeetingEvent {
@@ -136,8 +161,11 @@ impl MeetingNotes {
     /// notes is on. How long and how loud it is goes to `sink` as it records,
     /// and an end without a Stop.
     pub fn record_start(&self, mode: CaptureMode, sink: &MeetingEventSink) -> Result<String, MeetingError> {
+        self.record_named(uuid::Uuid::new_v4().to_string(), mode, sink)
+    }
+
+    fn record_named(&self, id: String, mode: CaptureMode, sink: &MeetingEventSink) -> Result<String, MeetingError> {
         still_on()?;
-        let id = uuid::Uuid::new_v4().to_string();
         let (told, named) = (sink.clone(), id.clone());
         let levels = Box::new(move |l: recording::Levels| told(recording_event(&named, mode, l)));
         let (told, named) = (sink.clone(), id.clone());

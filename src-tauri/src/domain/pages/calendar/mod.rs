@@ -1,5 +1,6 @@
 //! One read-only work calendar. Only the day view crosses IPC in this direction.
 mod recurrence;
+pub mod schedule;
 pub mod zone;
 use crate::domain::ui::ui_text::UiText;
 use chrono::{NaiveDate, NaiveDateTime};
@@ -38,6 +39,8 @@ pub enum CalendarError {
     Busy,
     #[error("Select a date in the previous, current or next month.")]
     Range,
+    #[error("The recording extension must be between 0 and 120 minutes.")]
+    Delay,
 }
 
 impl UiText for CalendarError {
@@ -54,6 +57,7 @@ impl UiText for CalendarError {
             Self::Store => "calendar.store",
             Self::Detached => "calendar.detached",
             Self::Busy => "calendar.busy",
+            Self::Delay => "calendar.delay",
             Self::Range => "calendar.range",
         }
     }
@@ -114,6 +118,8 @@ impl Drop for Account {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Cache {
+    #[serde(default)]
+    pub schedule: schedule::Schedule,
     #[serde(default)]
     pub excluded: BTreeSet<String>,
     #[serde(default)]
@@ -184,6 +190,7 @@ pub struct Occurrence {
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarDay {
+    pub delay_minutes: u8,
     pub marked: BTreeSet<NaiveDate>,
     pub connected: bool,
     pub updated: Option<i64>,
@@ -223,13 +230,18 @@ impl Cache {
     }
 
     pub fn day(&self, device: &str, date: NaiveDate) -> CalendarDay {
+        self.agenda(device, date, date)
+    }
+
+    pub fn agenda(&self, device: &str, date: NaiveDate, last: NaiveDate) -> CalendarDay {
         let mut day = CalendarDay {
+            delay_minutes: self.schedule.delay(),
             connected: true,
             updated: Some(self.updated),
             ..Default::default()
         };
         for (id, event) in &self.entries {
-            match event.occurrences((device, &self.folder, id), date) {
+            match event.range((device, &self.folder, id), date, last) {
                 Ok(items) => day.events.extend(items),
                 Err(_) => day.incomplete = true,
             }
@@ -270,6 +282,7 @@ impl CalendarError {
             Self::Detached,
             Self::Busy,
             Self::Range,
+            Self::Delay,
         ]
     }
 }

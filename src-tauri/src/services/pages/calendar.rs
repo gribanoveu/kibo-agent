@@ -1,5 +1,6 @@
 //! Own the connection lifetime. Network work stages a private copy without
 //! holding the lock that serializes publication, disconnect and feature removal.
+pub mod scheduler;
 use crate::domain::pages::calendar::{
     Account, Cache, CalendarDay, CalendarError as Error, CalendarSink, CalendarSource,
     CalendarStore, Login, Result,
@@ -16,6 +17,7 @@ use std::time::Duration;
 #[derive(Default)]
 struct State {
     enabled: bool,
+    synced: bool,
     snapshot: Option<(String, Arc<Cache>)>,
     active: Option<Arc<AtomicBool>>,
     issue: Option<Error>,
@@ -300,8 +302,10 @@ impl Calendar {
             // A local edit may have landed during the network request.
             if let Some((_, current)) = &state.snapshot {
                 account.cache.excluded.clone_from(&current.excluded);
+                account.cache.schedule.clone_from(&current.schedule);
             }
             self.store.save(&account)?;
+            state.synced = true;
             state.next = next;
             state.snapshot = Some((
                 account.device.clone(),
@@ -331,6 +335,7 @@ impl Calendar {
 
 #[cfg(test)]
 mod tests {
+    mod schedule;
     use super::*;
     use std::sync::{atomic::AtomicUsize, Barrier};
 
