@@ -217,6 +217,34 @@ impl Calendar {
         self.lock().snapshot.as_ref()?.1.schedule.recording()
     }
 
+    // Bind this turn to one connection. Recheck permission on each read,
+    // under the same lock that selects the snapshot.
+    pub fn model_reader(self: &Arc<Self>) -> Option<crate::domain::pages::calendar::CalendarReader> {
+        let device = {
+            let state = self.lock();
+            let (device, cache) = state.snapshot.as_ref()?;
+            if !cache.schedule.model_access || revoked(state.issue) {
+                return None;
+            }
+            device.clone()
+        };
+        let calendar = self.clone();
+        Some(Arc::new(move |date| {
+            let date = Self::checked_date(Some(date))?;
+            let state = calendar.lock();
+            let (current, cache) = state.snapshot.as_ref().ok_or(Error::Detached)?;
+            if *current != device || !cache.schedule.model_access || revoked(state.issue) {
+                return Err(Error::Denied);
+            }
+            let cache = cache.clone();
+            let issue = state.issue;
+            drop(state);
+            let mut day = cache.day(&device, date);
+            day.issue = issue.map(|e| e.code());
+            Ok(day)
+        }))
+    }
+
     pub fn day(&self, date: Option<NaiveDate>, month: Option<NaiveDate>) -> Result<CalendarDay> {
         let date = Self::checked_date(date)?;
         let first = month
@@ -431,6 +459,31 @@ mod tests {
         c.set_enabled(true);
         c
     }
+    #[test]
+    fn model_access_is_local_to_one_connection_and_checked_on_every_read() {
+        let store = Arc::new(Memory::default());
+        let c = calendar(store.clone(), |_| Ok(()));
+        assert!(c.model_reader().is_none());
+        assert_eq!(c.set_model_access(true), Err(Error::Detached));
+        c.connect(login(), true).unwrap();
+        assert!(c.model_reader().is_none());
+        c.set_model_access(true).unwrap();
+        c.sync().unwrap();
+        assert!(store.load().unwrap().unwrap().cache.schedule.model_access);
+        let read = c.model_reader().unwrap();
+        let today = Local::now().date_naive();
+        assert!(read(today).unwrap().events.is_empty());
+        assert!(matches!(read(NaiveDate::MIN), Err(Error::Range)));
+        c.set_model_access(false).unwrap();
+        assert!(read(today).is_err());
+        c.disconnect().unwrap();
+        assert!(read(today).is_err());
+        c.connect(login(), true).unwrap();
+        assert!(c.model_reader().is_none());
+        c.set_model_access(true).unwrap();
+        assert!(read(today).is_err());
+    }
+
     #[test]
     fn incomplete_update_keeps_the_last_snapshot_and_cursor() {
         let store = Arc::new(Memory::default());

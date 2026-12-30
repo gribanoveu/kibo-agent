@@ -185,6 +185,7 @@ pub struct Turn<'a> {
     pub questions: Option<Arc<crate::services::agents::mcp_questions::McpQuestions>>,
     /// The board `board` keeps cards on; `None` has none.
     pub board: Option<Arc<dyn crate::domain::pages::board::TaskBoard>>,
+    pub calendar: Option<crate::domain::pages::calendar::CalendarReader>,
     /// The MongoDB servers `mongo` reads; `None` while the feature is off.
     pub mongo: Option<Arc<dyn crate::domain::pages::mongo::MongoServers>>,
     /// The Kafka connections `kafka` reads; `None` while the feature is off.

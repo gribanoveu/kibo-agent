@@ -24,6 +24,7 @@ use crate::domain::chat::tools::{
 };
 
 pub mod board;
+pub mod calendar_day;
 pub mod present;
 pub mod deepseek;
 pub mod delete;
@@ -131,6 +132,7 @@ const DEFINITIONS: &[ToolDefinitionRow] = &[
     (ToolName::DeepseekSearch, deepseek::search_definition),
     (ToolName::DeepseekFetch, deepseek::fetch_definition),
     (ToolName::Board, board::definition),
+    (ToolName::CalendarDay, calendar_day::definition),
     (ToolName::Mongo, mongo::definition),
     (ToolName::Kafka, kafka::definition),
     (ToolName::KafkaProduce, kafka_produce::definition),
@@ -258,6 +260,7 @@ pub fn dispatch(
         ToolCall::WebFetch(args) => web_fetch::web_fetch(args, deps),
         ToolCall::DeepseekSearch(args) => deepseek::deepseek_search(args, deps),
         ToolCall::DeepseekFetch(args) => deepseek::deepseek_fetch(args, deps),
+        ToolCall::CalendarDay(args) => calendar_day::read(args, deps),
         ToolCall::Board(args) => board::board(args, deps),
         ToolCall::Mongo(args) => mongo::mongo(args, deps),
         ToolCall::Kafka(args) => kafka::kafka(args, deps),
@@ -665,6 +668,12 @@ mod definition_tests {
                 vec![ToolCall::DeepseekFetch(crate::domain::chat::tools::WebFetchArgs {
                     url: "https://tokio.rs".into(),
                     query: Some("release".into()),
+                })],
+            ),
+            ToolName::CalendarDay => (
+                r#"{"date":"2026-12-30"}"#,
+                vec![ToolCall::CalendarDay(crate::domain::chat::tools::CalendarDayArgs {
+                    date: chrono::NaiveDate::from_ymd_opt(2026, 12, 30).unwrap(),
                 })],
             ),
             ToolName::Board => (

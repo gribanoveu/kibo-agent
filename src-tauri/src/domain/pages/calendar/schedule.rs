@@ -9,6 +9,8 @@ pub const FRESH_MS: i64 = 10 * MINUTE;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Schedule {
+    #[serde(default)]
+    pub model_access: bool,
     pub enabled_at: Option<i64>,
     delay: u8,
     pub runs: Vec<Run>,
@@ -18,6 +20,7 @@ pub struct Schedule {
 impl Default for Schedule {
     fn default() -> Self {
         Self {
+            model_access: false,
             enabled_at: None,
             delay: 15,
             runs: vec![],

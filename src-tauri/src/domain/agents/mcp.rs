@@ -179,13 +179,13 @@ pub const MAX_TOOLS_PER_SERVER: usize = 10;
 
 /// How much of [`crate::domain::chat::compaction::MAX_DECLARED_TOOLS`] the app's own
 /// tools may take before the servers are counted: every tool of first need of
-/// the widest mode with web and every feature on is 31, and a conversation in
+/// the widest mode with web and every feature on is 39, and a conversation in
 /// search mode carries `toolSearch` and `callTool` besides. What is left is
 /// what the servers declare together, in server-name order — so the request
 /// stays inside the ceiling however many servers the user marked `Direct`
 /// (`docs/72-tool-count-cap.md`). A test in `services::chat::llm_chat` holds it
 /// against the widest set that exists.
-pub const DECLARED_RESERVE: usize = 40;
+pub const DECLARED_RESERVE: usize = 41;
 
 /// `*` is any run of characters, and nothing else is special.
 fn glob_matches(pattern: &str, name: &str) -> bool {
@@ -1541,6 +1541,16 @@ mod tests {
         assert!(hidden.definitions_with_deferred().is_empty() && !hidden.has_deferred(), "a hidden server stays hidden");
     }
 
+    // Fill the exact remaining capacity, including a final smaller server
+    // when the built-in reserve is not a multiple of the per-server limit.
+    fn direct_servers_for(budget: usize) -> Vec<ConnectedServer> {
+        let names: Vec<String> = (0..budget).map(|i| format!("t{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        names.chunks(MAX_TOOLS_PER_SERVER).enumerate()
+            .map(|(i, chunk)| exposed(&format!("a{i}"), chunk, Some(Exposure::Direct), &[]))
+            .collect()
+    }
+
     /// However many servers the user marks `Direct`, the request declares no
     /// more than the ceiling leaves them, and the ones past it are found by
     /// the search whole — still callable through `callTool`
@@ -1548,26 +1558,16 @@ mod tests {
     #[test]
     fn the_servers_declare_together_only_what_the_ceiling_leaves_them() {
         let budget = crate::domain::chat::compaction::MAX_DECLARED_TOOLS - DECLARED_RESERVE;
-        let fit = budget / MAX_TOOLS_PER_SERVER;
-        assert!(fit > 0, "ten a server has to fit somewhere");
-        let servers = |count: usize| -> Vec<ConnectedServer> {
-            (0..count)
-                .map(|s| {
-                    let names: Vec<String> = (0..MAX_TOOLS_PER_SERVER).map(|i| format!("t{i}")).collect();
-                    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                    exposed(&format!("s{s}"), &names, Some(Exposure::Direct), &[])
-                })
-                .collect()
-        };
-
-        let tools = McpTools::new(servers(fit + 1));
+        let mut servers = direct_servers_for(budget);
+        servers.push(exposed("zz", &["t0"], Some(Exposure::Direct), &[]));
+        let tools = McpTools::new(servers);
         assert_eq!(tools.definitions().len(), budget, "exactly what the ceiling leaves");
         assert!(tools.has_search_only());
-        let last = format!("mcp__s{fit}__t0");
-        assert!(!tools.definitions().iter().any(|d| d.name.starts_with(&format!("mcp__s{fit}__"))), "the one past it is declared nowhere");
-        assert!(tools.get(&last).is_some(), "but a call reaches it");
+        let last = "mcp__zz__t0";
+        assert!(!tools.definitions().iter().any(|d| d.name.starts_with("mcp__zz__")), "the one past it is declared nowhere");
+        assert!(tools.get(last).is_some(), "but a call reaches it");
         assert!(tools.search("t0", 50).iter().any(|entry| entry.wire_name == last), "and the search finds it");
-        assert!(tools.definitions().iter().all(|d| d.name.starts_with("mcp__s")), "every declared one is a server's");
+        assert!(tools.definitions().iter().all(|d| d.name.starts_with("mcp__a")), "every declared one is a server's");
     }
 
     /// A big server's tools that its entry names `Direct` are declared — and
@@ -1577,11 +1577,7 @@ mod tests {
     #[test]
     fn the_named_tools_of_a_big_server_are_counted_against_the_budget() {
         let budget = crate::domain::chat::compaction::MAX_DECLARED_TOOLS - DECLARED_RESERVE;
-        let ten: Vec<String> = (0..MAX_TOOLS_PER_SERVER).map(|i| format!("t{i}")).collect();
-        let ten: Vec<&str> = ten.iter().map(String::as_str).collect();
-        let mut servers: Vec<ConnectedServer> = (0..budget / MAX_TOOLS_PER_SERVER)
-            .map(|s| exposed(&format!("a{s}"), &ten, Some(Exposure::Direct), &[]))
-            .collect();
+        let mut servers = direct_servers_for(budget);
         // Fifty names the entry keeps, on a server that is the search's otherwise.
         let wide: Vec<String> = (0..50).map(|i| format!("w{i}")).collect();
         let wide: Vec<&str> = wide.iter().map(String::as_str).collect();
@@ -1603,9 +1599,7 @@ mod tests {
         let budget = crate::domain::chat::compaction::MAX_DECLARED_TOOLS - DECLARED_RESERVE;
         let ten: Vec<String> = (0..MAX_TOOLS_PER_SERVER).map(|i| format!("t{i}")).collect();
         let ten: Vec<&str> = ten.iter().map(String::as_str).collect();
-        let mut servers: Vec<ConnectedServer> = (0..budget / MAX_TOOLS_PER_SERVER)
-            .map(|s| exposed(&format!("a{s}"), &ten, Some(Exposure::Direct), &[]))
-            .collect();
+        let mut servers = direct_servers_for(budget);
         // Five the entry names and five it leaves deferred: a server that would
         // arrive half declared, half found, without the cut reaching both.
         let named: Vec<(&str, Exposure)> = ten[..5].iter().map(|name| (*name, Exposure::Direct)).collect();

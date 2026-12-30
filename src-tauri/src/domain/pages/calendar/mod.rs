@@ -190,6 +190,7 @@ pub struct Occurrence {
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarDay {
+    pub model_access: bool,
     pub delay_minutes: u8,
     pub automatic: bool,
     pub active: Option<schedule::ActiveRecording>,
@@ -239,6 +240,7 @@ impl Cache {
 
     pub fn agenda(&self, device: &str, date: NaiveDate, last: NaiveDate) -> CalendarDay {
         let mut day = CalendarDay {
+            model_access: self.schedule.model_access,
             delay_minutes: self.schedule.delay(),
             automatic: self.schedule.enabled_at.is_some(),
             active: self.schedule.recording(),
@@ -260,6 +262,8 @@ impl Cache {
         day
     }
 }
+
+pub type CalendarReader = Arc<dyn Fn(NaiveDate) -> Result<CalendarDay> + Send + Sync>;
 
 pub trait CalendarStore: Send + Sync {
     fn load(&self) -> Result<Option<Account>>;

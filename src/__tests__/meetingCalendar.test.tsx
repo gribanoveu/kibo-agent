@@ -8,7 +8,7 @@ let permission: [string, boolean] = ["denied", true];
 let finishTest: (fail?: string) => void = () => {};
 const calls: string[] = [];
 const listeners = new Set<() => void>();
-const empty = (): CalendarDay => ({ automatic: false, active: null, paused: false, delayMinutes: 15, marked: [], connected: false, updated: null, events: [], issue: null, syncing: false, incomplete: false });
+const empty = (): CalendarDay => ({ modelAccess: false, automatic: false, active: null, paused: false, delayMinutes: 15, marked: [], connected: false, updated: null, events: [], issue: null, syncing: false, incomplete: false });
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args?: { id: string; on: boolean; consent: boolean; minutes: number }) => {
     calls.push(name);
@@ -201,6 +201,7 @@ test("sending a test notification leaves the dialog as it was, and a refusal say
   day = { ...empty(), connected: true };
   openCalendar();
   const button = await screen.findByRole("button", { name: "Test notifications" }) as HTMLButtonElement;
+  await screen.findByText("Blocked");
   const dialog = sheet();
   const text = dialog.textContent;
   const reads = calls.filter((c) => c === "meeting_calendar_day").length;

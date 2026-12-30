@@ -257,6 +257,7 @@ fn run_task(session: &LlmSession, clusters: &Arc<Clusters>, task: &Task, run: us
         cancelled: &cancelled,
         log_call: Arc::new(log_call),
         board: None,
+        calendar: None,
         mongo: None,
         kafka: None,
         http: None,

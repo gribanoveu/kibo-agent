@@ -62,6 +62,7 @@ pub enum ToolCall {
     DeepseekSearch(DeepseekSearchArgs),
     DeepseekFetch(WebFetchArgs),
     Board(BoardArgs),
+    CalendarDay(CalendarDayArgs),
     Mongo(MongoArgs),
     Kafka(KafkaArgs),
     KafkaProduce(KafkaProduceArgs),
@@ -127,6 +128,7 @@ impl ToolCall {
             ToolCall::DeepseekSearch(_) => ToolName::DeepseekSearch,
             ToolCall::DeepseekFetch(_) => ToolName::DeepseekFetch,
             ToolCall::Board(_) => ToolName::Board,
+            ToolCall::CalendarDay(_) => ToolName::CalendarDay,
             ToolCall::Mongo(_) => ToolName::Mongo,
             ToolCall::Kafka(_) => ToolName::Kafka,
             ToolCall::KafkaProduce(_) => ToolName::KafkaProduce,
@@ -418,6 +420,7 @@ pub enum ToolResult {
     /// `toolSearch`: the MCP tools found, best first — declared from the
     /// next round on.
     ToolsFound { tools: Vec<FoundTool> },
+    CalendarDay { content: String },
     /// `board`: the whole board after the call.
     Board { cards: Vec<crate::domain::pages::board::Card> },
     /// `mongo`: what was read, already shaped for the model, and a few words

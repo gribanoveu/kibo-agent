@@ -196,6 +196,15 @@ pub async fn meeting_calendar_exclude(
 }
 
 #[tauri::command]
+pub async fn meeting_calendar_model_access(
+    calendar: State<'_, Arc<Calendar>>,
+    on: bool,
+) -> Result<(), UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || calendar.set_model_access(on)).await
+}
+
+#[tauri::command]
 pub async fn meeting_schedule_delay(
     calendar: State<'_, Arc<Calendar>>,
     minutes: i32,

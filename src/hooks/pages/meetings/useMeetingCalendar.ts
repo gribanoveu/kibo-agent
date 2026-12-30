@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import {
   meetingCalendarConnect, meetingCalendarDay, meetingCalendarDisconnect, meetingCalendarSync,
   meetingScheduleSet, meetingSchedulePermission, meetingScheduleTest, meetingScheduleSettings,
-  meetingCalendarResume, meetingScheduleDelay, onCalendarChanged, type CalendarDay, type CalendarLogin,
+  meetingCalendarResume, meetingCalendarModelAccess, meetingScheduleDelay, onCalendarChanged, type CalendarDay, type CalendarLogin,
 } from "../../../lib/pages/meetings/calendar";
 import type { Access } from "../../../lib/pages/meetings/meeting";
 import { errorText, t } from "../../../lib/ui/i18n";
@@ -104,6 +104,9 @@ export function useMeetingCalendar() {
     permission: permission[0], hasSettings: permission[1],
     testNotice, testing, openSettings: () => run(meetingScheduleSettings),
     confirmAuto, cancelAuto: () => setConfirmAuto(false),
+    toggleModelAccess: (on: boolean) => {
+      if (day?.connected) void run(() => meetingCalendarModelAccess(on));
+    },
     toggleAuto: (on: boolean) => {
       if (pending) return;
       if (on) setConfirmAuto(true);

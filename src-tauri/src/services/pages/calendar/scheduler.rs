@@ -59,6 +59,13 @@ impl Calendar {
         Ok(result)
     }
 
+    pub fn set_model_access(&self, on: bool) -> Result<()> {
+        self.edit_schedule(|schedule, _, _, _| {
+            schedule.model_access = on;
+            Ok(())
+        })
+    }
+
     pub fn set_delay(&self, minutes: i32) -> Result<()> {
         self.edit_schedule(|s, _, _, _| s.set_delay(minutes))
     }

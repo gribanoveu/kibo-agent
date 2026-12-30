@@ -286,6 +286,7 @@ fn drive(
         agents: None,
         questions: None,
         board: None,
+        calendar: None,
         // A fork reads the databases the calling turn may; a helper has no feature on, and is not offered it.
         mongo: kit.mongo.clone(),
         kafka: kit.kafka.clone(),

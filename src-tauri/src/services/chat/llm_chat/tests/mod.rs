@@ -411,6 +411,7 @@ impl Harness {
             agents: self.agents.clone(),
             questions: self.questions.clone(),
             board: None,
+            calendar: None,
             mongo: None,
             kafka: None,
             http: self.http.clone(),

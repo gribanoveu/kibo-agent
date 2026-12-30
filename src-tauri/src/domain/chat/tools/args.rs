@@ -3,6 +3,12 @@
 
 use super::*;
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarDayArgs {
+    pub date: chrono::NaiveDate,
+}
+
 /// One MCP tool `toolSearch` found: the name it is called by now, its
 /// server, what the server says it does, and the schema its arguments take —
 /// carried here because the tool is never declared (`docs/69-tool-call-wrapper.md`).

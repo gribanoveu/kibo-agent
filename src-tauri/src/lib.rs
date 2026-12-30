@@ -537,6 +537,7 @@ pub fn run() {
             commands::agents::calendar::meeting_calendar_disconnect,
             commands::agents::calendar::meeting_calendar_day,
             commands::agents::calendar::meeting_calendar_exclude,
+            commands::agents::calendar::meeting_calendar_model_access,
             commands::agents::calendar::meeting_schedule_delay,
             commands::agents::calendar::meeting_schedule_set,
             commands::agents::calendar::meeting_schedule_test,

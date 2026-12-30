@@ -350,6 +350,7 @@ fn run_task(session: &LlmSession, task: &Task, limit: Duration) -> Run {
         cancelled: &cancelled,
         log_call,
         board: None,
+        calendar: None,
         mongo: None,
         kafka: None,
         http: Some(Arc::clone(&http)),

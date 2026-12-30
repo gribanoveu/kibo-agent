@@ -10,6 +10,7 @@ import { localDay } from "../lib/pages/board/board";
 let stored: Meeting[];
 let fragments: string[] = [];
 let scheduledDate: string | null = null;
+let modelAccess = false;
 let autoRecord = false;
 const calendarListeners = new Set<() => void>();
 let calls: { command: string; args?: Record<string, unknown> }[] = [];
@@ -119,12 +120,17 @@ mock.module("@tauri-apps/api/core", () => ({
         archive: { "0": { fragments, skipped: null } },
         connected: !!scheduledDate, marked: scheduledDate ? [scheduledDate] : [],
         issue: scheduledDate ? "calendar.network" : null, updated: scheduledDate ? Date.now() : null,
-        automatic: autoRecord, active: null, paused: false, delayMinutes: 15, syncing: false, incomplete: false,
+        modelAccess, automatic: autoRecord, active: null, paused: false, delayMinutes: 15, syncing: false, incomplete: false,
         events: args?.date === scheduledDate ? Array.from({ length: 5 }, (_, i) => ({
           id: String(i), subject: "Workshop " + i, start, end: start + 3600000, eligible: i === 0,
           excluded: calls.some((c) => c.command === "meeting_calendar_exclude" && c.args?.id === String(i)),
         })) : [],
       });
+    }
+    if (command === "meeting_calendar_model_access") {
+      modelAccess = Boolean(args!.on);
+      calendarListeners.forEach((f) => f());
+      return Promise.resolve(null);
     }
     if (command === "meeting_schedule_set") {
       autoRecord = Boolean(args!.on);
@@ -220,6 +226,7 @@ const late = (day: number) => {
 
 beforeEach(() => {
   scheduledDate = null;
+  modelAccess = false;
   autoRecord = false;
   fragments = [];
   calls = [];
@@ -795,6 +802,23 @@ describe("the meetings page", () => {
     expect(toggle().getAttribute("aria-checked")).toBe("false");
   });
 
+  test("model access is independent of auto-recording and can be revoked", async () => {
+    scheduledDate = localDay();
+    render(<MeetingsPage openPane={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Recording settings" }));
+    const toggle = screen.getByRole("switch", { name: "Model access to calendar" }) as HTMLButtonElement;
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    for (const on of [true, false]) {
+      fireEvent.click(toggle);
+      await waitFor(() => {
+        expect(toggle.disabled).toBe(false);
+        expect(toggle.getAttribute("aria-checked")).toBe(String(on));
+      });
+    }
+    expect(calls.some((c) => c.command === "meeting_schedule_set")).toBe(false);
+  });
+
   test("auto-recording sits in the recording settings: off without a calendar, confirmed once when turned on", async () => {
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
@@ -802,7 +826,8 @@ describe("the meetings page", () => {
     fireEvent.click(gear());
     const off = screen.getByRole("switch", { name: "Record meetings automatically" }) as HTMLButtonElement;
     expect(off.disabled).toBe(true);
-    expect(screen.getByText("Add an Exchange calendar to record meetings automatically")).toBeTruthy();
+    expect(screen.getByText("Add an Exchange calendar to enable auto-recording and model access")).toBeTruthy();
+    expect((screen.getByRole("switch", { name: "Model access to calendar" }) as HTMLButtonElement).disabled).toBe(true);
     cleanup();
 
     scheduledDate = localDay();

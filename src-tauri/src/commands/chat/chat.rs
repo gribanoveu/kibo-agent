@@ -526,6 +526,10 @@ pub(crate) fn http_stands_of<R: Runtime>(app: &AppHandle<R>, chat_id: &str) -> A
     Arc::new(crate::services::pages::http_client::Stands { changed: crate::commands::pages::http::http_event_sink(app), chat: chat_id.to_string() })
 }
 
+pub(crate) fn calendar_of<R: Runtime>(app: &AppHandle<R>) -> Option<crate::domain::pages::calendar::CalendarReader> {
+    app.try_state::<Arc<crate::services::pages::calendar::Calendar>>().and_then(|calendar| calendar.inner().model_reader())
+}
+
 /// The MongoDB page's clients, as the agent's `mongo` tool reads through them.
 pub(crate) fn mongo_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::pages::mongo::MongoServers>> {
     let clients = app.try_state::<Arc<crate::infra::mongo::mongo_client::MongoClients>>()?;
@@ -620,6 +624,7 @@ where
         agents,
         questions: app.try_state::<Arc<McpQuestions>>().map(|questions| Arc::clone(&questions)),
         terminals: terminals_of(&app, &workspace),
+        calendar: calendar_of(&app),
         board: app
             .try_state::<Arc<crate::infra::stores::board_store::Board>>()
             .map(|board| Arc::clone(&board) as Arc<dyn crate::domain::pages::board::TaskBoard>),

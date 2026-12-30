@@ -25,6 +25,7 @@ export type CalendarDay = {
   automatic: boolean;
   paused: boolean;
   active: ActiveRecording | null;
+  modelAccess: boolean;
   delayMinutes: number;
   marked: string[];
   connected: boolean;
@@ -39,6 +40,8 @@ export const meetingCalendarDay = (date?: string, month?: string) =>
   invoke<CalendarDay>("meeting_calendar_day", { date: date ?? null, month: month ?? null });
 export const meetingCalendarExclude = (date: string, id: string, excluded: boolean) =>
   invoke<void>("meeting_calendar_exclude", { date, id, excluded });
+export const meetingCalendarModelAccess = (on: boolean) =>
+  invoke<void>("meeting_calendar_model_access", { on });
 export const meetingScheduleDelay = (minutes: number) =>
   invoke<void>("meeting_schedule_delay", { minutes });
 export const meetingCalendarConnect = (login: CalendarLogin, consent: boolean) =>

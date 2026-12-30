@@ -26,6 +26,7 @@ import {
   BookOpen,
   ScrollText,
   FileCode,
+  Calendar,
   SquareKanban,
   Database,
   Layers,
@@ -321,7 +322,7 @@ const ToolRow = memo(function ToolRow({
   // is revealed in a panel when the row is opened, as Claude Code Desktop does.
   const preview = shown.note ?? shown.arg;
   // A cluster call wears its role's sign, whatever its label.
-  const Icon = block.name.startsWith("kube") ? ShipWheel : (TOOL_ICON[shown.name] ?? Terminal);
+  const Icon = block.name === "calendarDay" ? Calendar : block.name.startsWith("kube") ? ShipWheel : (TOOL_ICON[shown.name] ?? Terminal);
   // A background start has nothing to unfold here: its output is the
   // Terminal tab's, and the row goes there.
   const process = shown.process !== undefined && onOpenProcess ? shown.process : undefined;
