@@ -31,6 +31,7 @@ import {
   type MeetingInfo,
   type MeetingJob,
   type Microphone,
+  type CaptureMode,
   type Recording,
   type RecordingInfo,
 } from "../../../lib/pages/meetings/meeting";
@@ -207,12 +208,12 @@ export function useMeetings(first?: string) {
     transcribeNow(next);
   }, [job, queued]);
 
-  const record = async () => {
+  const record = async (mode: CaptureMode) => {
     setError(null);
     setSwitching(true);
     try {
-      const id = await meetingRecordStart();
-      setRecording((now) => now ?? hearLevels(null, { id, seconds: 0, mic: 0, call: 0 }));
+      const id = await meetingRecordStart(mode);
+      setRecording((now) => now ?? hearLevels(null, { id, mode, muted: mode === "systemOnly", seconds: 0, mic: 0, call: 0 }));
     } catch (e) {
       setError(errorText(e));
     } finally {

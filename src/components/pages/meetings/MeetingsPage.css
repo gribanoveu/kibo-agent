@@ -292,6 +292,10 @@
 .meetings-meter {
   display: contents;
 }
+.meetings-recorder .meetings-job-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .meetings-recorder-time {
   flex: none;
   font-size: var(--fs-md);

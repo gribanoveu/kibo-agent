@@ -5,6 +5,14 @@
 
 use serde::Serialize;
 
+/// Fixed for the lifetime of a recording, including device changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CaptureMode {
+    Both,
+    SystemOnly,
+}
+
 /// How loud each track was over the last moment, 0 to 1, and how long the
 /// recording is by now — what the page draws while it records.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -19,6 +27,7 @@ pub struct Levels {
 /// The recording under way, for a page opened while it runs.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RecordingState {
+    pub mode: CaptureMode,
     pub id: String,
     pub seconds: f32,
     /// The microphone written as silence for now.
@@ -173,6 +182,13 @@ pub fn frames_ready(mic: (usize, Option<u64>), call: (usize, Option<u64>), max_l
     } else {
         short.0
     }
+}
+
+/// Loopback may deliver nothing during silence. Keep one tick of slack for
+/// callbacks still in flight, then close the last gap when stopping.
+pub fn system_frames(elapsed: std::time::Duration, written: u64, pending: usize, slack: std::time::Duration) -> usize {
+    let due = elapsed.saturating_sub(slack).as_nanos() * RATE as u128 / 1_000_000_000;
+    pending.max(due.saturating_sub(written as u128).min(usize::MAX as u128) as usize)
 }
 
 /// The first `frames` of each track as 16-bit stereo, L `mic` and R `call`; a

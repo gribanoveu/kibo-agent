@@ -9,8 +9,12 @@
 
 use crate::domain::pages::recording::{Access, RecordingAccess, Source};
 
+pub fn call_status() -> Access {
+    imp::status(Source::Call)
+}
+
 pub fn status() -> RecordingAccess {
-    RecordingAccess { microphone: imp::status(Source::Microphone), call: imp::status(Source::Call) }
+    RecordingAccess { microphone: imp::status(Source::Microphone), call: call_status() }
 }
 
 /// The system's prompt for `source`, answered; what access is after. One

@@ -223,7 +223,7 @@ pub fn menu_clicked<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
         };
         match id.as_str() {
             RECORD => {
-                if let Err(e) = crate::commands::agents::meeting::record_start(&app, notes).await {
+                if let Err(e) = crate::commands::agents::meeting::record_start(&app, notes, crate::domain::pages::recording::CaptureMode::Both).await {
                     eprintln!("the recording did not start from the menu bar: {e}");
                 }
             }
@@ -383,7 +383,7 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             } else {
                 ("menu.microphone_on", MIC_ICON)
             };
-            let microphone = IconMenuItem::with_id(app, MICROPHONE, t(microphone_key), true, Some(microphone_icon), None::<&str>)?;
+            let microphone = IconMenuItem::with_id(app, MICROPHONE, t(microphone_key), state.mode != crate::domain::pages::recording::CaptureMode::SystemOnly, Some(microphone_icon), None::<&str>)?;
             let stop = MenuItem::with_id(app, RECORD_STOP, t("menu.record_stop"), true, None::<&str>)?;
             keep_status(Some(status.clone()));
             let above = PredefinedMenuItem::separator(app)?;

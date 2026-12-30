@@ -180,6 +180,10 @@ pub enum MeetingError {
     AlreadyRecording,
     #[error("nothing is being recorded")]
     NotRecording,
+    #[error("microphone unavailable during system-only recording")]
+    SystemOnly,
+    #[error("allow system audio capture before recording")]
+    CallAccess,
     #[error("this call is still being recorded — stop it first")]
     StillRecording,
     #[error("the recording stopped: one file holds no more")]
@@ -213,6 +217,8 @@ impl UiText for MeetingError {
             Self::NoDevice(_) => "meeting.no_device",
             Self::Device(_) => "meeting.device",
             Self::AlreadyRecording => "meeting.already_recording",
+            Self::SystemOnly => "meeting.system_only",
+            Self::CallAccess => "meeting.call_access",
             Self::NotRecording => "meeting.not_recording",
             Self::StillRecording => "meeting.still_recording",
             Self::RecordingFull => "meeting.recording_full",
@@ -239,6 +245,8 @@ impl UiText for MeetingError {
             | Self::InUse
             | Self::Off
             | Self::AlreadyRecording
+            | Self::SystemOnly
+            | Self::CallAccess
             | Self::NotRecording
             | Self::StillRecording
             | Self::RecordingFull
@@ -273,6 +281,8 @@ impl MeetingError {
             Self::NoDevice("microphone"),
             Self::Device("the stream ended".into()),
             Self::AlreadyRecording,
+            Self::SystemOnly,
+            Self::CallAccess,
             Self::NotRecording,
             Self::StillRecording,
             Self::RecordingFull,
@@ -471,7 +481,7 @@ pub enum MeetingEvent {
     /// A call being recorded: how long by now and how loud each side is — at
     /// most ten a second — and whether the microphone is written as silence
     /// right now, so a page follows a mute switched elsewhere.
-    Recording { id: String, seconds: f32, mic: f32, call: f32, muted: bool },
+    Recording { id: String, mode: super::recording::CaptureMode, seconds: f32, mic: f32, call: f32, muted: bool },
     /// The call stopped being recorded: asked for with a Stop (`None`), or
     /// by itself and why (`Some`) — its file is kept as far as it was written.
     RecordingEnded { id: String, error: Option<String> },
@@ -1048,6 +1058,10 @@ const HERE_MARGIN: f32 = 2.0;
 /// How much it hears them is the recording's own: the microphone's level over
 /// its quiet, as a share of the call's, the median of everywhere the call speaks.
 pub fn said_here(words: &[Word], mic: &[f32], call: &[f32], rate: u32) -> Vec<bool> {
+    // A silent left channel cannot own words, even at quiet boundaries.
+    if !mic.is_empty() && mic.iter().all(|&sample| sample == 0.0) {
+        return vec![false; words.len()];
+    }
     let frame = ((LEVEL_FRAME_SECONDS * rate as f32) as usize).max(1);
     let (mic, call) = (levels(mic, frame), levels(call, frame));
     let floor = CALL_FLOOR.max(CALL_QUIET * quantile(&call, 0.9));
@@ -1538,6 +1552,7 @@ mod tests {
         // Their voice turned down low is still their voice.
         let (mic, call) = tracks(&[(0.5, 0.0, 10), (0.01, 0.004, 30)]);
         assert_eq!(said_here(&words[..2], &mic, &call, 10), [true, false]);
+        assert_eq!(said_here(&words, &[0.0; 50], &[0.0; 50], 10), [false; 4]);
         // Muted, every word is theirs; no call at all, every word is yours.
         let (mic, call) = tracks(&[(0.0, 0.4, 40)]);
         assert_eq!(said_here(&words[..2], &mic, &call, 10), [false, false]);

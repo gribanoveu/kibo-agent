@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard};
 use crate::domain::ui::features::Feature;
 use crate::domain::llm::llm::{ChatRequest, LlmMessage, StreamEvent};
 use crate::domain::pages::meeting::{self, JobKind, JobState, Meeting, MeetingError, MeetingEvent, MeetingEventSink, Sound, Stage};
-use crate::domain::pages::recording::{self, RecordingInfo, RecordingState};
+use crate::domain::pages::recording::{self, CaptureMode, RecordingInfo, RecordingState};
 use crate::domain::chat::voices::VoiceInfo;
 use crate::infra::speech::meeting_process::{self, Running};
 use crate::infra::speech::meeting_recorder::{self, Recorder};
@@ -33,8 +33,8 @@ pub struct MeetingNotes {
 
 /// What a level of a recording tells the page: the length, both sides and
 /// whether the microphone is written as silence right now.
-fn recording_event(id: &str, l: recording::Levels) -> MeetingEvent {
-    MeetingEvent::Recording { id: id.to_string(), seconds: l.seconds, mic: l.mic, call: l.call, muted: l.muted }
+fn recording_event(id: &str, mode: CaptureMode, l: recording::Levels) -> MeetingEvent {
+    MeetingEvent::Recording { mode, id: id.to_string(), seconds: l.seconds, mic: l.mic, call: l.call, muted: l.muted }
 }
 
 /// How long the recording whose file is `meta` is.
@@ -131,19 +131,22 @@ impl MeetingNotes {
         }
     }
 
-    /// The call recorded from now on — the microphone chosen and what the computer
+    /// The call recorded from now on — optionally with the microphone and what the computer
     /// plays — into `meetings/recordings/<id>.wav`; its id. Only while Meeting
     /// notes is on. How long and how loud it is goes to `sink` as it records,
     /// and an end without a Stop.
-    pub fn record_start(&self, sink: &MeetingEventSink) -> Result<String, MeetingError> {
+    pub fn record_start(&self, mode: CaptureMode, sink: &MeetingEventSink) -> Result<String, MeetingError> {
         still_on()?;
         let id = uuid::Uuid::new_v4().to_string();
         let (told, named) = (sink.clone(), id.clone());
-        let levels = Box::new(move |l: recording::Levels| told(recording_event(&named, l)));
+        let levels = Box::new(move |l: recording::Levels| told(recording_event(&named, mode, l)));
         let (told, named) = (sink.clone(), id.clone());
         let ended = Box::new(move |e: MeetingError| told(MeetingEvent::RecordingEnded { id: named, error: Some(e.to_string()) }));
-        let microphone = settings_store::load().unwrap_or_default().meeting_microphone;
-        self.recorder.start(&id, &meeting_store::recording(&id)?, microphone.as_deref(), levels, ended)?;
+        let microphone = match mode {
+            CaptureMode::Both => settings_store::load().unwrap_or_default().meeting_microphone,
+            CaptureMode::SystemOnly => None,
+        };
+        self.recorder.start(&id, &meeting_store::recording(&id)?, mode, microphone.as_deref(), levels, ended)?;
         Ok(id)
     }
 
@@ -762,7 +765,7 @@ mod tests {
     fn a_call_is_recorded_only_while_meeting_notes_is_on() {
         crate::testing::with_app_dir("meeting-record-off", || {
             let notes = MeetingNotes::default();
-            assert_eq!(notes.record_start(&recorder().0), Err(MeetingError::Off));
+            assert_eq!(notes.record_start(CaptureMode::Both, &recorder().0), Err(MeetingError::Off));
             assert!(!meeting_store::audio("0").unwrap().parent().unwrap().parent().unwrap().join("recordings").exists(), "no folder made for it");
             assert_eq!(notes.record_stop(), Err(MeetingError::NotRecording));
             notes.stop_all(); // nothing to stop is no failure
@@ -771,10 +774,10 @@ mod tests {
 
     #[test]
     fn a_recording_level_tells_whether_the_microphone_is_muted() {
-        let event = recording_event("m", recording::Levels { seconds: 12.5, mic: 0.2, call: 0.1, muted: true });
-        assert_eq!(event, MeetingEvent::Recording { id: "m".to_string(), seconds: 12.5, mic: 0.2, call: 0.1, muted: true });
-        let heard = recording_event("m", recording::Levels { seconds: 13.0, mic: 0.2, call: 0.1, muted: false });
-        assert_eq!(heard, MeetingEvent::Recording { id: "m".to_string(), seconds: 13.0, mic: 0.2, call: 0.1, muted: false });
+        let event = recording_event("m", CaptureMode::Both, recording::Levels { seconds: 12.5, mic: 0.2, call: 0.1, muted: true });
+        assert_eq!(event, MeetingEvent::Recording { mode: CaptureMode::Both, id: "m".to_string(), seconds: 12.5, mic: 0.2, call: 0.1, muted: true });
+        let heard = recording_event("m", CaptureMode::Both, recording::Levels { seconds: 13.0, mic: 0.2, call: 0.1, muted: false });
+        assert_eq!(heard, MeetingEvent::Recording { mode: CaptureMode::Both, id: "m".to_string(), seconds: 13.0, mic: 0.2, call: 0.1, muted: false });
     }
 
     #[test]

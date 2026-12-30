@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Builder, Emitter, Manager, Runtime, State};
 
 use crate::domain::pages::meeting::{JobState, Meeting, MeetingEvent, MeetingEventSink, MeetingInfo};
-use crate::domain::pages::recording::{Access, Microphone, RecordingAccess, RecordingInfo, RecordingState, Source};
+use crate::domain::pages::recording::{Access, CaptureMode, Microphone, RecordingAccess, RecordingInfo, RecordingState, Source};
 use crate::domain::chat::voices::VoiceInfo;
 use crate::infra::speech::meeting_audio;
 use crate::infra::speech::meeting_store;
@@ -115,9 +115,9 @@ pub async fn meeting_stop(notes: State<'_, Arc<MeetingNotes>>) -> Result<(), UiE
 
 /// Starts a recording — from the Meetings page or the menu bar item; the
 /// recording's id.
-pub(crate) async fn record_start<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>) -> Result<String, UiError> {
+pub(crate) async fn record_start<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>, mode: CaptureMode) -> Result<String, UiError> {
     let sink = meeting_event_sink(app);
-    let id = blocking(move || notes.record_start(&sink)).await?;
+    let id = blocking(move || notes.record_start(mode, &sink)).await?;
     #[cfg(target_os = "macos")]
     crate::tray::recording(app, true);
     Ok(id)
@@ -154,11 +154,11 @@ pub(crate) async fn record_mute<R: Runtime>(app: &AppHandle<R>, notes: Arc<Meeti
     Ok(())
 }
 
-/// The call recorded from now on, both devices open once this resolves; the
+/// The call recorded from now on in the requested capture mode; the
 /// recording's id. Its length and levels report on [`MEETING_EVENT`].
 #[tauri::command]
-pub async fn meeting_record_start<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>) -> Result<String, UiError> {
-    record_start(&app, notes.inner().clone()).await
+pub async fn meeting_record_start<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>, mode: CaptureMode) -> Result<String, UiError> {
+    record_start(&app, notes.inner().clone(), mode).await
 }
 
 /// Your microphone written as silence in the recording from now on, or heard again.
