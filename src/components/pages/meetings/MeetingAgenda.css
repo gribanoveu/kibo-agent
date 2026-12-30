@@ -47,12 +47,19 @@
 .meeting-agenda .current strong {
   color: var(--accent);
 }
-/* The time of an event and, on its far end, the icon that skips it from auto-recording. */
+/* The time of an event and, on its far end, its icons: join the call and skip it from auto-recording. */
 .meeting-agenda-when {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+}
+/* The row's icons sit together on its far end. */
+.meeting-agenda-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
 }
 .meeting-agenda-when .iconbtn {
   width: 24px;

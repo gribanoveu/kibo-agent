@@ -46,23 +46,25 @@ export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar }: {
                 {event.allDay ? t("ui.calendar.allDay") : format.format(event.start) + " – " + format.format(event.end)}
                 {current && <strong>{t("ui.calendar.now")}</strong>}
               </small>
-              {future && event.eligible && (
-                <button type="button" className="iconbtn" disabled={pending} aria-pressed={event.excluded}
-                  aria-label={t(event.excluded ? "ui.calendar.restore" : "ui.calendar.exclude")}
-                  title={t(event.excluded ? "ui.calendar.restore" : "ui.calendar.exclude")}
-                  onClick={() => agenda.exclude(event)}>
-                  {event.excluded ? <Undo2 size={14} /> : <CircleX size={14} />}
-                </button>
-              )}
+              <span className="meeting-agenda-actions">
+                {joinUrl && (
+                  <button type="button" className="iconbtn meeting-agenda-join"
+                    aria-label={t("ui.calendar.join")} title={t("ui.calendar.join")}
+                    onClick={() => agenda.join(joinUrl)}>
+                    <ExternalLink size={14} />
+                  </button>
+                )}
+                {future && event.eligible && (
+                  <button type="button" className="iconbtn" disabled={pending} aria-pressed={event.excluded}
+                    aria-label={t(event.excluded ? "ui.calendar.restore" : "ui.calendar.exclude")}
+                    title={t(event.excluded ? "ui.calendar.restore" : "ui.calendar.exclude")}
+                    onClick={() => agenda.exclude(event)}>
+                    {event.excluded ? <Undo2 size={14} /> : <CircleX size={14} />}
+                  </button>
+                )}
+              </span>
             </div>
             <span>{subject}</span>
-            {joinUrl && (
-              <button type="button" className="btn btn-ghost meeting-agenda-join"
-                onClick={() => agenda.join(joinUrl)}>
-                <ExternalLink size={13} />
-                {t("ui.calendar.join")}
-              </button>
-            )}
             {day?.active?.occurrence === event.id && (
               <strong>{t("ui.calendar.until", { time: time.format(day.active.deadline) })}</strong>
             )}
