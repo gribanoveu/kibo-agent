@@ -20,7 +20,7 @@ impl MailSource for ActiveSync {
         if account.policy_key.is_empty() {
             return Err(CalendarError::Policy);
         }
-        let post = transport(&account.credentials, &account.device, cancel)?;
+        let post = transport(&account.credentials, &account.device, cancel, 8_388_608)?;
         read(cursor, body, |cmd, bytes| {
             post(cmd, bytes, &account.policy_key)
         })
@@ -71,6 +71,9 @@ fn update(message: &mut Message, data: &Node) -> Result<()> {
     }
     if let Some(read) = data.get(0x215) {
         message.read = Some(read.text == "1");
+    }
+    if let Some(files) = data.get(0x110e) {
+        message.attachments = Some(super::attachment::list(files));
     }
     if let Some(body) = data.get(0x110a) {
         message.truncated = Some(body.get(0x110d).is_some_and(|n| n.text == "1"));

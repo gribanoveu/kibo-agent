@@ -4,6 +4,7 @@ import type { InboxSnapshot, MailRequest } from "../lib/pages/mail";
 
 let connected = false;
 let reads = 0;
+const saved: unknown[] = [];
 const requests: MailRequest[] = [];
 let fail = false;
 const listeners = new Set<() => void>();
@@ -11,7 +12,10 @@ const snapshot: InboxSnapshot = {
   partial: true,
   session: "test", folder: "in", folders: [{ id: "in", name: "Inbox", kind: 2, parent: null }, { id: "sent", name: "Sent", kind: 5, parent: null }],
   messages: [
-    { id: "1", subject: "Planning", sender: "Alex", text: "<img src='https://invalid.test'>", read: false, truncated: true, received: 123000 },
+    { id: "1", subject: "Planning", attachments: [
+      { id: "a1", name: "notes.pdf", size: 800, oversized: false },
+      { id: "a2", name: "video.mp4", size: 40000000, oversized: true },
+    ], sender: "Alex", text: "<img src='https://invalid.test'>", read: false, truncated: true, received: 123000 },
     { id: "2", subject: "Invoice", sender: "Sam", text: "EUR", read: true, truncated: false, received: null },
   ],
 };
@@ -19,6 +23,7 @@ const snapshot: InboxSnapshot = {
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest }) => {
     if (name === "mail_connected") return connected;
+    if (name === "mail_save_attachment") { saved.push(args.request); return true; }
     if (name !== "mail_inbox") throw new Error(name);
     reads++;
     const req = args.request;
@@ -44,6 +49,7 @@ afterEach(() => {
   cleanup();
   connected = false;
   reads = 0;
+  saved.length = 0;
   requests.length = 0;
   fail = false;
 });
@@ -114,4 +120,15 @@ test("more merges changes and removals, full text stays with its message, switch
   fireEvent.click(screen.getByText("Last 7 days"));
   fireEvent.click(await screen.findByText("All time"));
   await waitFor(() => expect(requests.at(-1)).toEqual({ kind: "open", folder: "sent", period: "all" }));
+});
+
+test("only the chosen attachment is saved and only after a click", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  expect(saved).toHaveLength(0);
+  expect((screen.getByRole("button", { name: "Save video.mp4" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Save notes.pdf" }));
+  await screen.findByText("Saved");
+  expect(saved).toEqual([{ session: "test", message: "1", attachment: "a1" }]);
 });

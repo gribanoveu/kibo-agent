@@ -1,6 +1,11 @@
 //! Mail borrows the connection, never the calendar's SyncKey or scheduler.
 use super::{revoked, Calendar, State};
 use crate::domain::pages::mail::{Inbox, MailCursor, MailError, MailRequest, MailSource};
+use crate::domain::pages::{
+    calendar::Account,
+    mail::{Attachment, SaveAttachment, MAX_ATTACHMENT},
+};
+use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -96,10 +101,90 @@ impl Calendar {
             return Err(MailError::Access);
         }
         let mut batch = result?;
+        for id in &batch.removed {
+            cursor.attachments.remove(id);
+        }
+        for message in &batch.messages {
+            if let Some(files) = &message.attachments {
+                cursor.attachments.insert(message.id.clone(), files.clone());
+            }
+        }
         batch.session.clone_from(&cursor.session);
         batch.folder.clone_from(&cursor.folder);
         batch.partial = cursor.more;
         state.mail_cursor = Some(cursor);
         Ok(batch)
+    }
+
+    pub fn save_attachment(
+        &self,
+        enabled: bool,
+        request: SaveAttachment,
+        choose: impl FnOnce(&str) -> Result<Option<PathBuf>, MailError>,
+        download: impl FnOnce(&Account, &AtomicBool, &Attachment) -> Result<Vec<u8>, MailError>,
+        save: impl FnOnce(&Path, &[u8]) -> Result<(), MailError>,
+    ) -> Result<bool, MailError> {
+        if !enabled {
+            return Err(MailError::Disabled);
+        }
+        let token = Arc::new(AtomicBool::new(false));
+        let (device, file) = {
+            let mut state = self.lock();
+            if revoked(state.issue) {
+                return Err(MailError::Access);
+            }
+            let device = state
+                .snapshot
+                .as_ref()
+                .ok_or(MailError::Detached)?
+                .0
+                .clone();
+            let file = state
+                .mail_cursor
+                .as_ref()
+                .filter(|c| c.session == request.session && c.ids.contains(&request.message))
+                .and_then(|c| c.attachments.get(&request.message))
+                .and_then(|files| files.iter().find(|f| f.id == request.attachment))
+                .cloned()
+                .ok_or(MailError::Detached)?;
+            if file.oversized {
+                return Err(MailError::TooLarge);
+            }
+            state.cancel_mail();
+            state.mail_request = Some(token.clone());
+            (device, file)
+        };
+        let result: Result<_, MailError> = (|| {
+            let Some(path) = choose(&file.name)? else {
+                return Ok(None);
+            };
+            if token.load(Ordering::Acquire) {
+                return Err(MailError::Detached);
+            }
+            let account = self.store.load()?.ok_or(MailError::Detached)?;
+            if account.device != device {
+                return Err(MailError::Detached);
+            }
+            let bytes = download(&account, &token, &file)?;
+            if bytes.len() > MAX_ATTACHMENT {
+                return Err(MailError::TooLarge);
+            }
+            Ok(Some((path, bytes)))
+        })();
+        {
+            let mut state = self.lock();
+            if token.load(Ordering::Acquire) {
+                return Err(MailError::Detached);
+            }
+            state.mail_request = None;
+            if revoked(state.issue) {
+                return Err(MailError::Access);
+            }
+        }
+        let Some((path, bytes)) = result? else {
+            return Ok(false);
+        };
+        save(&path, &bytes)?;
+        Ok(true)
     }
 }

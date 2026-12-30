@@ -30,3 +30,32 @@ pub async fn mail_inbox(
     })
     .await
 }
+
+#[tauri::command]
+pub async fn mail_save_attachment<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    calendar: State<'_, Arc<Calendar>>,
+    request: crate::domain::pages::mail::SaveAttachment,
+) -> Result<bool, UiError> {
+    use crate::{domain::pages::mail::MailError, infra::exchange::attachment};
+    use tauri_plugin_dialog::DialogExt;
+
+    let calendar = calendar.inner().clone();
+    blocking(move || {
+        calendar.save_attachment(
+            features::enabled().is_on(Feature::Mail),
+            request,
+            |name| {
+                app.dialog()
+                    .file()
+                    .set_file_name(name)
+                    .blocking_save_file()
+                    .map(|file| file.into_path().map_err(|_| MailError::Save))
+                    .transpose()
+            },
+            attachment::download,
+            attachment::save,
+        )
+    })
+    .await
+}

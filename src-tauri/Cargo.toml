@@ -134,6 +134,7 @@ rquickjs = "0.14"
 x509-parser = "0.18.1"
 sys-locale = "0.3.2"
 tauri-plugin-updater = "2"
+tempfile = "3.27.0"
 
 
 # The C of QuickJS as release has it: unoptimized, MSVC's frames take the sandbox's bundle past

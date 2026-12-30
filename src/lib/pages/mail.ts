@@ -4,6 +4,7 @@ export type MailMessage = {
   id: string;
   sender: string;
   recipient?: string;
+  attachments?: MailAttachment[];
   subject: string;
   received: number | null;
   read: boolean;
@@ -68,4 +69,15 @@ export function folderOptions(folders: MailFolder[]) {
       }
       return { value: folder.id, label: names.join(" / "), kind: folder.kind };
     });
+}
+
+export type MailAttachment = { id: string; name: string; size: number | null; oversized: boolean };
+export const mailSaveAttachment = (session: string, message: string, attachment: string) =>
+  invoke<boolean>("mail_save_attachment", { request: { session, message, attachment } });
+
+export function attachmentSize(bytes: number, language: string) {
+  const scale = bytes >= 1_000_000 ? 1_000_000 : bytes >= 1000 ? 1000 : 1;
+  return new Intl.NumberFormat(language, {
+    style: "unit", unit: scale === 1 ? "byte" : scale === 1000 ? "kilobyte" : "megabyte", maximumFractionDigits: 1,
+  }).format(bytes / scale);
 }

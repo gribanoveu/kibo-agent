@@ -129,3 +129,25 @@
   .mail-search { flex: 1; }
 }
 .mail-recipient { margin-top: 10px; font-size: var(--fs-sm); color: var(--text-dim); }
+.mail-row-meta, .mail-row-meta > span { display: flex; align-items: center; gap: 6px; color: var(--text-dim); }
+.mail-files { display: grid; gap: 6px; margin-top: 16px; }
+.mail-file {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--bg-panel-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.mail-file-name { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mail-file small { font-size: var(--fs-xs); }
+.mail-file:not(:disabled):hover { background: var(--bg-hover); color: var(--accent); }
+.mail-file:disabled { cursor: default; }

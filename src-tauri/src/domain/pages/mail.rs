@@ -39,6 +39,7 @@ pub struct MailCursor {
     pub key: String,
     pub ids: std::collections::HashSet<String>,
     pub more: bool,
+    pub attachments: std::collections::HashMap<String, Vec<Attachment>>,
 }
 
 #[derive(Serialize)]
@@ -59,6 +60,53 @@ pub struct Inbox {
     pub partial: bool,
 }
 
+pub const MAX_ATTACHMENT: usize = 25 * 1024 * 1024;
+
+#[derive(Clone, Serialize)]
+pub struct Attachment {
+    pub id: String,
+    pub name: String,
+    pub size: Option<u64>,
+    pub oversized: bool,
+    #[serde(skip)]
+    pub reference: String,
+}
+
+#[derive(serde::Deserialize)]
+pub struct SaveAttachment {
+    pub session: String,
+    pub message: String,
+    pub attachment: String,
+}
+
+impl Attachment {
+    pub fn new(name: &str, reference: &str, size: Option<u64>) -> Self {
+        // The server can suggest only a leaf name, never a path. Remove
+        // controls and direction overrides that could disguise the extension.
+        let leaf = name.rsplit(['/', '\\']).next().unwrap_or_default();
+        let name: String = leaf
+            .chars()
+            .filter(|c| {
+                !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
+            .map(|c| if ":*?\"<>|".contains(c) { '_' } else { c })
+            .collect();
+        let name = name.trim_matches([' ', '.']);
+        let name = if name.is_empty() || name.len() > 240 {
+            "attachment"
+        } else {
+            name
+        };
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: name.into(),
+            size,
+            oversized: size.is_some_and(|n| n > MAX_ATTACHMENT as u64),
+            reference: reference.into(),
+        }
+    }
+}
+
 // A Sync Change may contain only a read flag. Omitted fields keep their values.
 #[derive(Default, Serialize)]
 pub struct Message {
@@ -77,6 +125,8 @@ pub struct Message {
     pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncated: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<Attachment>>,
 }
 
 pub trait MailSource {
@@ -91,6 +141,12 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Attachments larger than 25 MiB cannot be downloaded.")]
+    TooLarge,
+    #[error("The attachment could not be saved. Check the destination and try again.")]
+    Save,
+    #[error("Could not download the attachment. Refresh the folder and try again.")]
+    Download,
     #[error("Enable Exchange Mail in the Catalog.")]
     Disabled,
     #[error("The Exchange connection changed. Reopen Mail.")]
@@ -123,6 +179,9 @@ impl From<CalendarError> for MailError {
 impl UiText for MailError {
     fn code(&self) -> &'static str {
         match self {
+            Self::TooLarge => "mail.tooLarge",
+            Self::Save => "mail.save",
+            Self::Download => "mail.download",
             Self::Disabled => "mail.disabled",
             Self::Detached => "mail.detached",
             Self::Access => "mail.access",
@@ -137,6 +196,9 @@ impl UiText for MailError {
 impl MailError {
     pub fn ui_samples() -> Vec<Self> {
         vec![
+            Self::TooLarge,
+            Self::Save,
+            Self::Download,
             Self::Disabled,
             Self::Detached,
             Self::Access,

@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { useMail } from "../../../hooks/pages/useMail";
-import { folderOptions, senderParts, type MailMessage, type Period } from "../../../lib/pages/mail";
+import { attachmentSize, folderOptions, senderParts, type MailMessage, type Period } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { ArrowLeft, ChevronDown, CircleDot, FilePen, Folder, Inbox, RefreshCw, Search, Send, Trash2, X } from "../../icons";
+import { ArrowLeft, ChevronDown, CircleDot, Download, FilePen, FileText, Folder, Inbox, RefreshCw, Search, Send, Trash2, X } from "../../icons";
 import type { PageContext } from "../../pages";
 import { Dropdown } from "../../ui/Dropdown";
 import { InfoTip } from "../../ui/InfoTip";
@@ -21,7 +21,10 @@ function MessageRow({ message, mail, date }: { message: MailMessage; mail: Mail;
       onClick={() => mail.select(message.id)}>
       {!message.read && <span className="mail-dot" role="img" aria-label={t("ui.mail.unreadMessage")} />}
       <span className="mail-sender" title={contact}>{sender.name || t("ui.mail.noSender")}</span>
-      {message.received !== null && <time>{date.format(message.received)}</time>}
+      <span className="mail-row-meta">
+        {!!message.attachments?.length && <span role="img" aria-label={t("ui.mail.attachments")}><FileText size={13} /></span>}
+        {message.received !== null && <time>{date.format(message.received)}</time>}
+      </span>
       <span className="mail-subject">{message.subject || t("ui.mail.noSubject")}</span>
       {message.text && <span className="mail-preview">{message.text.slice(0, 240)}</span>}
     </button>
@@ -49,6 +52,21 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
         {message.received !== null && <time>{new Date(message.received).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</time>}
       </div>
       {message.recipient && <div className="mail-recipient">{t("ui.mail.to", { recipient: message.recipient })}</div>}
+      {!!message.attachments?.length && (
+        <section className="mail-files" aria-label={t("ui.mail.attachments")}>
+          {message.attachments.map((file) => (
+            <button type="button" className="mail-file" key={file.id} disabled={!!mail.pending || file.oversized}
+              onClick={() => void mail.saveAttachment(file.id)} aria-label={t("ui.mail.save", { name: file.name })}
+              title={file.oversized ? t("mail.tooLarge") : file.name}>
+              <FileText size={16} />
+              <span className="mail-file-name" dir="auto">{file.name}</span>
+              <small>{file.oversized ? t("ui.mail.limit") : mail.saving === file.id ? t("ui.mail.saving")
+                : mail.saved.includes(file.id) ? t("ui.mail.saved") : file.size !== null && attachmentSize(file.size, locale())}</small>
+              {!file.oversized && <Download size={15} />}
+            </button>
+          ))}
+        </section>
+      )}
       {message.truncated && <div className="mail-truncated">
         <span>{t("ui.mail.truncated")}</span>
         <button type="button" className="btn btn-ghost" disabled={!!mail.pending} onClick={mail.full}>

@@ -490,6 +490,31 @@ mod tests {
     }
 
     #[test]
+    fn attachment_is_bound_to_the_message_and_cancel_does_not_download() {
+        use crate::domain::pages::mail::{Attachment, SaveAttachment};
+        let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
+        c.connect(login(), true).unwrap();
+        let file = Attachment::new("notes.txt", "secret", Some(5));
+        let id = file.id.clone();
+        let mut cursor = MailCursor { session: "s".into(), ..Default::default() };
+        cursor.ids.insert("one".into());
+        cursor.attachments.insert("one".into(), vec![file]);
+        c.lock().mail_cursor = Some(cursor);
+        let request = |message: &str| SaveAttachment { session: "s".into(), message: message.into(), attachment: id.clone() };
+        let never = |_: &Account, _: &AtomicBool, _: &Attachment| panic!("unexpected fetch");
+        let no_write = |_: &std::path::Path, _: &[u8]| panic!("unexpected write");
+        assert!(c.save_attachment(true, request("other"), |_| panic!(), never, no_write).is_err());
+        assert!(!c.save_attachment(true, request("one"), |_| Ok(None), never, no_write).unwrap());
+        assert!(c.save_attachment(true, request("one"), |name| {
+            assert_eq!(name, "notes.txt");
+            Ok(Some("chosen".into()))
+        }, |_, _, _| {
+            c.disconnect().unwrap();
+            Ok(b"hello".to_vec())
+        }, no_write).is_err());
+    }
+
+    #[test]
     fn mail_requires_its_own_feature_and_drops_a_disconnected_accounts_reply() {
         use crate::domain::pages::mail::MailError;
         let open = || MailRequest::Open { folder: None, period: Default::default() };

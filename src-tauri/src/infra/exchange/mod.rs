@@ -1,5 +1,6 @@
 //! ActiveSync 14.1 read-only calendar adapter. A refresh updates a private snapshot.
 //! No request can create or change an item on Exchange.
+pub mod attachment;
 mod items;
 mod mail;
 mod policy;
@@ -24,6 +25,7 @@ fn transport<'a>(
     login: &'a crate::domain::pages::calendar::Login,
     device: &'a str,
     cancel: &'a AtomicBool,
+    response_limit: u64,
 ) -> Result<impl Fn(&str, &[u8], &str) -> Result<Vec<u8>> + 'a> {
     login.validate()?;
     let user = format!("{}\\{}", login.domain, login.login);
@@ -82,7 +84,7 @@ fn transport<'a>(
         response
             .body_mut()
             .with_config()
-            .limit(8_388_608)
+            .limit(response_limit)
             .read_to_vec()
             .map_err(|_| BAD)
     })
@@ -90,7 +92,7 @@ fn transport<'a>(
 
 impl CalendarSource for ActiveSync {
     fn refresh(&self, account: &mut Account, cancel: &AtomicBool) -> Result<()> {
-        let post = transport(&account.credentials, &account.device, cancel)?;
+        let post = transport(&account.credentials, &account.device, cancel, 8_388_608)?;
         // Only a new, explicitly approved connection negotiates policy.
         if account.policy_key.is_empty() {
             account.policy_key = policy::negotiate(&post)?;
