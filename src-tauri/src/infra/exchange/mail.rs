@@ -23,6 +23,9 @@ impl MailSource for ActiveSync {
         let post = transport(&account.credentials, &account.device, cancel, 8_388_608)?;
         let send = |cmd: &str, bytes: &[u8]| post(cmd, bytes, &account.policy_key);
         match request {
+            MailRequest::Move {
+                ids, destination, ..
+            } => move_items(&cursor.folder, destination, ids, send),
             MailRequest::Addresses { .. } => {
                 let mut b = HEADER.to_vec();
                 b.extend([0, 18, 0x45, 0x5d, 7, 1, 1]); // Settings/UserInformation/Get
@@ -36,6 +39,48 @@ impl MailSource for ActiveSync {
             MailRequest::More { .. } | MailRequest::Open { .. } => read(cursor, None, send),
         }
     }
+}
+
+fn move_items(
+    folder: &str,
+    destination: &str,
+    ids: &[String],
+    send: impl FnOnce(&str, &[u8]) -> Result<Vec<u8>>,
+) -> Result<Inbox> {
+    let mut b = HEADER.to_vec();
+    b.extend([0, 5, 0x45]); // Move:MoveItems
+    for id in ids {
+        b.push(0x46);
+        field(&mut b, 7, id);
+        field(&mut b, 8, folder);
+        field(&mut b, 9, destination);
+        b.push(1);
+    }
+    b.push(1);
+    let root = wbxml::decode(&send("MoveItems", &b)?)?;
+    if root.tag != 0x505 {
+        return Err(BAD);
+    }
+    let mut batch = Inbox::default();
+    // Results can arrive out of order. Only status 3 confirms a move.
+    for id in ids {
+        let mut responses = root
+            .children
+            .iter()
+            .filter(|n| n.tag == 0x50a && n.value(0x507).ok() == Some(id.as_str()));
+        if let Some(item) = responses.next() {
+            if responses.next().is_none()
+                && item.value(0x50b).ok() == Some("3")
+                && item.value(0x50c).is_ok()
+            {
+                batch.removed.push(id.clone());
+            }
+        }
+    }
+    if batch.removed.is_empty() {
+        return Err(BAD);
+    }
+    Ok(batch)
 }
 
 fn collect_addresses(node: &Node, addresses: &mut Vec<String>) {
@@ -300,6 +345,37 @@ pub(super) fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn move_only_removes_confirmed_source_ids() {
+        let ids = ["a".to_string(), "b".to_string(), "c".to_string()];
+        let result = move_items("in", "trash", &ids, |cmd, bytes| {
+            assert_eq!(cmd, "MoveItems");
+            let root = wbxml::decode(bytes)?;
+            assert_eq!(root.tag, 0x505);
+            assert_eq!(root.children.len(), 3);
+            for (item, id) in root.children.iter().zip(&ids) {
+                assert_eq!(item.tag, 0x506);
+                assert_eq!(item.value(0x507)?, id);
+                assert_eq!(item.value(0x508)?, "in");
+                assert_eq!(item.value(0x509)?, "trash");
+            }
+            let mut b = HEADER.to_vec();
+            b.extend([0, 5, 0x45]);
+            for (id, status) in [("b", "1"), ("other", "3"), ("a", "3")] {
+                b.push(0x4a);
+                field(&mut b, 7, id);
+                field(&mut b, 11, status);
+                field(&mut b, 12, "new-id");
+                b.push(1);
+            }
+            b.push(1);
+            Ok(b)
+        })
+        .unwrap();
+        assert_eq!(result.removed, ["a"]);
+        assert!(move_items("in", "trash", &ids, |_, _| Ok(vec![])).is_err());
+    }
+
     #[test]
     fn recipient_fields_and_account_aliases_stay_separate() {
         let mut b = HEADER.to_vec();

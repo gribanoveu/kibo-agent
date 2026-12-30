@@ -11,7 +11,7 @@ let fail = false;
 const listeners = new Set<() => void>();
 const snapshot: InboxSnapshot = {
   partial: true,
-  session: "test", folder: "in", folders: [{ id: "in", name: "Inbox", kind: 2, parent: null }, { id: "sent", name: "Sent", kind: 5, parent: null }],
+  session: "test", folder: "in", folders: [{ id: "in", name: "Inbox", kind: 2, parent: null }, { id: "trash", name: "Deleted Items", kind: 4, parent: null }, { id: "out", name: "Outbox", kind: 6, parent: null }, { id: "sent", name: "Sent", kind: 5, parent: null }],
   messages: [
     { id: "1", subject: "Planning", attachments: [
       { id: "a1", name: "notes.pdf", size: 800, oversized: false },
@@ -35,6 +35,11 @@ mock.module("@tauri-apps/api/core", () => ({
     reads++;
     const req = args.request;
     requests.push(req);
+    if (req.kind === "move") {
+      if (fail) throw { code: "mail.moveFailed" };
+      return { ...snapshot, session: req.session, folder: req.session === "trash-session" ? "trash" : "in",
+        messages: [], removed: req.ids.slice(0, 1) };
+    }
     if (req.kind === "addresses") return { addresses: ["me@org.com"] };
     if (req.kind === "setRead") {
       if (fail) throw { code: "mail.readStatus" };
@@ -42,6 +47,7 @@ mock.module("@tauri-apps/api/core", () => ({
     }
     if (req.kind === "body") return { ...snapshot, removed: [], messages: [{ id: req.id, text: "Full message", truncated: false }] };
     if (req.kind === "more") return { ...snapshot, partial: false, removed: ["2"], messages: [{ id: "1", read: true }, { id: "3", subject: "Older" }] };
+    if (req.folder === "trash") return { ...snapshot, folder: "trash", session: "trash-session", removed: [] };
     if (req.folder === "sent") return { ...snapshot, session: "new", folder: "sent", removed: [], messages: [
       { id: "1", sender: "Me", recipient: '"Ann" <ann@example.org>', subject: "Sent item" },
     ] };
@@ -248,4 +254,41 @@ test("forward starts empty, blocks invalid recipients, and preserves blind copie
   await screen.findByText("Message sent");
   expect(submissions[0]).toMatchObject({ to: ["test@org.com"], cc: [], bcc: ["other@org.com"], source: { forward: "1" },
     files: [{ name: "test.txt", data: "YWJj" }] });
+});
+
+test("trash moves on confirmation, keeps a rejected message, and offers a way back", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fail = true;
+  fireEvent.click(screen.getByLabelText("Move to Deleted Items"));
+  await screen.findByRole("alert");
+  expect(screen.getByRole("complementary")).toBeTruthy();
+  fail = false;
+  fireEvent.click(screen.getByLabelText("Move to Deleted Items"));
+  fireEvent.click(await screen.findByText("Open folder"));
+  expect(requests.at(-2)).toEqual({ kind: "move", session: "test", ids: ["1"], destination: "trash" });
+  fireEvent.click(await screen.findByText("Planning"));
+  expect(screen.queryByLabelText("Move to Deleted Items")).toBeNull();
+  fireEvent.click(screen.getByTitle("Move to folder"));
+  expect(screen.queryByRole("option", { name: "Outbox" })).toBeNull();
+  fireEvent.click(await screen.findByRole("option", { name: "Inbox" }));
+  await screen.findByText("Moved to Inbox — 1 of 1");
+  expect(requests.at(-1)).toEqual({ kind: "move", session: "trash-session", ids: ["1"], destination: "in" });
+});
+
+test("a partial bulk move only removes confirmed messages and keeps the rest checked", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("Select messages"));
+  fireEvent.click(screen.getByText("Planning"));
+  fireEvent.click(screen.getByText("Invoice"));
+  fireEvent.click(screen.getByLabelText("Move to Deleted Items"));
+  await screen.findByText("Moved to Deleted Items — 1 of 2");
+  expect(requests.at(-1)).toEqual({ kind: "move", session: "test", ids: ["1", "2"], destination: "trash" });
+  expect(screen.queryByText("Planning")).toBeNull();
+  expect(screen.getByRole("checkbox", { name: /Invoice/ }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(screen.getByLabelText("Stop selecting"));
+  expect(screen.queryByRole("checkbox")).toBeNull();
 });

@@ -27,6 +27,11 @@ pub enum MailRequest {
     Addresses {
         session: String,
     },
+    Move {
+        session: String,
+        ids: Vec<String>,
+        destination: String,
+    },
     SetRead {
         session: String,
         id: String,
@@ -47,8 +52,21 @@ pub struct MailCursor {
     pub period: Period,
     pub key: String,
     pub ids: std::collections::HashSet<String>,
+    pub destinations: std::collections::HashSet<String>,
     pub more: bool,
     pub attachments: std::collections::HashMap<String, Vec<Attachment>>,
+}
+
+impl MailCursor {
+    pub fn can_move(&self, ids: &[String], destination: &str) -> bool {
+        let mut unique = std::collections::HashSet::new();
+        !ids.is_empty()
+            && ids.len() <= 50
+            && self.destinations.contains(destination)
+            && ids
+                .iter()
+                .all(|id| self.ids.contains(id) && unique.insert(id))
+    }
 }
 
 #[derive(Serialize)]
@@ -155,6 +173,8 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Exchange did not confirm the move. Refresh the folder.")]
+    MoveFailed,
     #[error("Delivery is uncertain. Check Sent Items before retrying.")]
     Unconfirmed,
     #[error("Exchange rejected this message.")]
@@ -201,6 +221,7 @@ impl From<CalendarError> for MailError {
 impl UiText for MailError {
     fn code(&self) -> &'static str {
         match self {
+            Self::MoveFailed => "mail.moveFailed",
             Self::InvalidDraft => "mail.invalidDraft",
             Self::SendFailed => "mail.sendFailed",
             Self::Unconfirmed => "mail.unconfirmed",
@@ -222,6 +243,7 @@ impl UiText for MailError {
 impl MailError {
     pub fn ui_samples() -> Vec<Self> {
         vec![
+            Self::MoveFailed,
             Self::InvalidDraft,
             Self::SendFailed,
             Self::Unconfirmed,

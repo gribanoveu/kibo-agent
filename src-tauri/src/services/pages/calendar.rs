@@ -476,6 +476,45 @@ mod tests {
     }
 
     #[test]
+    fn moves_are_bound_to_current_folder_and_consume_message_ids() {
+        use crate::domain::pages::mail::MailFolder;
+        struct Moving;
+        impl MailSource for Moving {
+            fn execute(&self, _: &Account, _: &AtomicBool, cursor: &mut MailCursor, request: &MailRequest) -> Result<Inbox> {
+                match request {
+                    MailRequest::Open { .. } => {
+                        cursor.folder = "in".into();
+                        cursor.ids.insert("m".into());
+                        let folders = [("in", 2), ("trash", 4), ("out", 6)].into_iter().map(|(id, kind)|
+                            MailFolder { id: id.into(), name: id.into(), parent: None, kind }).collect();
+                        Ok(Inbox { folders, ..Default::default() })
+                    }
+                    MailRequest::Move { ids, destination, .. } => {
+                        assert_eq!(destination, "trash");
+                        assert_eq!(ids, &["m"]);
+                        Ok(Inbox { removed: ids.clone(), ..Default::default() })
+                    }
+                    _ => panic!("unexpected request"),
+                }
+            }
+        }
+        let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
+        c.connect(login(), true).unwrap();
+        let session = c.mail_inbox(&Moving, true, MailRequest::Open { folder: None, period: Default::default() }).unwrap().session;
+        let submit = |session: &str, ids: &[&str], destination: &str| c.mail_inbox(&Moving,true,MailRequest::Move {
+            session: session.into(), ids: ids.iter().map(|s| s.to_string()).collect(), destination: destination.into(),
+        });
+        for dest in ["in","unknown","out"] {
+            assert!(submit(&session,&["m"],dest).is_err());
+        }
+        assert!(submit("stale",&["m"],"trash").is_err());
+        assert!(submit(&session,&["m","m"],"trash").is_err());
+        assert!(submit(&session,&["m","unknown"],"trash").is_err());
+        assert!(submit(&session,&["m"],"trash").is_ok());
+        assert!(submit(&session,&["m"],"trash").is_err());
+    }
+
+    #[test]
     fn submission_requires_the_current_session_and_a_known_source() {
         let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
         c.connect(login(), true).unwrap();

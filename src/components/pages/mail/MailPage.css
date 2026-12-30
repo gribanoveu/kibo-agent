@@ -141,3 +141,11 @@
 .mail-file:disabled { cursor: default; }
 .mail-author { border: 0; padding: 0; background: transparent; cursor: pointer; font: inherit; text-align: left; }
 .mail-author:hover strong { color: var(--accent); }
+.mail-move { display: flex; align-items: center; gap: 2px; flex: none; }
+.mail-count { margin-right: auto; font-size: var(--fs-sm); color: var(--text); }
+.mail-row[role="checkbox"] { grid-template-columns: 19px minmax(0, 1fr) auto; }
+.mail-row[role="checkbox"] .mail-dot { display: none; }
+.mail-row[aria-checked="true"] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.mail-check { grid-row: 1 / 3; color: var(--text-dim); }
+.mail-row[aria-checked="true"] .mail-check { color: var(--accent); }
+.mail-row:disabled { opacity: 0.6; cursor: default; }

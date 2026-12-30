@@ -58,6 +58,16 @@ impl Calendar {
                     session: uuid::Uuid::new_v4().to_string(),
                     ..Default::default()
                 },
+                MailRequest::Move {
+                    session,
+                    ids,
+                    destination,
+                } => state
+                    .mail_cursor
+                    .as_ref()
+                    .filter(|c| &c.session == session && c.can_move(ids, destination))
+                    .cloned()
+                    .ok_or(MailError::MoveFailed)?,
                 MailRequest::Addresses { session } => state
                     .mail_cursor
                     .as_ref()
@@ -94,6 +104,9 @@ impl Calendar {
             source
                 .execute(&account, &token, &mut cursor, &request)
                 .map_err(|error| match (&request, MailError::from(error)) {
+                    (MailRequest::Move { .. }, MailError::Protocol | MailError::Network) => {
+                        MailError::MoveFailed
+                    }
                     (MailRequest::SetRead { .. }, MailError::Protocol | MailError::Network) => {
                         MailError::ReadStatus
                     }
@@ -109,7 +122,17 @@ impl Calendar {
             return Err(MailError::Access);
         }
         let mut batch = result?;
+        if matches!(request, MailRequest::Open { .. }) {
+            // Moving into Outbox could queue a delivery.
+            cursor.destinations = batch
+                .folders
+                .iter()
+                .filter(|f| f.id != cursor.folder && f.kind != 6)
+                .map(|f| f.id.clone())
+                .collect();
+        }
         for id in &batch.removed {
+            cursor.ids.remove(id);
             cursor.attachments.remove(id);
         }
         for message in &batch.messages {

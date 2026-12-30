@@ -22,6 +22,7 @@ export type MailFolder = { id: string; name: string; kind: number; parent: strin
 export type Period = "week" | "month" | "all";
 export type MailRequest =
   | { kind: "open"; folder: string | null; period: Period }
+  | { kind: "move"; session: string; ids: string[]; destination: string }
   | { kind: "addresses"; session: string }
   | { kind: "more"; session: string }
   | { kind: "setRead"; session: string; id: string; read: boolean }

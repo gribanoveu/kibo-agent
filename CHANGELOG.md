@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 Move up to 50 Exchange messages between folders or to Deleted Items and restore them from there.
+
 - 2026-12-30 Compose, reply, reply all and forward Exchange mail with attachments. Search long recipient lists and reply to a single participant.
 
 - 2026-12-30 Mark Exchange messages as read or unread from the message header.

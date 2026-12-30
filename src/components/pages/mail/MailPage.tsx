@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useMail } from "../../../hooks/pages/useMail";
 import { attachmentSize, folderOptions, senderParts, type MailMessage, type Period } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { ArrowLeft, ChevronDown, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, Inbox, RefreshCw, Search, Send, Trash2, X } from "../../icons";
+import { ArrowLeft, ChevronDown, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, ListChecks, Square, Inbox, RefreshCw, Search, Send, Trash2, X } from "../../icons";
 import type { PageContext } from "../../pages";
 import { Dropdown } from "../../ui/Dropdown";
 import { InfoTip } from "../../ui/InfoTip";
@@ -19,9 +19,13 @@ function MessageRow({ message, mail, date }: { message: MailMessage; mail: Mail;
   const t = useT();
   const contact = mail.outgoing && message.recipient ? message.recipient : message.sender;
   const sender = mail.outgoing ? recipients(contact)[0] : senderParts(contact);
+  const checked = mail.checked?.includes(message.id);
   return (
-    <button type="button" className="mail-row" aria-expanded={message.id === mail.selected?.id}
-      onClick={() => mail.select(message.id)}>
+    <button type="button" className="mail-row" aria-expanded={mail.checked ? undefined : message.id === mail.selected?.id}
+      role={mail.checked ? "checkbox" : undefined} aria-checked={checked}
+      disabled={!!mail.checked && (!!mail.pending || (!checked && mail.checked.length >= 50))}
+      onClick={() => mail.toggle(message.id)}>
+      {mail.checked && <span className="mail-check">{checked ? <CircleCheck size={15} /> : <Square size={15} />}</span>}
       {!message.read && <span className="mail-dot" role="img" aria-label={t("ui.mail.unreadMessage")} />}
       <span className="mail-sender" title={sender?.address || sender?.name}>{sender?.name || t("ui.mail.noSender")}</span>
       <span className="mail-row-meta">
@@ -32,6 +36,17 @@ function MessageRow({ message, mail, date }: { message: MailMessage; mail: Mail;
       {message.text && <span className="mail-preview">{message.text.slice(0, 240)}</span>}
     </button>
   );
+}
+
+function MoveActions({ mail }: { mail: Mail }) {
+  const t = useT();
+  const locked = mail.locked || mail.checked?.length === 0;
+  return <div className="mail-move">
+    {!!mail.destinations.length && <Dropdown below right label={<span role="img" aria-label={t("ui.mail.move")}><FolderInput size={15} /></span>} title={t("ui.mail.move")}
+      heading={t("ui.mail.move")} options={mail.destinations} value="" locked={locked} onPick={mail.move} />}
+    {mail.trash && <button type="button" className="iconbtn" title={t("ui.mail.trash")} aria-label={t("ui.mail.trash")}
+      disabled={locked} onClick={() => mail.trash && mail.move(mail.trash.value)}><Trash2 size={15} /></button>}
+  </div>;
 }
 
 function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
@@ -51,6 +66,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
           <ArrowLeft size={16} />
         </button>
         <h2>{title}</h2>
+        <MoveActions mail={mail} />
         <button type="button" className="iconbtn" title={action} aria-label={action}
           disabled={mail.compose.busy || !!mail.pending} onClick={() => mail.setRead(!message.read)}>
           {message.read ? <CircleDot size={16} /> : <CircleCheck size={16} />}
@@ -105,7 +121,7 @@ export function MailPage({ openPage }: Pick<PageContext, "openPage">) {
   const t = useT();
   const mail = useMail();
   const { selected, connected, pending, error, compose } = mail;
-  const locked = !!pending || !!compose.draft || compose.busy;
+  const { locked, checked, moved, target } = mail;
   const composeLabel = t(compose.draft ? "ui.mail.draft" : "ui.mail.compose");
   const folders = useMemo(() => folderOptions(mail.folders).map((folder) => {
     const Icon = folderIcon(folder.kind);
@@ -130,15 +146,15 @@ export function MailPage({ openPage }: Pick<PageContext, "openPage">) {
         </button>
         <label className="mail-search">
           <Search size={14} />
-          <input value={mail.query} onChange={(e) => mail.setQuery(e.target.value)}
+          <input disabled={pending === "move"} value={mail.query} onChange={(e) => mail.setQuery(e.target.value)}
             aria-label={t("ui.mail.search")} placeholder={t("ui.mail.search")} />
           {mail.query && <button type="button" className="iconbtn" aria-label={t("ui.mail.clear")} onClick={() => mail.setQuery("")}><X size={13} /></button>}
         </label>
         <Dropdown below right label={periods.find((p) => p.value === mail.period)?.label}
-          title={t("ui.mail.range")} options={periods} value={mail.period} locked={locked}
+          title={t("ui.mail.range")} options={periods} value={mail.period} locked={locked || !!checked}
           onPick={(value) => mail.open(undefined, value as Period)} />
         <button type="button" className="iconbtn" title={t("ui.mail.refresh")} aria-label={t("ui.mail.refresh")}
-          disabled={locked} onClick={() => mail.open()}><RefreshCw size={15} /></button>
+          disabled={locked || !!checked} onClick={() => mail.open()}><RefreshCw size={15} /></button>
       </>}
     </div>
   );
@@ -148,6 +164,11 @@ export function MailPage({ openPage }: Pick<PageContext, "openPage">) {
       {compose.sent && <div className="mail-actions mail-note" role="status">{t("ui.mail.sent")}
         <button className="iconbtn" type="button" aria-label={t("ui.common.close")} onClick={compose.dismiss}><X size={14} /></button>
       </div>}
+      {moved && target && <div className="mail-actions mail-note" role="status">
+        {t("ui.mail.moved", { n: moved.count, total: moved.total, folder: target.label })}
+        <button type="button" className="btn btn-ghost" disabled={locked} onClick={() => mail.open(target.value)}>{t("ui.mail.openTarget")}</button>
+        <button type="button" className="iconbtn" aria-label={t("ui.common.close")} onClick={mail.dismissMove}><X size={14} /></button>
+      </div>}
       {error && <p role="alert" className="mail-error">{error}</p>}
       {connected === null && !error && <p role="status" className="mail-note">{t("ui.mail.loading")}</p>}
       {connected === false && <PageEmpty icon={Inbox} action={
@@ -156,13 +177,21 @@ export function MailPage({ openPage }: Pick<PageContext, "openPage">) {
       {connected && <div className={`mail-layout${selected ? " reading" : ""}`}>
         <section className="mail-list">
           <div className="mail-list-head">
-            <div className="mail-picker">
-              <Dropdown below label={<span>{active?.label ?? t("ui.mail.inbox")}</span>} title={t("ui.mail.folders")}
-                options={folders} value={mail.folder ?? ""} locked={locked} onPick={(id) => mail.open(id)} />
-            </div>
-            <button type="button" className="btn btn-ghost" aria-pressed={mail.unread} onClick={() => mail.setUnread(!mail.unread)}>
-              <CircleDot size={13} />{t("ui.mail.unread")}
-            </button>
+            {checked ? <>
+              <span className="mail-count">{t("ui.mail.selected", { n: checked.length })}</span>
+              <MoveActions mail={mail} />
+            </> : <>
+              <div className="mail-picker">
+                <Dropdown below label={<span>{active?.label ?? t("ui.mail.inbox")}</span>} title={t("ui.mail.folders")}
+                  options={folders} value={mail.folder ?? ""} locked={locked} onPick={(id) => mail.open(id)} />
+              </div>
+              <button type="button" className="btn btn-ghost" aria-pressed={mail.unread} onClick={() => mail.setUnread(!mail.unread)}>
+                <CircleDot size={13} />{t("ui.mail.unread")}
+              </button>
+            </>}
+            <button type="button" className="iconbtn" aria-label={t(checked ? "ui.mail.stopSelecting" : "ui.mail.select")}
+              title={t(checked ? "ui.mail.stopSelecting" : "ui.mail.select")} disabled={locked || (!checked && !mail.rows.length)}
+              onClick={mail.selectMany}>{checked ? <X size={14} /> : <ListChecks size={15} />}</button>
           </div>
           <div className="mail-rows" key={mail.folder + mail.period}>
             {pending === "open" && <p className="mail-note" role="status">{t("ui.mail.loading")}</p>}
@@ -170,13 +199,13 @@ export function MailPage({ openPage }: Pick<PageContext, "openPage">) {
               {t(mail.empty ? "ui.mail.empty" : "ui.mail.noMatches")}
             </PageEmpty>}
             {mail.rows.map((message) => <MessageRow key={message.id} message={message} mail={mail} date={date} />)}
-            {mail.partial && <button type="button" className="btn btn-ghost mail-more" disabled={locked} onClick={mail.more}>
+            {mail.partial && !checked && <button type="button" className="btn btn-ghost mail-more" disabled={locked} onClick={mail.more}>
               <ChevronDown size={14} />{t(pending === "more" ? "ui.mail.loading" : "ui.mail.more")}
             </button>}
           </div>
         </section>
         {selected ? <Reader key={selected.id} message={selected} mail={mail} /> :
-          <div className="mail-placeholder"><Inbox size={30} />{t("ui.mail.choose")}</div>}
+          <div className="mail-placeholder"><Inbox size={30} />{t(checked ? "ui.mail.selectHint" : "ui.mail.choose")}</div>}
       </div>}
     </Page>
   );

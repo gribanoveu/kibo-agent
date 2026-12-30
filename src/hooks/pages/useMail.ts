@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { mailConnected, mailInbox, mailSaveAttachment, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
+import { folderOptions, mailConnected, mailInbox, mailSaveAttachment, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
 import { onCalendarChanged } from "../../lib/pages/meetings/calendar";
 import { errorText } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
@@ -16,6 +16,8 @@ export function useMail() {
   const [saved, setSaved] = useState<string[]>([]);
   const [period, setPeriod] = useState<Period>("week");
   const [selected, select] = useState<string>();
+  const [checked, setChecked] = useState<string[]>();
+  const [moved, setMoved] = useState<{ destination: string; count: number; total: number }>();
   const [query, setQuery] = useState("");
   const [unread, setUnread] = useState(false);
   const compose = useMailCompose(connected ? snapshot?.session : undefined);
@@ -25,13 +27,21 @@ export function useMail() {
     const current = ++generation.current;
     setError(undefined);
     setPending(action.kind);
+    if (action.kind === "move") setMoved(undefined);
     try {
       const batch = await mailInbox(action);
       if (current !== generation.current) return;
       setSnapshot((previous) => mergeMail(previous, batch));
       if (action.kind === "open") {
+        setChecked(undefined);
+        setMoved(undefined);
         setPeriod(action.period);
         setSaved([]);
+      }
+      if (action.kind === "move") {
+        setMoved({ destination: action.destination, count: batch.removed.length, total: action.ids.length });
+        setChecked((current) => current && current.length > batch.removed.length
+          ? current.filter((id) => !batch.removed.includes(id)) : undefined);
       }
       select((id) => id && (batch.removed.includes(id) ||
         (action.kind === "open" && !batch.messages.some((m) => m.id === id))) ? undefined : id);
@@ -47,6 +57,8 @@ export function useMail() {
     if (connected) void request({ kind: "open", folder: null, period: "week" });
     else {
       setSnapshot(undefined);
+      setChecked(undefined);
+      setMoved(undefined);
       setSaved([]);
       setSaving(undefined);
       select(undefined);
@@ -59,13 +71,13 @@ export function useMail() {
   }, [connected, request]);
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selected && !checked) return;
     const close = (e: KeyboardEvent) => {
-      if (matches(e, "close") && !e.defaultPrevented && !document.querySelector('[role="listbox"],[role="dialog"]')) select(undefined);
+      if (matches(e, "close") && !e.defaultPrevented && !document.querySelector('[role="listbox"],[role="dialog"]')) { select(undefined); setChecked(undefined); }
     };
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);
-  }, [selected]);
+  }, [selected, checked]);
 
   const rows = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
@@ -74,6 +86,24 @@ export function useMail() {
         .some((value) => value.toLocaleLowerCase().includes(term))),
     ) ?? [];
   }, [snapshot, query, unread]);
+
+  const destinations = useMemo(() => folderOptions(snapshot?.folders ?? [])
+    .filter((f) => f.value !== snapshot?.folder && f.kind !== 6), [snapshot?.folder, snapshot?.folders]);
+  const trash = destinations.find((f) => f.kind === 4);
+  const target = destinations.find((f) => f.value === moved?.destination);
+  const locked = !!pending || !!compose.draft || compose.busy;
+  const ids = checked ?? (selected ? [selected] : []);
+  function move(destination: string) {
+    if (!snapshot || locked || !ids.length || !destinations.some((f) => f.value === destination)) return;
+    void request({ kind: "move", session: snapshot.session, destination, ids });
+  }
+
+  function toggle(id: string) {
+    if (!checked) return select(id);
+    if (pending) return;
+    if (checked.includes(id)) setChecked(checked.filter((item) => item !== id));
+    else if (checked.length < 50) setChecked([...checked, id]);
+  }
 
   async function saveAttachment(id: string) {
     if (!snapshot || !selected || pending) return;
@@ -106,9 +136,13 @@ export function useMail() {
   }
 
   return {
-    compose, canCompose: !!snapshot && !pending && !compose.busy,
+    compose, canCompose: !!snapshot && !pending && !compose.busy && !checked,
+    checked, toggle, locked, destinations, trash, moved, target, move,
+    dismissMove: () => setMoved(undefined),
+    selectMany: () => { select(undefined); setChecked(checked ? undefined : []); },
     saveAttachment, saving, saved,
-    connected, pending, error: connection.error ?? error, query, setQuery, unread, setUnread, period,
+    connected, pending, error: connection.error ?? error, query, setQuery: (value: string) => { setChecked(undefined); setQuery(value); },
+    unread, setUnread, period,
     rows, selected: connected ? rows.find((m) => m.id === selected) : undefined, select,
     outgoing: [3, 5, 6].includes(snapshot?.folders.find((f) => f.id === snapshot.folder)?.kind ?? 0),
     folders: snapshot?.folders ?? [], folder: snapshot?.folder, partial: snapshot?.partial, empty: !snapshot?.messages.length,
