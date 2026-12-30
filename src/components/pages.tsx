@@ -70,8 +70,8 @@ export type PageDef = {
 export const PAGES = [
   { id: "catalog", label: "ui.page.catalog", title: "ui.page.catalog.title", icon: Store, dock: false, Component: CatalogPage },
   { id: "board", label: "ui.page.board", title: "ui.page.board.title", icon: SquareKanban, dock: false, feature: "board", Component: BoardPage },
-  { id: "meetings", label: "ui.page.meetings", title: "ui.page.meetings.title", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
   { id: "mail", label: "ui.page.mail", title: "ui.page.mail.title", icon: Inbox, dock: false, feature: "mail", Component: MailPage },
+  { id: "meetings", label: "ui.page.meetings", title: "ui.page.meetings.title", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
   { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", group: "tools", Component: HttpPage },
   { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: MongoIcon, dock: false, feature: "mongodb", group: "tools", keep: true, Component: MongoPage },
   { id: "kafka", label: "ui.page.kafka", title: "ui.page.kafka.title", icon: Radio, dock: false, feature: "kafka", group: "tools", Component: KafkaPage },

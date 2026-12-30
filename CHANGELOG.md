@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 2026-12-30 Switch Exchange folders above the message list and read mail in two columns on wide screens.
+- 2026-12-30 Open Mail above Meetings in the sidebar and switch folders above the two-column mail view.
 
 - 2026-12-30 View Exchange mail attachments and save individual files up to 25 MiB.
 
