@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-30 Use one Record button and turn the microphone on during a scheduled recording from Meetings or the macOS menu bar without starting a new file.
 - 2026-12-30 Play recorded fragments and open transcripts from Exchange events. Automatic transcription waits for busy jobs and resumes after restarting Kibo.
 
 - 2026-12-30 Enable background recording of Exchange meetings with system audio only, receive notifications and stop from the window or the macOS menu bar.

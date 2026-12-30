@@ -161,9 +161,9 @@ export function hearLevels(now: Recording | null, event: { id: string; seconds: 
 export const callSilent = (r: Recording) => r.micHeard && r.seconds - r.callHeardAt >= CALL_SILENCE_SECONDS;
 
 /** Your microphone written as silence in the recording from now on, or heard again. */
-export async function meetingRecordMute(on: boolean): Promise<void> {
+export async function meetingRecordMute(id: string, on: boolean): Promise<void> {
   requireBackend();
-  return invoke("meeting_record_mute", { on });
+  return invoke("meeting_record_mute", { id, on });
 }
 
 /** What runs now (`domain::pages::meeting::JobState`): a recording being processed, notes written again, or a document. */

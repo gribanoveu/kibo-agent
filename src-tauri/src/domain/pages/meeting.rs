@@ -180,8 +180,8 @@ pub enum MeetingError {
     AlreadyRecording,
     #[error("nothing is being recorded")]
     NotRecording,
-    #[error("microphone unavailable during system-only recording")]
-    SystemOnly,
+    #[error("allow microphone access to enable it")]
+    MicAccess,
     #[error("allow system audio capture before recording")]
     CallAccess,
     #[error("this call is still being recorded — stop it first")]
@@ -217,7 +217,7 @@ impl UiText for MeetingError {
             Self::NoDevice(_) => "meeting.no_device",
             Self::Device(_) => "meeting.device",
             Self::AlreadyRecording => "meeting.already_recording",
-            Self::SystemOnly => "meeting.system_only",
+            Self::MicAccess => "meeting.mic_access",
             Self::CallAccess => "meeting.call_access",
             Self::NotRecording => "meeting.not_recording",
             Self::StillRecording => "meeting.still_recording",
@@ -245,7 +245,7 @@ impl UiText for MeetingError {
             | Self::InUse
             | Self::Off
             | Self::AlreadyRecording
-            | Self::SystemOnly
+            | Self::MicAccess
             | Self::CallAccess
             | Self::NotRecording
             | Self::StillRecording
@@ -281,7 +281,7 @@ impl MeetingError {
             Self::NoDevice("microphone"),
             Self::Device("the stream ended".into()),
             Self::AlreadyRecording,
-            Self::SystemOnly,
+            Self::MicAccess,
             Self::CallAccess,
             Self::NotRecording,
             Self::StillRecording,

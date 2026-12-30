@@ -133,10 +133,15 @@ pub(crate) async fn record_stop<R: Runtime>(app: &AppHandle<R>, notes: Arc<Meeti
     blocking(move || notes.stop_requested(&driver, id, &sink).map_err(super::calendar::schedule_error)).await
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn microphone_failed<R: Runtime>(app: &AppHandle<R>) {
+    let _ = super::schedule_notifications::send(app, "meeting.mic_switch");
+}
+
 /// Your microphone written as silence (`muted`) in the recording, or heard
 /// again — from the Meetings page or the menu bar item.
-pub(crate) async fn record_mute<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>, muted: bool) -> Result<(), UiError> {
-    blocking(move || notes.record_mute(muted)).await?;
+pub(crate) async fn record_mute<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>, id: String, muted: bool) -> Result<(), UiError> {
+    blocking(move || notes.record_mute(&id, muted)).await?;
     // The menu bar item follows the microphone.
     #[cfg(target_os = "macos")]
     let _ = crate::tray::rebuild(app);
@@ -154,8 +159,8 @@ pub async fn meeting_record_start<R: Runtime>(app: AppHandle<R>, notes: State<'_
 
 /// Your microphone written as silence in the recording from now on, or heard again.
 #[tauri::command]
-pub async fn meeting_record_mute<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>, on: bool) -> Result<(), UiError> {
-    record_mute(&app, notes.inner().clone(), on).await
+pub async fn meeting_record_mute<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>, id: String, on: bool) -> Result<(), UiError> {
+    record_mute(&app, notes.inner().clone(), id, on).await
 }
 
 /// The call being recorded now, if one is — for the page opened while it records.

@@ -278,6 +278,17 @@
   flex-direction: column;
   gap: 5px;
 }
+@container (max-width: 580px) {
+  .meetings-recorder {
+    flex-wrap: wrap;
+  }
+  .meetings-recorder-body {
+    flex: 1 0 calc(100% - 44px);
+  }
+  .meetings-recorder .btn {
+    flex: 1 1 auto;
+  }
+}
 /* A grid of two columns, so the meters start their bars at one line whatever
    their labels are called: a fixed 36px held "You" and overflowed "Собеседник",
    which ran into the bar beside it. The label carries the muted word, which is

@@ -68,6 +68,7 @@ export function useMeetings(first?: string) {
   // Recordings stopped here: a level event about one that lands after the stop is late, not a new recording.
   const stoppedIds = useRef(new Set<string>());
   // A Record or Stop on its way: a second click is not a second call.
+  const [changingMic, setChangingMic] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
   const stopping = useRef(false);
   // The job's meeting as the listener sees it, without re-subscribing per event.
@@ -248,11 +249,17 @@ export function useMeetings(first?: string) {
   };
 
   const mute = async (on: boolean) => {
+    const id = recording?.id;
+    if (!id || changingMic === id) return;
+    setChangingMic(id);
+    setError(null);
     try {
-      await meetingRecordMute(on);
-      setRecording((now) => now && { ...now, muted: on });
+      await meetingRecordMute(id, on);
+      setRecording((now) => now?.id === id ? { ...now, muted: on } : now);
     } catch (e) {
-      setError(errorText(e));
+      if (!stoppedIds.current.has(id)) setError(errorText(e));
+    } finally {
+      setChangingMic((current) => current === id ? null : current);
     }
   };
 
@@ -345,6 +352,7 @@ export function useMeetings(first?: string) {
     recordings,
     recording,
     switching,
+    changingMic: changingMic === recording?.id,
     queued: [...queued, ...recordings.filter((r) => r.queued).map((r) => r.id)],
     transcribing: transcribing ?? (job?.kind === "process" ? job.id : null) ?? null,
     autoProcess,

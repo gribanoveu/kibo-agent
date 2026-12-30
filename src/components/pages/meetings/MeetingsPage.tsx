@@ -105,9 +105,6 @@ export function MeetingsPage({ item }: PageContext) {
   const wav = meetings.recordings.find((r) => r.id === previewId);
   const previewPlayer = usePlayer(wav ? recordingUrl(wav.id) : null);
   const access = useRecordingAccess();
-  const [confirmSystem, setConfirmSystem] = useState(false);
-  const systemOnly = meetings.recording?.mode === "systemOnly";
-  const canStartSystem = access.systemReady && !meetings.recording && !meetings.switching;
 
   const bar = (
     <div className="meetings-head">
@@ -123,14 +120,14 @@ export function MeetingsPage({ item }: PageContext) {
             type="button"
             className="btn btn-primary meetings-record"
             disabled={meetings.recording !== null || meetings.switching || !access.ready}
-            title={access.ready ? t("ui.meet.record.hint") : t("ui.meet.record.hint.blocked")}
-            onClick={() => void meetings.record("both")}
+            title={t(!access.ready ? "ui.meet.record.hint.blocked" : access.startMuted ? "ui.meet.record.hint.muted" : "ui.meet.record.hint")}
+            onClick={() => void meetings.record(access.startMuted ? "systemOnly" : "both")}
           >
             <Mic size={14} />
             {t("ui.meet.record")}
           </button>
         )}
-        {!openId && !systemOnly && (
+        {!openId && (
           <RecordingOptions
             autoProcess={meetings.autoProcess}
             denoise={meetings.denoise}
@@ -141,12 +138,6 @@ export function MeetingsPage({ item }: PageContext) {
             onOpen={meetings.readMicrophones}
             onMicrophone={(id) => void meetings.pickMicrophone(id)}
           />
-        )}
-        {!openId && !meetings.recording && (
-          <button type="button" className="btn btn-ghost" disabled={!canStartSystem} onClick={() => setConfirmSystem(true)}>
-            <Volume2 size={14} />
-            {t("ui.meet.systemOnly")}
-          </button>
         )}
         {!openId && (
           <button type="button" className="btn btn-ghost" disabled={job !== null} onClick={() => void meetings.importRecording()}>
@@ -173,12 +164,13 @@ export function MeetingsPage({ item }: PageContext) {
     <Page title={t("ui.meet.title")} bar={bar} sheet={panel}>
       <div className={openId === null ? "meetings-body listing" : "meetings-body"}>
         {openId && <audio {...player.audio} />}
-        {!openId && !systemOnly && access.access && <AccessNotes access={access.access} onAllow={(source) => void access.allow(source)} />}
+        {!openId && access.access && <AccessNotes access={access.access} onAllow={(source) => void access.allow(source)} />}
         {access.error && <ErrorNote className="meetings-error" message={access.error} onClose={access.clearError} />}
         {meetings.recording && (
           <RecorderCard
             recording={meetings.recording}
             stopping={meetings.switching}
+            changingMic={meetings.changingMic}
             onMute={(on) => void meetings.mute(on)}
             onStop={() => {
               // The call just recorded is today's: a day picked in the past would hide it.
@@ -245,26 +237,6 @@ export function MeetingsPage({ item }: PageContext) {
           <PlayerBar player={previewPlayer} seconds={wav.seconds} />
         </Modal>
       )}
-      <Modal
-        open={confirmSystem}
-        title={t("ui.meet.systemOnly")}
-        onClose={() => setConfirmSystem(false)}
-        footer={
-          <>
-            <button type="button" className="btn btn-ghost" onClick={() => setConfirmSystem(false)}>
-              {t("ui.common.cancel")}
-            </button>
-            <button type="button" className="btn btn-primary" disabled={!canStartSystem} onClick={() => {
-              setConfirmSystem(false);
-              void meetings.record("systemOnly");
-            }}>
-              {t("ui.meet.systemStart")}
-            </button>
-          </>
-        }
-      >
-        <p className="meetings-confirm text-scale">{t("ui.meet.systemNote")}</p>
-      </Modal>
       <Modal
         title={t("ui.meet.delete.title", {
           name: deleting?.recording ? recordedTitle() : (deleting?.title ?? ""),
@@ -433,11 +405,13 @@ const recordedTitle = () => t("ui.meet.recorded");
 function RecorderCard({
   recording,
   stopping,
+  changingMic,
   onMute,
   onStop,
 }: {
   recording: Recording;
   stopping: boolean;
+  changingMic: boolean;
   onMute: (on: boolean) => void;
   onStop: () => void;
 }) {
@@ -446,11 +420,11 @@ function RecorderCard({
       <span className="meetings-recorder-dot" aria-hidden />
       <div className="meetings-recorder-body">
         <div className="meetings-job-head">
-          <span className="meetings-job-title">{t(recording.mode === "systemOnly" ? "ui.meet.systemOnly" : "ui.meet.recording")}</span>
+          <span className="meetings-job-title">{t("ui.meet.recording")}</span>
           <span className="meetings-recorder-time">{clock(recording.seconds)}</span>
         </div>
         <div className="meetings-meters">
-          {recording.mode !== "systemOnly" && <Meter label={t("ui.meet.meter.you")} level={recording.mic} muted={recording.muted} />}
+          <Meter label={t("ui.meet.meter.you")} level={recording.mic} muted={recording.muted} />
           <Meter label={t("ui.meet.meter.call")} level={recording.call} />
         </div>
         {/* Windows' loopback asks no leave: a call silent there is a quiet one. */}
@@ -458,18 +432,17 @@ function RecorderCard({
           <p className="meetings-recorder-hint">{t("ui.meet.call.silent")}</p>
         )}
       </div>
-      {recording.mode !== "systemOnly" && (
-        <button
-          type="button"
-          className="btn btn-ghost meetings-mute"
-          aria-pressed={recording.muted}
-          title={recording.muted ? t("ui.meet.mute.hint") : t("ui.meet.unmute.hint")}
-          onClick={() => onMute(!recording.muted)}
-        >
-          {recording.muted ? <MicOff size={12} /> : <Mic size={12} />}
-          {recording.muted ? t("ui.meet.unmute") : t("ui.meet.mute")}
-        </button>
-      )}
+      <button
+        type="button"
+        className="btn btn-ghost meetings-mute"
+        disabled={stopping || changingMic}
+        aria-pressed={recording.muted}
+        title={t(recording.muted ? "ui.meet.mute.hint" : "ui.meet.unmute.hint")}
+        onClick={() => onMute(!recording.muted)}
+      >
+        {recording.muted ? <MicOff size={12} /> : <Mic size={12} />}
+        {t(recording.muted ? "ui.meet.unmute" : "ui.meet.mute")}
+      </button>
       <button type="button" className="btn btn-ghost" disabled={stopping} onClick={onStop}>
         <Square size={12} />
         {t("ui.meet.stop_recording")}

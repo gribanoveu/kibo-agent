@@ -52,7 +52,7 @@ function CalendarDialog({ close }: { close: () => void }) {
               <Switch label={t("ui.calendar.auto")} on={day.automatic} onChange={c.toggleAuto} />
               {t("ui.calendar.auto")}
             </label>
-            {day.automatic && <small>{t("ui.meet.systemOnly")}</small>}
+            {day.automatic && <small>{t("ui.meet.startMuted")}</small>}
             {day.paused && <p>{t("ui.calendar.paused")}</p>}
             {day.active && <p>{t("ui.calendar.until", { time: time.format(day.active.deadline) })}</p>}
             {c.confirmAuto && !day.automatic && (

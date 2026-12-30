@@ -5,12 +5,22 @@
 
 use serde::Serialize;
 
-/// Fixed for the lifetime of a recording, including device changes.
+/// Initial capture policy. SystemOnly opens a microphone only on explicit unmute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CaptureMode {
     Both,
     SystemOnly,
+}
+
+impl CaptureMode {
+    /// A manual start never needs to prompt for microphone permission.
+    pub fn with_microphone_access(self, access: Access) -> Self {
+        match access {
+            Access::NotAsked | Access::Denied => Self::SystemOnly,
+            Access::Granted | Access::Unknown => self,
+        }
+    }
 }
 
 /// How loud each track was over the last moment, 0 to 1, and how long the
@@ -208,6 +218,16 @@ pub fn interleave(mic: &[f32], call: &[f32], frames: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn permission_can_downgrade_a_manual_start_but_never_turn_on_a_scheduled_microphone() {
+        for access in [Access::Denied, Access::NotAsked, Access::Granted, Access::Unknown] {
+            assert_eq!(CaptureMode::SystemOnly.with_microphone_access(access), CaptureMode::SystemOnly);
+        }
+        assert_eq!(CaptureMode::Both.with_microphone_access(Access::Denied), CaptureMode::SystemOnly);
+        assert_eq!(CaptureMode::Both.with_microphone_access(Access::NotAsked), CaptureMode::SystemOnly);
+        assert_eq!(CaptureMode::Both.with_microphone_access(Access::Granted), CaptureMode::Both);
+    }
 
     fn le32(bytes: &[u8]) -> u32 {
         u32::from_le_bytes(bytes.try_into().unwrap())

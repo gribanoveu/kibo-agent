@@ -74,7 +74,8 @@ mock.module("@tauri-apps/api/core", () => ({
       return Promise.resolve(null);
     }
     if (command === "meeting_record_mute") {
-      if (!recordingNow) return Promise.reject("nothing is being recorded");
+      if (!recordingNow || recordingNow.id !== args?.id) return Promise.reject("nothing is being recorded");
+      if (!args.on && access.microphone === "denied") return Promise.reject("meeting.mic_access");
       recordingNow.muted = Boolean(args!.on);
       return Promise.resolve(null);
     }
@@ -509,34 +510,40 @@ describe("the meetings page", () => {
     expect(screen.getByRole("status").textContent).toContain("Writing the notes");
   });
 
-  test("system audio needs only output access and stays microphone-free after reopening", async () => {
+  test("one Record button starts muted without microphone permission and denial leaves the call running", async () => {
     access = { microphone: "denied", call: "granted" };
-    const page = render(<MeetingsPage openPane={() => {}} />);
-    const system = screen.getByRole("button", { name: "System audio only" }) as HTMLButtonElement;
-    await waitFor(() => expect(system.disabled).toBe(false));
-    expect((screen.getByRole("button", { name: "Record" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(system);
-    expect(screen.getByText(/including other apps/)).toBeTruthy();
-    expect(calls.some((c) => c.command === "meeting_record_start")).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
-    const check = async () => {
-      const card = within(await screen.findByRole("status", { name: "Recording" }));
-      expect(card.getByText("System audio only")).toBeTruthy();
-      expect(card.getByRole("meter", { name: "Call" })).toBeTruthy();
-      expect(card.queryByRole("meter", { name: "You" })).toBeNull();
-      expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual(["Stop"]);
-      expect(screen.queryByRole("note", { name: "Microphone permission" })).toBeNull();
-    };
-    await check();
-    expect(calls.find((c) => c.command === "meeting_record_start")?.args).toEqual({ mode: "systemOnly" });
-    page.unmount();
     render(<MeetingsPage openPane={() => {}} />);
-    await check();
-    await emit({ kind: "recording", mode: "systemOnly", id: "r1", seconds: 30, mic: 0, call: 0.4, muted: true });
-    await check();
+    expect(screen.queryByRole("button", { name: "System audio only" })).toBeNull();
+    const record = screen.getByRole("button", { name: "Record" }) as HTMLButtonElement;
+    await waitFor(() => expect(record.disabled).toBe(false));
+    fireEvent.click(record);
+    const card = within(await screen.findByRole("status", { name: "Recording" }));
+    expect(calls.find((c) => c.command === "meeting_record_start")?.args).toEqual({ mode: "systemOnly" });
     expect(calls.some((c) => ["meeting_recording_access_request", "meeting_microphones", "meeting_record_mute"].includes(c.command))).toBe(false);
-    fireEvent.click(screen.getByText("Stop"));
+    fireEvent.click(card.getByText("Unmute"));
+    await waitFor(() => expect(calls.some((c) => c.command === "meeting_record_mute")).toBe(true));
+    expect(card.getByText("Muted")).toBeTruthy();
+    expect(card.getByRole("meter", { name: "Call" })).toBeTruthy();
+    expect(calls.some((c) => c.command === "meeting_record_stop")).toBe(false);
+    fireEvent.click(card.getByText("Stop"));
     await waitFor(() => expect(screen.queryByRole("status", { name: "Recording" })).toBeNull());
+  });
+
+  test("a scheduled session can enable and mute the microphone in the same file after reopening", async () => {
+    recordingNow = { id: "scheduled", mode: "systemOnly", muted: true, seconds: 30 };
+    render(<MeetingsPage openPane={() => {}} />);
+    const card = within(await screen.findByRole("status", { name: "Recording" }));
+    expect(card.getByText("Muted")).toBeTruthy();
+    fireEvent.click(card.getByText("Unmute"));
+    await card.findByText("Mute");
+    await emit({ kind: "recording", mode: "systemOnly", id: "scheduled", seconds: 31, mic: 0.3, call: 0.4, muted: false });
+    expect(card.getByRole("meter", { name: "You" }).getAttribute("aria-valuenow")).toBe("0.3");
+    fireEvent.click(card.getByText("Mute"));
+    await card.findByText("Unmute");
+    expect(calls.filter((c) => c.command === "meeting_record_mute").map((c) => c.args)).toEqual([
+      { id: "scheduled", on: false }, { id: "scheduled", on: true },
+    ]);
+    expect(calls.some((c) => ["meeting_record_start", "meeting_record_stop"].includes(c.command))).toBe(false);
   });
 
   test("a call recorded shows its length and both sides' levels, and once stopped waits in the list", async () => {
@@ -800,7 +807,7 @@ describe("the meetings page", () => {
     const call = () => screen.queryByRole("note", { name: "System audio permission" });
     const record = () => screen.getByText("Record").closest("button") as HTMLButtonElement;
     expect(record().disabled).toBe(true); // a recording would ask past the notes
-    expect((screen.getByRole("button", { name: "System audio only" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "System audio only" })).toBeNull();
     expect(mic()!.textContent).toContain("macOS asks once");
     expect(call()!.textContent).toContain("Turned off in System Settings");
 

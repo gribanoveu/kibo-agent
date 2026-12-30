@@ -16,7 +16,7 @@ use crate::domain::pages::recording::{self, CaptureMode, RecordingInfo, Recordin
 use crate::domain::chat::voices::VoiceInfo;
 use crate::infra::speech::meeting_process::{self, Running};
 use crate::infra::speech::meeting_recorder::{self, Recorder};
-use crate::infra::speech::meeting_store;
+use crate::infra::speech::{meeting_store, recording_access};
 use crate::infra::stores::settings_store;
 use crate::infra::speech::speech;
 use crate::infra::speech::voices_store;
@@ -178,6 +178,10 @@ impl MeetingNotes {
     /// notes is on. How long and how loud it is goes to `sink` as it records,
     /// and an end without a Stop.
     pub fn record_start(&self, mode: CaptureMode, sink: &MeetingEventSink) -> Result<String, MeetingError> {
+        let mode = match mode {
+            CaptureMode::Both => mode.with_microphone_access(recording_access::status().microphone),
+            CaptureMode::SystemOnly => mode,
+        };
         self.record_named(uuid::Uuid::new_v4().to_string(), mode, sink)
     }
 
@@ -218,8 +222,21 @@ impl MeetingNotes {
     }
 
     /// Your microphone muted in the recording, or heard again.
-    pub fn record_mute(&self, on: bool) -> Result<(), MeetingError> {
-        self.recorder.mute(on)
+    pub fn record_mute(&self, id: &str, on: bool) -> Result<(), MeetingError> {
+        let current = self.recording().filter(|s| s.id == id).ok_or(MeetingError::NotRecording)?;
+        let microphone = if !on && current.mode == CaptureMode::SystemOnly {
+            let mut access = recording_access::status().microphone;
+            if access == recording::Access::NotAsked {
+                access = recording_access::request(recording::Source::Microphone);
+            }
+            if matches!(access, recording::Access::Denied | recording::Access::NotAsked) {
+                return Err(MeetingError::MicAccess);
+            }
+            settings_store::load().unwrap_or_default().meeting_microphone
+        } else {
+            None
+        };
+        self.recorder.mute(id, on, microphone.as_deref())
     }
 
     /// The call being recorded now, for a page opened while it records.

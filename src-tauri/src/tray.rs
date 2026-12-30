@@ -235,8 +235,9 @@ pub fn menu_clicked<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
                 }
             }
             MICROPHONE => {
-                let muted = notes.recording().map(|recording| recording.muted).unwrap_or(false);
-                if let Err(e) = crate::commands::agents::meeting::record_mute(&app, notes, !muted).await {
+                let Some(recording) = target else { return };
+                if let Err(e) = crate::commands::agents::meeting::record_mute(&app, notes, recording.id, !recording.muted).await {
+                    crate::commands::agents::meeting::microphone_failed(&app);
                     eprintln!("the microphone did not switch from the menu bar: {e}");
                 }
             }
@@ -385,7 +386,7 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             } else {
                 ("menu.microphone_on", MIC_ICON)
             };
-            let microphone = IconMenuItem::with_id(app, MICROPHONE, t(microphone_key), state.mode != crate::domain::pages::recording::CaptureMode::SystemOnly, Some(microphone_icon), None::<&str>)?;
+            let microphone = IconMenuItem::with_id(app, MICROPHONE, t(microphone_key), true, Some(microphone_icon), None::<&str>)?;
             let stop = MenuItem::with_id(app, RECORD_STOP, t("menu.record_stop"), true, None::<&str>)?;
             keep_status(Some(status.clone()));
             let above = PredefinedMenuItem::separator(app)?;
