@@ -111,7 +111,8 @@ test("more merges changes and removals, full text stays with its message, switch
   expect(screen.queryByText("Invoice")).toBeNull();
   expect(screen.queryByText("Load more")).toBeNull();
   expect(screen.getByRole("complementary").textContent).toContain("Full message");
-  fireEvent.click(screen.getByTitle("Sent"));
+  fireEvent.click(screen.getByTitle("Folders"));
+  fireEvent.click(await screen.findByRole("option", { name: "Sent" }));
   await screen.findByText("Sent item");
   expect(screen.getByText("Ann")).toBeTruthy();
   expect(screen.queryByText("Older")).toBeNull();

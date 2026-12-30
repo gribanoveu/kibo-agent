@@ -121,16 +121,8 @@ export function MailPage({ openPage }: Pick<PageContext, "openPage">) {
         <button type="button" className="btn btn-primary" onClick={() => openPage("meetings")}>{t("ui.mail.openMeetings")}</button>
       }>{t("ui.mail.connect")}</PageEmpty>}
       {connected && <div className={`mail-layout${selected ? " reading" : ""}`}>
-        <nav className="mail-folders" aria-label={t("ui.mail.folders")}>
-          <div className="mail-heading">{t("ui.mail.folders")}</div>
-          {folders.map((item) => <button type="button" key={item.value} title={item.label}
-            aria-current={mail.folder === item.value} disabled={!!pending} onClick={() => mail.open(item.value)}>
-            {item.icon}<span>{item.label}</span>
-          </button>)}
-        </nav>
         <section className="mail-list">
           <div className="mail-list-head">
-            <strong className="mail-list-title">{active?.label ?? t("ui.mail.inbox")}</strong>
             <div className="mail-picker">
               <Dropdown below label={<span>{active?.label ?? t("ui.mail.inbox")}</span>} title={t("ui.mail.folders")}
                 options={folders} value={mail.folder ?? ""} locked={!!pending} onPick={(id) => mail.open(id)} />

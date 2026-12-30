@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30 Switch Exchange folders above the message list and read mail in two columns on wide screens.
+
 - 2026-12-30 View Exchange mail attachments and save individual files up to 25 MiB.
 
 - 2026-12-30 Browse Exchange mail folders by period, load more messages and read full text alongside the list.
