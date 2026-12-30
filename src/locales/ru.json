@@ -421,6 +421,7 @@
   "ui.calendar.emptyDay": "На этот день событий нет.",
   "ui.calendar.now": "Сейчас",
   "ui.calendar.exclude": "Исключить из автозаписи",
+  "ui.calendar.excluded": "Исключено из автозаписи",
   "ui.calendar.restore": "Снять исключение",
   "ui.calendar.manual": "Только ручная запись",
   "ui.calendar.less": "Свернуть",

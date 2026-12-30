@@ -38,6 +38,23 @@
 .meeting-agenda .current strong {
   color: var(--accent);
 }
+/* The time of an event and, on its far end, the icon that skips it from auto-recording. */
+.meeting-agenda-when {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.meeting-agenda-when .iconbtn {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+/* An excluded meeting says so in its own colour, as a pressed switch does. */
+.meeting-agenda .iconbtn[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--bg-active);
+}
 .meeting-agenda .btn {
   justify-self: start;
   white-space: normal;

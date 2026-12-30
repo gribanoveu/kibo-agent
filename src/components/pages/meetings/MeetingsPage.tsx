@@ -647,6 +647,15 @@ function MeetingsCalendar({
     const key = localDay(new Date(at));
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+  const today = localDay();
+  const todayRef = useRef<HTMLButtonElement>(null);
+  // «Сегодня» puts the focus on today's day once the month and the pick have been applied.
+  const focusToday = useRef(false);
+  useEffect(() => {
+    if (!focusToday.current) return;
+    focusToday.current = false;
+    todayRef.current?.focus();
+  }, [shift, picked]);
   return (
     <aside className="meetings-sidebar">
       <div className="meetings-calendar" role="group" aria-label={t("ui.meet.calendar")}>
@@ -675,6 +684,7 @@ function MeetingsCalendar({
             return (
               <button
                 key={key}
+                ref={key === today ? todayRef : undefined}
                 type="button"
                 className={`meetings-calendar-day${count > 0 ? " has" : ""}${scheduled ? " scheduled" : ""}`}
                 aria-pressed={picked === key}
@@ -686,6 +696,18 @@ function MeetingsCalendar({
             );
           })}
         </div>
+        <button
+          type="button"
+          className="meetings-calendar-today"
+          disabled={shift === 0 && picked === today}
+          onClick={() => {
+            focusToday.current = true;
+            onShift(-shift);
+            onPick(today);
+          }}
+        >
+          {t("ui.meet.today")}
+        </button>
       </div>
       <MeetingAgenda key={agenda.date} agenda={agenda} onOpen={onOpen} onListen={onListen} onOpenCalendar={onOpenCalendar} />
     </aside>

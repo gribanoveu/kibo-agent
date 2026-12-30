@@ -1,6 +1,6 @@
 import type { useMeetingAgenda } from "../../../hooks/pages/meetings/useMeetingAgenda";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { RefreshCw } from "../../icons";
+import { CircleX, RefreshCw, Undo2 } from "../../icons";
 import { MeetingCalendar } from "./MeetingCalendar";
 import "./MeetingAgenda.css";
 
@@ -40,10 +40,20 @@ export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar }: {
         const subject = event.subject || t("ui.calendar.untitled");
         return (
           <article key={event.id} className={current ? "current" : undefined}>
-            <small>
-              {event.allDay ? t("ui.calendar.allDay") : format.format(event.start) + " – " + format.format(event.end)}
-              {current && !event.allDay && <strong>{t("ui.calendar.now")}</strong>}
-            </small>
+            <div className="meeting-agenda-when">
+              <small>
+                {event.allDay ? t("ui.calendar.allDay") : format.format(event.start) + " – " + format.format(event.end)}
+                {current && !event.allDay && <strong>{t("ui.calendar.now")}</strong>}
+              </small>
+              {future && event.eligible && (
+                <button type="button" className="iconbtn" disabled={pending} aria-pressed={event.excluded}
+                  aria-label={t(event.excluded ? "ui.calendar.restore" : "ui.calendar.exclude")}
+                  title={t(event.excluded ? "ui.calendar.restore" : "ui.calendar.exclude")}
+                  onClick={() => agenda.exclude(event)}>
+                  {event.excluded ? <Undo2 size={14} /> : <CircleX size={14} />}
+                </button>
+              )}
+            </div>
             <span>{subject}</span>
             {day?.active?.occurrence === event.id && (
               <strong>{t("ui.calendar.until", { time: time.format(day.active.deadline) })}</strong>
@@ -56,10 +66,7 @@ export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar }: {
             ))}
             {skipped && <small>{t(`ui.calendar.skipped.${skipped}`)}</small>}
             {future && event.eligible ? (
-              <button type="button" className="btn btn-ghost" disabled={pending}
-                aria-pressed={event.excluded} onClick={() => agenda.exclude(event)}>
-                {t(event.excluded ? "ui.calendar.restore" : "ui.calendar.exclude")}
-              </button>
+              event.excluded && <small>{t("ui.calendar.excluded")}</small>
             ) : future && <small>{t("ui.calendar.manual")}</small>}
           </article>
         );

@@ -421,6 +421,7 @@
   "ui.calendar.emptyDay": "No events on this day.",
   "ui.calendar.now": "Now",
   "ui.calendar.exclude": "Skip auto-recording",
+  "ui.calendar.excluded": "Skipped in auto-recording",
   "ui.calendar.restore": "Undo exclusion",
   "ui.calendar.manual": "Manual recording only",
   "ui.calendar.less": "Collapse",

@@ -465,6 +465,28 @@
   font-weight: 500;
   color: var(--text);
 }
+/* Under the grid: back to today's month and day, with the focus on it. */
+.meetings-calendar-today {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 4px 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.meetings-calendar-today:hover {
+  background: var(--bg-hover);
+}
+.meetings-calendar-today:disabled {
+  background: none;
+  color: var(--text-faint);
+  cursor: default;
+}
 .meetings-calendar-week,
 .meetings-calendar-days {
   display: grid;

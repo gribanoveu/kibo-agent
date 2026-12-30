@@ -1089,8 +1089,9 @@ describe("the meetings page", () => {
     expect(screen.queryByText("Workshop 4")).toBeNull();
     fireEvent.click(screen.getByText("Show all"));
     expect(screen.getByText("Workshop 4")).toBeTruthy();
-    fireEvent.click(screen.getByText("Skip auto-recording"));
-    await screen.findByText("Undo exclusion");
+    fireEvent.click(screen.getByRole("button", { name: "Skip auto-recording" }));
+    expect(await screen.findByText("Skipped in auto-recording")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo exclusion" }).getAttribute("aria-pressed")).toBe("true");
     expect(calls.find((c) => c.command === "meeting_calendar_exclude")?.args).toEqual({
       date: scheduledDate, id: "0", excluded: true,
     });
@@ -1213,6 +1214,30 @@ describe("the meetings page", () => {
       const weekdays = Array.from(calendar().querySelector(".meetings-calendar-week")!.children);
       expect(weekdays[lead].textContent).toBe(first.toLocaleDateString("en-US", { weekday: "short" }));
     }
+  });
+
+  test("Today returns to the current month and picks its day, putting the focus there", async () => {
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    const group = () => within(screen.getByRole("group", { name: "Calendar" }));
+    const today = () => screen.getByRole("button", { name: "Today" }) as HTMLButtonElement;
+    const pickedDay = () => screen.getByRole("group", { name: "Calendar" }).querySelector('[aria-pressed="true"]') as HTMLButtonElement | null;
+    expect(pickedDay()).toBeNull();
+
+    fireEvent.click(today());
+    await settle();
+    expect(pickedDay()?.textContent).toBe(String(new Date().getDate()));
+    expect(document.activeElement).toBe(pickedDay());
+    expect(today().disabled).toBe(true);
+
+    fireEvent.click(group().getByRole("button", { name: "Next month" }));
+    await settle();
+    expect(today().disabled).toBe(false);
+    fireEvent.click(today());
+    await settle();
+    expect(pickedDay()?.textContent).toBe(String(new Date().getDate()));
+    expect(document.activeElement).toBe(pickedDay());
+    expect(today().disabled).toBe(true);
   });
 
   test("a month is laid out from Monday, with its own days only", () => {
