@@ -359,8 +359,11 @@ pub struct AppSettings {
     /// Features whose tools the model is not given, by id. The feature stays
     /// on, with its page: a MongoDB page with no `mongo` in the chat.
     pub feature_tools: OptOut,
-    /// After a wrong-layout Fix, select the corrected text's dominant keyboard layout.
-    pub layout_correction_switch: bool,
+    /// After a wrong-layout Fix, do not select the corrected text's dominant
+    /// keyboard layout. An opt-out so that the `layoutCorrectionSwitch: false`
+    /// older builds wrote by default is ignored, not read as a choice — see
+    /// [`AppSettings::layout_correction_switch`].
+    pub layout_correction_switch_off: bool,
     /// A call recorded on the Meetings page is transcribed as soon as it is
     /// stopped; off, it waits in the list for Transcribe (`docs/36`).
     pub meeting_auto_process: bool,
@@ -379,6 +382,12 @@ impl AppSettings {
     /// Whether a recorded call's microphone is denoised: on unless turned off.
     pub fn meeting_denoise(&self) -> bool {
         self.meeting_denoise.unwrap_or(true)
+    }
+
+    /// Whether Fix also selects the corrected text's dominant keyboard layout:
+    /// on unless turned off.
+    pub fn layout_correction_switch(&self) -> bool {
+        !self.layout_correction_switch_off
     }
 }
 
@@ -995,6 +1004,17 @@ mod tests {
         assert!(AppSettings::default().tool_log.enabled);
         let old: AppSettings = serde_json::from_str(r#"{"llm":{},"toolLog":{}}"#).unwrap();
         assert!(old.tool_log.enabled);
+    }
+
+    /// Older builds wrote `layoutCorrectionSwitch: false` by default; that field
+    /// is gone now, and only the opt-out turns the layout switch off.
+    #[test]
+    fn the_layout_switch_is_on_unless_its_opt_out_is_set() {
+        assert!(AppSettings::default().layout_correction_switch());
+        let old: AppSettings = serde_json::from_str(r#"{"llm":{},"layoutCorrectionSwitch":false}"#).unwrap();
+        assert!(old.layout_correction_switch(), "an old false was the default, not a choice");
+        let off: AppSettings = serde_json::from_str(r#"{"llm":{},"layoutCorrectionSwitchOff":true}"#).unwrap();
+        assert!(!off.layout_correction_switch());
     }
 
     #[test]

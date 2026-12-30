@@ -41,13 +41,13 @@ const feature = (id: string, name: string, on: boolean, defaultOn: boolean, with
 const extras = (over: Partial<Parameters<typeof Onboarding>[0]["features"]> = {}) => ({
   list: [
     feature("deepseek-api", "DeepSeek API", false, false),
-    feature("meeting-notes", "Meeting notes", false, false),
-    // A setting inside Meeting notes (`within`), not a card of its own.
-    feature("voice-memory", "Remember voices", false, false, "meeting-notes"),
+    // On for everyone since 2026-12-29: no card in the Catalog, nothing to ask about here.
+    feature("meeting-notes", "Meeting notes", true, true, null, true),
+    // A card of its own, but voice prints are consented to in the Catalog, never here.
+    feature("voice-memory", "Remember voices", false, false),
     feature("mongodb", "MongoDB", false, false),
-    feature("voice-input", "Voice input", false, false),
-    // On by default: the app's normal surface, not an extra to ask about.
-    feature("board", "Board", true, true),
+    feature("voice-input", "Voice input", true, true, null, true),
+    feature("board", "Board", true, true, null, true),
   ],
   onSet: mock((_id: string, _on: boolean) => {}),
   error: null,
@@ -653,14 +653,14 @@ describe("choosing a provider and connecting it", () => {
 describe("the extras", () => {
   test("offers the parts the app leaves off, and only those", async () => {
     await atExtrasStep();
-    expect(screen.getByText("A Meetings page: a call's recording becomes notes, the speech recognized here.")).toBeTruthy();
     expect(screen.getByText("A MongoDB page: your connections, their documents, queries and indexes.")).toBeTruthy();
-    expect(screen.getByText("Dictate into the message box in Russian or English; the speech is recognized here.")).toBeTruthy();
     // The manifest's own words are the backend's, English, and the window shows the catalog's instead.
-    expect(screen.queryByText("Meeting notes in one line")).toBeNull();
-    // Board is on by default: the app's normal surface, not an extra to ask about.
+    expect(screen.queryByText("A MongoDB page in the spirit of Compass")).toBeNull();
+    // On for everyone: the app's normal surface, not an extra to ask about.
     expect(screen.queryByRole("button", { name: /Board/ })).toBeNull();
-    // Voice prints of other people are consented to in the Catalog, inside Meeting notes, not here.
+    expect(screen.queryByRole("button", { name: /Meeting notes/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Voice input/ })).toBeNull();
+    // Voice prints of other people are consented to in the Catalog, not here.
     expect(screen.queryByRole("button", { name: /Remember voices/ })).toBeNull();
     // The connection page is kept for the way back, not drawn over this one.
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
@@ -669,7 +669,7 @@ describe("the extras", () => {
   test("a provider that is not DeepSeek is not offered DeepSeek API", async () => {
     await atExtrasStep();
     expect(screen.queryByRole("button", { name: /DeepSeek API/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /Voice input/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /MongoDB/ })).toBeTruthy();
   });
 
   test("a DeepSeek provider is offered DeepSeek API", async () => {
@@ -685,11 +685,11 @@ describe("the extras", () => {
 
   test("a card turns one on, and says which", async () => {
     const props = await atExtrasStep();
-    const card = screen.getByRole("button", { name: /Voice input/ });
+    const card = screen.getByRole("button", { name: /MongoDB/ });
     expect(card.getAttribute("aria-pressed")).toBe("false");
 
     fireEvent.click(card);
-    expect((props.features.onSet as ReturnType<typeof mock>).mock.calls[0]).toEqual(["voice-input", true]);
+    expect((props.features.onSet as ReturnType<typeof mock>).mock.calls[0]).toEqual(["mongodb", true]);
   });
 
   test("one already on is turned off", async () => {
@@ -716,7 +716,7 @@ describe("the extras", () => {
     await atExtrasStep();
     fireEvent.click(button("Next"));
     fireEvent.click(button("Back"));
-    expect(screen.getByText("Dictate into the message box in Russian or English; the speech is recognized here.")).toBeTruthy();
+    expect(screen.getByText("A MongoDB page: your connections, their documents, queries and indexes.")).toBeTruthy();
   });
 
   test("Back from the last step keeps the form as it was saved", async () => {
@@ -763,9 +763,9 @@ describe("in Russian", () => {
     await waitFor(() => expect(screen.getByText("Дополнительные возможности")).toBeTruthy());
 
     // A feature's name and line are the catalog's, not the manifest's English ones.
-    expect(screen.getByText("Заметки встреч")).toBeTruthy();
-    expect(screen.getByText("Страница встреч: запись звонка превращается в заметки, речь распознаётся здесь.")).toBeTruthy();
-    expect(screen.queryByText("Meeting notes")).toBeNull();
+    expect(screen.getByText("Страница MongoDB: ваши подключения, их документы, запросы и индексы.")).toBeTruthy();
+    expect(screen.getByText("MongoDB")).toBeTruthy();
+    expect(screen.queryByText("A MongoDB page: your connections, their documents, queries and indexes.")).toBeNull();
 
     fireEvent.click(button("Далее"));
     expect(button("Ознакомиться")).toBeTruthy();

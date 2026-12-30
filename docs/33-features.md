@@ -48,11 +48,11 @@
 | `id` | `[a-z0-9-]`, ключ в `settings.json` и в окне | `board` |
 | `name`, `description` | Для карточки в Catalog | «Board», «Cards for later…» |
 | `summary` | Одна строка (≤ 120 знаков) для карточки и верха шторки; полный `description` — в спойлере «More about …» | «Cards for later, written by the model when you ask it to remind you.» |
-| `enabled_by_default` | Что действует, пока пользователь не выбрал | `false` у всех, кроме `board` и `layout-correction` — они включены у того, кто ещё не выбирал (решено 2026-11-24) |
-| `always_on` | Функция включена у всех, что бы ни было записано в `settings.json`, и карточки в Catalog у неё нет — выбирать нечего: `features_set` и `features_set_tools` такую функцию трогать отказываются, а старый выбор в `features`/`feature_tools` не действует | `true` у `board`, `pull-requests` (Bitbucket), `deepseek-api` и `opencode-go` (решено 2026-12-26), `false` у остальных |
+| `enabled_by_default` | Что действует, пока пользователь не выбрал | `false` у всех, кроме `board`, `command-compression`, `meeting-notes`, `voice-input` и `layout-correction` — они включены у того, кто ещё не выбирал (решено 2026-11-24; остальные — 2026-12-29) |
+| `always_on` | Функция включена у всех, что бы ни было записано в `settings.json`, и карточки в Catalog у неё нет — выбирать нечего: `features_set` и `features_set_tools` такую функцию трогать отказываются, а старый выбор в `features`/`feature_tools` не действует | `true` у `board`, `pull-requests` (Bitbucket), `deepseek-api` и `opencode-go` (решено 2026-12-26), а с 2026-12-29 и у `meeting-notes`, `voice-input`, `layout-correction`, `false` у остальных |
 | `tools` | Какие `ToolName` ей принадлежат. *Где* они предлагаются, решают, как и раньше, роли (`ChatRole::tools`) и режимы (`conversation_mode::tools`); манифест только снимает их, пока функция выключена | `Board` — роль Assistant и режимы Agent, Analyst |
 | `data` | Её файл в папке приложения, для «Delete data» и для карточки | `board.db` |
-| `within` | Id функции, в панели которой этот переключатель, — не отдельная карточка в Catalog. `None` — у функции своей карточки | `None` у всех, кроме `voice-memory`: `Some("meeting-notes")` |
+| `within` | Id функции, в панели которой этот переключатель, — не отдельная карточка в Catalog. `None` — у функции своей карточки | `None` у всех: `voice-memory` был `Some("meeting-notes")` до 2026-12-29, пока Meeting notes не стал `always_on` |
 | `legacy_ids` | Прежние id функции (слитой, переименованной): если своего выбора нет, `true` под одним из них включает функцию | `["provider-balance", "deepseek-search"]` у `deepseek-api`, пусто у остальных |
 
 Страницы функции не в манифесте, а в окне: запись в `PAGES` с `feature: "<id>"`.
@@ -98,7 +98,7 @@
 
 Шторка функции — две вкладки, а не одна прокрутка. **Settings**: переключатель «Enabled», строка
 о том, что получает модель, «Delete data» (когда выключено), свои переключатели функции
-(раскладка), её серверы (Bitbucket) и спойлер «More about …» с полным описанием и фактами —
+(была раскладка — теперь она в Settings), её серверы (Bitbucket) и спойлер «More about …» с полным описанием и фактами —
 Source, **Default**, Keeps. **Tools**: «Tools for the model», где инструменты предлагаются
 (`Where` — роли и режимы, которые их перечисляют) и каждый инструмент с описанием, как его видит
 модель. Имя и `summary` (одна строка из манифеста) стоят над вкладками: это то, что открыли.
@@ -124,7 +124,10 @@ Tools.
 переключатель и `hasData`/«Delete data» в панели родителя. Своей функцией в `settings.features`
 (`voice-memory`), своими данными (`voices.json`) и командой `features_set` она остаётся — выбор
 и данные пользователя переживают переезд. Родитель обязан быть карточкой сам (`within` не
-вложенный), это проверяет тест `a_nested_feature_names_a_top_level_feature`.
+вложенный) и не `always_on` — у такой карточки в Catalog нет, — это проверяет тест
+`a_nested_feature_names_a_top_level_feature`. С 2026-12-29 Meeting notes `always_on`, поэтому
+`voice-memory` — снова своя карточка; в онбординг она не попадает (`NOT_OFFERED` в
+`lib/window/onboarding.ts`): согласие на голосовые отпечатки дают в Catalog осознанно.
 
 ## Одна функция вместо двух: DeepSeek API (2026-12-15)
 
@@ -148,7 +151,12 @@ Tools.
 
 Включены по умолчанию (решено 2026-11-24): `board`, `layout-correction`, `pull-requests`;
 с 2026-12-24 и `opencode-go` (квота OpenCode Go в панели кольца, см. [88](88-go-allowance.md)).
-Meeting notes осталась выключенной: распознавание речи включают осознанно.
+С 2026-12-29 `meeting-notes`, `voice-input` и `layout-correction` — `always_on`: включены у всех,
+карточек в Catalog у них нет. У `layout-correction` тогда же включён и переключатель раскладки:
+хранится выключение (`layout_correction_switch_off`), так что старое `layoutCorrectionSwitch: false`,
+которое прежние сборки писали сами, читается как неизвестное поле и не выключает его.
+Карточки у функции нет, поэтому сам переключатель вынесен в Settings → Language
+(`components/settings/LayoutCorrectionSettings.tsx`, только на macOS и Windows, как и раньше).
 
 Шторка показывает умолчание строкой в фактах Settings («On — until you choose otherwise» /
 «Off — as it ships»), но не переключает его: переключатель рядом — это и есть выбор.
@@ -217,6 +225,9 @@ Meeting notes осталась выключенной: распознавани�
   **Перерешено 2026-12-26**: доска (`board`), Bitbucket (`pull-requests`), DeepSeek API (`deepseek-api`) и
   OpenCode Go (`opencode-go`) — `always_on`: включены у всех, карточек в Catalog у них нет,
   выключить их нельзя.
+  **Перерешено 2026-12-29**: Meeting notes (`meeting-notes`), голосовой ввод (`voice-input`) и
+  исправление раскладки (`layout-correction`) — тоже `always_on`; у раскладки автопереключение
+  языка включено по умолчанию.
 - ~~Доска остаётся простым чатом, пока пользователь сам не добавит доску~~ — там же.
 - **Доска — и в режимах агента** Agent и Analyst (не в Review и не у helper'а `explore`):
   «напомни» говорят и там. Схема инструмента — около 1,7 тыс. символов, порядка 400 токенов на

@@ -108,8 +108,8 @@ impl Feature {
                     written by the model from a transcript with speakers and times. The speech is recognized on this computer; \
                     only the transcript goes to the model chosen in Settings. Each meeting keeps its own copy of the sound \
                     (16 kHz mono, about 115 MB an hour), not the file it came from.",
-                enabled_by_default: false,
-                always_on: false,
+                enabled_by_default: true,
+                always_on: true,
                 tools: &[],
                 data: Some("meetings"),
                 within: None,
@@ -127,7 +127,7 @@ impl Feature {
                 always_on: false,
                 tools: &[],
                 data: Some("voices.json"),
-                within: Some("meeting-notes"),
+                within: None,
                 legacy_ids: &[],
             },
             Feature::Mongodb => Manifest {
@@ -186,8 +186,8 @@ impl Feature {
                 summary: "Dictate into the message box in Russian or English; the speech is recognized here.",
                 description: "Dictate into the message box: the microphone button beside Send, or hold the right Option or Alt key. \
                     Russian and English, picked automatically. The speech is recognized on this computer and no sound is kept; the text goes nowhere until you send it.",
-                enabled_by_default: false,
-                always_on: false,
+                enabled_by_default: true,
+                always_on: true,
                 tools: &[],
                 data: None,
                 within: None,
@@ -200,7 +200,7 @@ impl Feature {
                 description: "The message boxes notice Russian or English typed in the other keyboard layout, including the wrong words in mixed prose, and offer the likely text. \
                     Nothing changes until you click Fix or press Cmd/Ctrl+F; ordinary Undo restores what you typed. On macOS and Windows, an optional switch also selects the corrected text's dominant installed layout.",
                 enabled_by_default: true,
-                always_on: false,
+                always_on: true,
                 tools: &[],
                 data: None,
                 within: None,
@@ -372,7 +372,8 @@ mod tests {
         assert_eq!(ids, ["board", "deepseek-api", "meeting-notes", "voice-memory", "mongodb", "kafka", "http-client", "voice-input", "layout-correction", "command-compression", "pull-requests", "kubernetes", "opencode-go"]);
     }
 
-    /// A feature that is a setting of another names one that is a card itself.
+    /// A feature that is a setting of another names one that is a card itself:
+    /// a parent that is always on has no card to put the switch in.
     #[test]
     fn a_nested_feature_names_a_top_level_feature() {
         for &feature in Feature::ALL {
@@ -380,10 +381,11 @@ mod tests {
             if let Some(parent) = m.within {
                 let parent = Feature::from_id(parent).unwrap_or_else(|| panic!("{}: no feature {parent}", m.id)).manifest();
                 assert!(parent.within.is_none(), "{}: {} is nested itself", m.id, parent.id);
+                assert!(!parent.always_on, "{}: {} has no card in the Catalog", m.id, parent.id);
             }
         }
-        assert_eq!(Feature::VoiceMemory.manifest().within, Some("meeting-notes"));
-        assert_eq!(Feature::MeetingNotes.manifest().within, None);
+        // Meeting notes is always on and has no card, so Remember voices is a card of its own.
+        assert_eq!(Feature::VoiceMemory.manifest().within, None);
     }
 
     #[test]
@@ -411,28 +413,26 @@ mod tests {
         let chosen = |pairs: &[(&str, bool)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect::<BTreeMap<_, _>>();
         // On until the user says otherwise, decided 2026-11-24.
         assert!(Features::from_settings(&chosen(&[])).is_on(Feature::Board), "the board is on until chosen");
-        assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::MeetingNotes), "experimental, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::VoiceMemory), "voice prints, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Mongodb), "a network client, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kafka), "a network client, off until chosen");
-        assert!(Features::from_settings(&chosen(&[])).is_on(Feature::LayoutCorrection), "written into the box, on until chosen");
         assert!(Features::from_settings(&chosen(&[])).is_on(Feature::CommandCompression));
-        assert!(!Features::from_settings(&chosen(&[("command-compression", false)])).is_on(Feature::CommandCompression));
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kubernetes), "a page over a user's cluster, off until chosen");
         // A choice to turn it off wins over a default that is on.
-        assert!(!Features::from_settings(&chosen(&[("layout-correction", false)])).is_on(Feature::LayoutCorrection));
+        assert!(!Features::from_settings(&chosen(&[("command-compression", false)])).is_on(Feature::CommandCompression));
         // An id from another build changes nothing here: no more than no choice at all.
         assert_eq!(Features::from_settings(&chosen(&[("timer", true)])), Features::from_settings(&chosen(&[])));
     }
 
-    /// Board, Bitbucket, DeepSeek API and OpenCode Go are the app's own surface: on
-    /// for everyone, whatever the settings say, and with no card in the
-    /// Catalog — there is nothing to choose.
+    /// Board, Bitbucket, DeepSeek API, OpenCode Go, Meeting notes, Voice input
+    /// and Keyboard layout correction are the app's own surface: on for
+    /// everyone, whatever the settings say, and with no card in the Catalog —
+    /// there is nothing to choose.
     #[test]
     fn the_always_on_features_ignore_the_choice_and_have_no_card() {
         let chosen = |pairs: &[(&str, bool)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect::<BTreeMap<_, _>>();
         let ids: Vec<&str> = Feature::ALL.iter().filter(|f| f.manifest().always_on).map(|f| f.manifest().id).collect();
-        assert_eq!(ids, ["board", "deepseek-api", "pull-requests", "opencode-go"]);
+        assert_eq!(ids, ["board", "deepseek-api", "meeting-notes", "voice-input", "layout-correction", "pull-requests", "opencode-go"]);
         for id in &ids {
             let feature = Feature::from_id(id).unwrap();
             assert!(feature.manifest().enabled_by_default, "{id}: always on is on by default too");

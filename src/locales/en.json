@@ -1052,6 +1052,7 @@
   "ui.feature.layout-correction.name": "Keyboard layout correction",
   "ui.feature.layout-correction.summary": "The message boxes notice text typed in the wrong layout and offer the fix.",
   "ui.feature.layout_switch": "Switch keyboard layout after Fix",
+  "ui.feature.layout_switch.note": "After Fix, the corrected text's dominant installed keyboard layout is selected; ordinary Undo restores what you typed.",
   "ui.feature.http-client.description": "An API client: requests in collections kept in the Postman format, imported from and exported to Postman, environments with sealed secrets, the response beside the request and kept with it, every send in History. A collection's scripts run once you turn each on, having read it. An environment you open to the agent it sends your saved requests into, its secrets kept from the model, and the cases you ask it to keep it adds beside them.",
   "ui.feature.http-client.name": "API client",
   "ui.feature.http-client.summary": "Requests to an API in Postman collections, with environments, responses and history.",

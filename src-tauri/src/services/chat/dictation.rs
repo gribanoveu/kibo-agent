@@ -738,14 +738,12 @@ mod tests {
     }
 
     #[test]
-    fn with_the_feature_off_it_is_refused_and_on_it_goes_ahead() {
+    fn with_the_feature_on_it_goes_ahead() {
         crate::testing::with_app_dir("dictation-feature", || {
             let told = Told::default();
             let d = dictation();
             let start = || d.start("/no/such/exe".into(), "models".into(), told.sink());
-            assert_eq!(start(), Err(DictationError::Off));
-            assert_eq!(told.all(), []);
-            features::set("voice-input", true).unwrap();
+            assert!(features::enabled().is_on(Feature::VoiceInput), "on for everyone");
             assert_eq!(start(), Ok(()));
             told.wait_end();
             let [DictationEvent::Preparing, DictationEvent::Failed { message }] = &told.all()[..] else { panic!("{:?}", told.all()) };
