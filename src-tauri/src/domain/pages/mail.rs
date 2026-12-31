@@ -275,6 +275,9 @@ pub struct Message {
     pub editable_draft: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
+    /// ActiveSync conversation path, one ten-digit hexadecimal block per level.
+    #[serde(rename = "conversationIndex", skip_serializing_if = "Option::is_none")]
+    pub conversation_index: Option<String>,
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sender: Option<String>,

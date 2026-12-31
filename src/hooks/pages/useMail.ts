@@ -221,6 +221,13 @@ export function useMail(visible = true) {
   const liveInbox = !!inbox && inbox === snapshot?.folder && !cached && !search.active;
   const meeting = useMeetingReply(connected && !cached ? snapshot?.session : undefined, liveInbox ? reader : undefined);
   const threads = useMemo(() => mailThreads(rows, !checked), [rows, checked]);
+  const activeThread = reader && threads.find((thread) => thread.messages.includes(reader));
+  const parent = activeThread?.tree?.find((row) => row.message === reader)?.parent;
+  function openParent() {
+    if (!activeThread || !parent) return;
+    if (!expanded.has(activeThread.key)) toggleThread(activeThread.key);
+    toggle(parent.id);
+  }
   function toggleThread(key: string) {
     setExpanded((before) => {
       const after = new Set(before);
@@ -350,7 +357,7 @@ export function useMail(visible = true) {
     cached, unreachable: cached && unreachable, cachedAt: snapshot?.cachedAt, cacheFailed: snapshot?.cacheFailed,
     canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.draft,
     inboxChanged: inboxChanged && !search.active, settings, compose, canCompose: !search.busy && !!snapshot && !cached && !pending && !compose.busy && !checked,
-    threads, expanded, toggleThread,
+    threads, expanded, toggleThread, parent, openParent,
     formatted: formatted?.id === selected ? formatted : undefined,
     toggleHtml: () => {
       if (formatted?.id === selected) setFormatted(undefined);

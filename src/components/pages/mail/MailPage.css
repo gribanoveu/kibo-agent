@@ -225,3 +225,69 @@
 @container mail (max-width: 475px) or (540px < width <= 650px) {
   .mail-plan span { display: none; }
 }
+
+.mail-conversation {
+  margin: 4px 0 6px;
+  padding: 2px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+}
+.mail-conversation .mail-row { margin: 0; min-width: 0; }
+.mail-conversation > .mail-row + .mail-row { border-top: 1px solid var(--border-soft); }
+.mail-thread .mail-dot { margin-left: auto; }
+.mail-thread[aria-expanded="true"] { color: var(--text); }
+.mail-branch, .mail-graph { display: flex; }
+.mail-branch { --lane: 13px; --joint: calc(10px + 0.6em); font-size: var(--fs-md); }
+.mail-graph { flex: none; padding: 0 3px 0 5px; color: var(--text-faint); }
+.mail-lane, .mail-node { position: relative; width: var(--lane); }
+.mail-node::before, .mail-node::after, .mail-lane.through::before, .mail-lane.elbow::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  border-left: 1px solid currentColor;
+}
+.mail-node.from::before, .mail-lane.elbow::after { top: 0; height: var(--joint); }
+.mail-node.to::after { top: var(--joint); bottom: 0; }
+.mail-lane.through::before { inset-block: 0; }
+.mail-lane.elbow::after {
+  width: var(--lane);
+  border-bottom: 1px solid currentColor;
+  border-bottom-left-radius: var(--radius-md);
+}
+.mail-node > span {
+  position: absolute;
+  top: var(--joint);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  width: 7px;
+  height: 7px;
+  background: var(--bg-panel);
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.mail-branch .mail-row { grid-template-columns: 0 minmax(0, 1fr) auto; padding-left: 0; }
+.mail-branch .mail-dot { opacity: 0; }
+.mail-branch:has(.mail-dot) .mail-node > span {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.mail-parent {
+  overflow-wrap: anywhere;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--text-dim);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+.mail-parent svg { flex: none; }
+.mail-parent:hover { color: var(--accent); }

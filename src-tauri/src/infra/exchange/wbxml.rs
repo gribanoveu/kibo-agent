@@ -73,13 +73,22 @@ impl<'a> Reader<'a> {
                     self.byte()?;
                 }
                 0xc3 if depth > 0 => {
-                    // Email2:ConversationId is binary, even when it happens to be UTF-8.
+                    // Email2 conversation identifiers and paths are binary even when valid UTF-8.
                     parent.opaque = true;
                     let data = self.opaque()?;
                     if parent.tag == 0x1609 {
                         use base64::Engine;
                         if data.len() == 16 {
                             parent.text = base64::engine::general_purpose::STANDARD.encode(data);
+                        }
+                    } else if parent.tag == 0x160a {
+                        // MS-ASCON 2.2.2.4: five header bytes, then five per reply.
+                        // Hex keeps parent prefixes intact. Ignore malformed or excessive depth.
+                        if (5..=1280).contains(&data.len()) && data.len() % 5 == 0 {
+                            use std::fmt::Write;
+                            for byte in data {
+                                write!(parent.text, "{byte:02x}").map_err(|_| BAD)?;
+                            }
                         }
                     } else if let Ok(s) = std::str::from_utf8(data) {
                         parent.text.push_str(s);

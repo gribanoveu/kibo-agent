@@ -237,6 +237,9 @@ pub(super) fn update(message: &mut Message, data: &Node) -> Result<()> {
     if let Ok(conversation) = data.value(0x1609) {
         message.conversation = Some(conversation.to_owned());
     }
+    if let Some(index) = data.get(0x160a).filter(|n| n.opaque && !n.text.is_empty()) {
+        message.conversation_index = Some(index.text.clone());
+    }
     if let Some(sender) = data.get(0x218) {
         message.sender = Some(sender.text.clone());
     }
@@ -749,6 +752,21 @@ mod tests {
         let mut m = Message::default();
         update(&mut m, &wbxml::decode(&b).unwrap()).unwrap();
         assert_eq!(m.conversation.as_deref(), Some("/////////////////////w=="));
+    }
+
+    #[test]
+    fn conversation_paths_preserve_binary_reply_levels_and_ignore_partial_levels() {
+        for (len, expected) in [(5, Some("01ff000204")), (10, Some("01ff0002040001020304")), (9, None)] {
+            let mut b = HEADER.to_vec();
+            b.extend([0x5d, 0, 22, 0x4a, 0xc3, len]);
+            b.extend(&[1, 255, 0, 2, 4, 0, 1, 2, 3, 4][..usize::from(len)]);
+            b.extend([1, 1]);
+            let mut message = Message::default();
+            update(&mut message, &wbxml::decode(&b).unwrap()).unwrap();
+            assert_eq!(message.conversation_index.as_deref(), expected);
+            let json = serde_json::to_value(&message).unwrap();
+            assert_eq!(json["conversationIndex"].as_str(), expected);
+        }
     }
 
     #[test]

@@ -548,6 +548,7 @@
   "ui.mail.html": "С оформлением",
   "ui.mail.plain": "Обычный текст",
   "ui.mail.showImage": "Показать изображение «{name}»",
+  "ui.mail.parent": "Исходное письмо · {name}",
   "ui.mail.thread": "Писем в цепочке — {n}",
   "ui.mail.settings": "Настройки почты",
   "ui.mail.readMode": "Отмечать прочитанным",

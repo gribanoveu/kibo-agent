@@ -6,6 +6,7 @@ const defaults: MailSettings = { modelAccess: false, offline: false, background:
 let settings = defaults;
 let connected = false;
 let settingsUnavailable = false;
+let branched = false;
 let threaded = false;
 let htmlAvailable = false;
 let reads = 0;
@@ -150,6 +151,16 @@ mock.module("@tauri-apps/api/core", () => ({
     }
     if (req.kind === "body") return { ...snapshot, removed: [], messages: [{ id: req.id, text: "Full message", truncated: false }] };
     if (req.kind === "more") return { ...snapshot, partial: false, removed: ["2"], messages: [{ id: "1", read: true }, { id: "3", subject: "Older" }] };
+    if (branched) {
+      const root = "0102030405", a = "0000000001", b = "0000000002";
+      const base = { ...snapshot.messages[0], conversation: "abc", read: true };
+      return { ...snapshot, removed: [], messages: [
+        { ...base, subject: "Start", received: 1000, conversationIndex: root },
+        { ...base, id: "2", subject: "Reply A", received: 3000, conversationIndex: root + a },
+        { ...base, id: "3", subject: "Reply B", received: 2000, conversationIndex: root + b },
+        { ...base, id: "4", subject: "Follow up", received: 4000, conversationIndex: root + a + b },
+      ] };
+    }
     if (threaded) return { ...snapshot, removed: [], messages: [
       { ...snapshot.messages[0], conversation: "abc" }, { ...snapshot.messages[1], conversation: "abc" },
       { ...snapshot.messages[1], id: "other", subject: "Planning" },
@@ -201,6 +212,7 @@ afterEach(async () => {
   localDraft = null;
   connected = false;
   settings = defaults;
+  branched = false;
   threaded = false;
   htmlAvailable = false;
   reads = 0;
@@ -252,6 +264,7 @@ test("inbox search is local and plain text stays inert when opened", async () =>
   expect(requests.map((r) => r.kind)).toEqual(["open", "html"]);
   connected = false;
   settings = defaults;
+  branched = false;
   threaded = false;
   await act(async () => listeners.forEach((f) => f()));
   await screen.findByText("Open Meetings");
@@ -688,6 +701,32 @@ test("formatted mail preserves tables, strips active content and loads only a se
   expect(document.querySelector("img")).toBeNull();
   expect(screen.getByRole("complementary").textContent).toContain("<img");
   expect(screen.getByLabelText("Unread message")).toBeTruthy();
+});
+
+test("a fork keeps each reply with its descendants and links to the direct parent", async () => {
+  connected = true;
+  branched = true;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Messages in thread — 4"));
+  expect(Array.from(document.querySelectorAll(".mail-branch .mail-subject"), e => e.textContent))
+    .toEqual(["Start", "Reply A", "Follow up", "Reply B"]);
+  expect(document.querySelectorAll(".mail-lane.elbow")).toHaveLength(2);
+  expect(document.querySelectorAll(".mail-node.from")).toHaveLength(1);
+  await openMessage("Reply A");
+  fireEvent.click(screen.getByText("Messages in thread — 4"));
+  fireEvent.click(screen.getByText("View parent message from Alex"));
+  await waitFor(() => expect(screen.getByRole("complementary").getAttribute("aria-label")).toBe("Start"));
+  expect(document.querySelectorAll(".mail-branch")).toHaveLength(4);
+});
+
+test("missing and ambiguous conversation levels never imply a parent", async () => {
+  const { mailThreads, normalizeMail } = await import("../lib/pages/mail");
+  const path = "0000000001";
+  for (const paths of [[path, path.repeat(3)], [path, path, path.repeat(2)], [path, path + "00"]]) {
+    const rows = paths.map((conversationIndex, i) =>
+      normalizeMail({ id: String(i), conversation: "thread", conversationIndex }));
+    expect(mailThreads(rows, true)[0].tree).toBeUndefined();
+  }
 });
 
 test("threads use server ids, expand older rows and flatten for filtering and selection", async () => {

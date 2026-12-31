@@ -1,9 +1,9 @@
 import { ErrorNote } from "../../ui/ErrorNote";
 import { Fragment, useMemo } from "react";
 import { useMail } from "../../../hooks/pages/useMail";
-import { attachmentSize, folderOptions, senderParts, type MailMessage, type Period } from "../../../lib/pages/mail";
+import { attachmentSize, folderOptions, senderParts, type ConversationRow, type MailMessage, type Period } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { CalendarDays, ArrowLeft, Info, Loader2, ChevronDown, ChevronRight, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, FolderTree, ListChecks, Square, Star, Inbox, RefreshCw, Settings2, Search, Send, Trash2, X } from "../../icons";
+import { CalendarDays, ArrowLeft, Info, Loader2, ChevronDown, ChevronRight, GitBranch, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, FolderTree, ListChecks, Square, Star, Inbox, Mail as MailIcon, RefreshCw, Settings2, Search, Send, Trash2, X } from "../../icons";
 import type { PageContext } from "../../pages";
 import { day } from "../../../lib/ui/day";
 import { Tabs } from "../../ui/Tabs";
@@ -47,6 +47,15 @@ function MessageRow({ message, mail, date }: { message: MailMessage; mail: Mail;
       {message.text && <span className="mail-preview">{message.text.slice(0, 240)}</span>}
     </button>
   );
+}
+
+function Branch({ row }: { row: ConversationRow }) {
+  const { guides, fork, parent, continues } = row;
+  return <span className="mail-graph" aria-hidden>
+    {guides.map((through, i) => <span key={i}
+      className={`mail-lane${through ? " through" : ""}${fork && i === guides.length - 1 ? " elbow" : ""}`} />)}
+    <span className={`mail-node${parent && !fork ? " from" : ""}${continues ? " to" : ""}`}><span /></span>
+  </span>;
 }
 
 function MoveActions({ mail }: { mail: Mail }) {
@@ -94,8 +103,12 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
         </div>
       </div>
       <h2 dir="auto">{title}</h2>
+      {mail.parent && <button type="button" className="mail-parent" onClick={mail.openParent}>
+        <GitBranch size={13} />
+        {t("ui.mail.parent", { name: senderParts(mail.parent.sender).name || t("ui.mail.noSender") })}
+      </button>}
       <div className="mail-meta">
-        <span className="mail-avatar" aria-hidden>{Array.from(sender.name)[0]?.toLocaleUpperCase() || <Inbox size={16} />}</span>
+        <span className="mail-avatar" aria-hidden>{Array.from(sender.name)[0]?.toLocaleUpperCase() || <MailIcon size={16} />}</span>
         <div>
           {reply && author?.address.includes("@") ?
             <button type="button" className="mail-author" title={t("ui.mail.replyPerson", { name: author.address })}
@@ -231,7 +244,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
         disabled={locked} onClick={mail.settings.loadError ? mail.settings.retry : () => mail.open()}>
         <RefreshCw size={14} />{t("ui.mail.retryLoading")}
       </button>}
-      {connected === false && <PageEmpty icon={Inbox} action={
+      {connected === false && <PageEmpty icon={MailIcon} action={
         <button type="button" className="btn btn-primary" onClick={() => openPage("meetings")}>{t("ui.mail.openMeetings")}</button>
       }>{t("ui.mail.connect")}</PageEmpty>}
       {connected && (mail.folder || !error) && <div className={`mail-layout${selected ? " reading" : ""}`}>
@@ -274,26 +287,36 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
           <div className="mail-rows" key={mail.folder + mail.period}>
             {pending === "open" && <p className="mail-note" role="status"><Loader2 size={15} />{t("ui.mail.loading")}</p>}
             {search.busy && <p className="mail-note" role="status"><Loader2 size={15} />{t("ui.mail.searching")}</p>}
-            {!pending && !search.busy && !error && !mail.rows.length && <PageEmpty icon={Inbox}>
+            {!pending && !search.busy && !error && !mail.rows.length && <PageEmpty icon={MailIcon}>
               {t(mail.empty ? "ui.mail.empty" : "ui.mail.noMatches")}
             </PageEmpty>}
-            {mail.threads.map(({ key, messages }, index) => {
+            {mail.threads.map(({ key, messages, tree }, index) => {
               const expanded = mail.expanded.has(key);
               const received = messages[0].received;
+              const rowDate = (message: MailMessage) => !search.active && received !== null && message.received !== null &&
+                new Date(message.received).toDateString() === new Date(received).toDateString() ? time : date;
               const previous = mail.threads[index - 1]?.messages[0].received;
               const heading = received !== null && !search.active &&
                 (previous == null || new Date(received).toDateString() !== new Date(previous).toDateString());
               return <Fragment key={key}>
                 {heading && <h3 className="mail-day">{day(new Date(received), today)}</h3>}
-                {messages.length > 1 && <button type="button" className="mail-thread" aria-expanded={expanded}
-                  onClick={() => mail.toggleThread(key)}>
-                  {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                  <MessagesSquare size={13} />{t("ui.mail.thread", { n: messages.length })}
-                  {messages.some((m) => !m.read) && <span className="mail-dot" aria-label={t("ui.mail.unread")} role="img" />}
-                </button>}
-                {(expanded ? messages : messages.slice(0, 1)).map((message) =>
-                  <MessageRow key={message.id} message={message} mail={mail}
-                    date={search.active || message !== messages[0] ? date : time} />)}
+                {messages.length === 1 ? <MessageRow message={messages[0]} mail={mail} date={search.active ? date : time} /> :
+                  <div className="mail-conversation">
+                    <button type="button" className="mail-thread" aria-expanded={expanded} onClick={() => mail.toggleThread(key)}>
+                      {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      {tree ? <GitBranch size={14} /> : <MessagesSquare size={14} />}
+                      {t("ui.mail.thread", { n: messages.length })}
+                      {messages.some((m) => !m.read) && <span className="mail-dot" aria-label={t("ui.mail.unread")} role="img" />}
+                    </button>
+                    {expanded && tree ? tree.map((row) =>
+                      <div className="mail-branch" key={row.message.id}>
+                        <Branch row={row} />
+                        <MessageRow message={row.message} mail={mail} date={rowDate(row.message)} />
+                      </div>) :
+                      (expanded ? messages : messages.slice(0, 1)).map((message) =>
+                        <MessageRow key={message.id} message={message} mail={mail}
+                          date={rowDate(message)} />)}
+                  </div>}
               </Fragment>;
             })}
             {mail.partial && !checked && <button type="button" className="btn btn-ghost mail-more" disabled={locked || search.busy} onClick={mail.more}>
@@ -302,7 +325,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
           </div>
         </section>
         {selected ? <Reader key={selected.id} message={selected} mail={mail} /> :
-          <PageEmpty icon={checked ? ListChecks : Inbox}>{t(checked ? "ui.mail.selectHint" : "ui.mail.choose")}</PageEmpty>}
+          <PageEmpty icon={checked ? ListChecks : MailIcon}>{t(checked ? "ui.mail.selectHint" : "ui.mail.choose")}</PageEmpty>}
       </div>}
     </Page>
   );

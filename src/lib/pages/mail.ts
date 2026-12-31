@@ -8,6 +8,7 @@ export type MailMessage = {
   invitation?: Invitation;
   id: string;
   conversation?: string;
+  conversationIndex?: string;
   sender: string;
   recipient?: string;
   cc?: string;
@@ -166,7 +167,54 @@ export function mailThreads(rows: MailMessage[], group: boolean) {
     if (existing) existing.push(row);
     else threads.set(key, [row]);
   }
-  return Array.from(threads, ([key, messages]) => ({ key, messages }));
+  return Array.from(threads, ([key, messages]) => ({
+    key, messages, tree: messages.length > 1 ? conversationTree(messages) : undefined,
+  }));
+}
+
+export type ConversationRow = {
+  message: MailMessage;
+  parent?: MailMessage;
+  guides: boolean[];
+  fork: boolean;
+  continues: boolean;
+};
+
+/** MS-ASCON adds five bytes to the parent index for each reply or forward.
+ * Only link an exact, unique parent in this conversation and visible subset. */
+function conversationTree(messages: MailMessage[]) {
+  const paths = new Map<string, MailMessage | null>();
+  for (const message of messages) {
+    const path = message.conversationIndex;
+    if (!path || path.length > 2560 || path.length % 10 || !/^[0-9a-f]+$/.test(path)) continue;
+    paths.set(path, paths.has(path) ? null : message);
+  }
+  const roots: MailMessage[] = [];
+  const children = new Map<MailMessage, MailMessage[]>();
+  for (const message of messages) {
+    const path = message.conversationIndex;
+    const parent = path && paths.get(path) === message && paths.get(path.slice(0, -10));
+    if (!parent) {
+      roots.push(message);
+      continue;
+    }
+    const replies = children.get(parent) ?? [];
+    replies.push(message);
+    children.set(parent, replies);
+  }
+  if (!children.size) return undefined;
+
+  const rows: ConversationRow[] = [];
+  function visit(message: MailMessage, guides: boolean[], parent?: MailMessage, fork = false): void {
+    const replies = children.get(message);
+    rows.push({ message, parent, guides, fork, continues: !!replies });
+    // Straight replies stay in one lane. Open a lane at a split only.
+    if (!replies) return;
+    if (replies.length === 1) return visit(replies[0], guides, message);
+    replies.forEach((reply, i) => visit(reply, [...guides, i < replies.length - 1].slice(-4), message, true));
+  }
+  for (const root of roots) visit(root, []);
+  return rows;
 }
 
 export type MailHits = {
