@@ -747,6 +747,40 @@ test("threads use server ids, expand older rows and flatten for filtering and se
   expect(reads).toBe(1);
 });
 
+test("Outlook history separates nested headers without hiding the signature or merging replies", async () => {
+  const { MailHtml } = await import("../components/pages/mail/MailHtml");
+  const { mailHtml } = await import("../lib/pages/mailHtml");
+  const tree = mailHtml(`<div><p>My signature</p><hr><div><b>От:</b> Анна<br>
+    <strong>Отправлено:</strong>&nbsp;вчера<br>Кому: Борис</div>
+    <p>First quote</p><table><tr><td>Report</td></tr></table><img src="cid:test" alt="Photo">
+    <div><p>From: Bob</p><p>Sent: Monday</p><p>To: Anna</p><p>Second quote</p></div></div>`)!;
+  const { rerender } = render(<MailHtml tree={tree} separateQuotes />);
+  const buttons = screen.getAllByRole("button", { name: "Previous message" });
+  expect(buttons).toHaveLength(2);
+  expect(screen.getByText("My signature").closest(".mail-quote")).toBeNull();
+  expect(document.querySelector(".mail-html hr")).toBeNull();
+  expect(screen.getByText("Report").closest("table")).toBeTruthy();
+  fireEvent.click(buttons[0]);
+  expect(screen.queryByText("First quote")).toBeNull();
+  expect(screen.getByText("Second quote")).toBeTruthy();
+  fireEvent.click(buttons[0]);
+  expect(screen.getByText("Photo")).toBeTruthy();
+  rerender(<MailHtml tree={tree} />);
+  expect(document.querySelector(".mail-quote")).toBeNull();
+  expect(document.querySelector(".mail-html hr")).toBeTruthy();
+});
+
+test("plain text history respects CRLF and leaves incomplete or unrelated headers alone", async () => {
+  const { textSections, htmlSections } = await import("../lib/pages/mailQuotes");
+  const { mailHtml } = await import("../lib/pages/mailHtml");
+  const quote = "От: Анна\r\nОтправлено: вчера\r\nКому: Иван\r\nТекст";
+  expect(textSections("Ответ\r\n\r\n" + quote)).toEqual(["Ответ", quote]);
+  const ordinary = "From: London\nTo: Paris\nSent: yesterday";
+  expect(textSections(ordinary)).toEqual([ordinary]);
+  const tree = mailHtml("<hr>From: London<br>To: Paris<pre>From: A<br>Sent: B<br>To: C</pre>")!;
+  expect(htmlSections(tree)).toEqual([tree]);
+});
+
 test("empty, active-only and over-complex formatted bodies fall back to text", async () => {
   const { mailHtml } = await import("../lib/pages/mailHtml");
   expect(mailHtml('<div><script>alert(1)</script><img src="https://invalid.test/a"></div>')).toBeNull();

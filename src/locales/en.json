@@ -548,6 +548,7 @@
   "ui.mail.html": "Formatted view",
   "ui.mail.plain": "Plain text",
   "ui.mail.showImage": "Show image {name}",
+  "ui.mail.quoted": "Previous message",
   "ui.mail.parent": "View parent message from {name}",
   "ui.mail.thread": "Messages in thread — {n}",
   "ui.mail.settings": "Mail settings",

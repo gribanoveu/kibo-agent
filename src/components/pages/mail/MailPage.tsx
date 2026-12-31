@@ -16,6 +16,7 @@ import { Recipients } from "./Recipients";
 import { MailFoldersDialog } from "./MailFoldersDialog";
 import { MailMeetingDialog } from "./MailMeetingDialog";
 import { MailSettingsDialog } from "./MailSettingsDialog";
+import { MailText } from "./MailQuote";
 import { MailHtml } from "./MailHtml";
 import { MailInvitation } from "./MailInvitation";
 import { MailCompose } from "./MailCompose";
@@ -161,9 +162,9 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
           {t(mail.pending === "body" ? "ui.mail.fetching" : "ui.mail.full")}
         </button>}
       </div>}
-      {mail.formatted ? <MailHtml tree={mail.formatted.tree} files={message.attachments} images={mail.formatted.images}
+      {mail.formatted ? <MailHtml separateQuotes tree={mail.formatted.tree} files={message.attachments} images={mail.formatted.images}
         load={mail.loadImage} busy={mail.compose.busy || !!mail.pending} /> :
-        <div className="mail-text" dir="auto">{message.text || t("ui.mail.noText")}</div>}
+        <MailText text={message.text || t("ui.mail.noText")} />}
     </aside>
   );
 }

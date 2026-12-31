@@ -3,9 +3,12 @@ import type { MailAttachment } from "../../../lib/pages/mail";
 import type { MailNode } from "../../../lib/pages/mailHtml";
 import { useT } from "../../../lib/ui/i18n";
 import { Image } from "../../icons";
+import { htmlSections } from "../../../lib/pages/mailQuotes";
+import { MailQuote } from "./MailQuote";
 import "./MailHtml.css";
 
-export function MailHtml({ tree, files, images, load, busy }: {
+export function MailHtml({ tree, files, images, load, busy, separateQuotes }: {
+  separateQuotes?: boolean;
   tree: MailNode[];
   files?: MailAttachment[];
   images?: Map<string, string>;
@@ -13,6 +16,7 @@ export function MailHtml({ tree, files, images, load, busy }: {
   busy?: boolean;
 }) {
   const t = useT();
+  const sections = useMemo(() => separateQuotes ? htmlSections(tree) : [tree], [tree, separateQuotes]);
   const inline = useMemo(() => new Map(files?.filter((f) => f.contentId).map((f) => [f.contentId, f])), [files]);
   function render(node: MailNode, key: number): ReactNode {
     if (typeof node === "string") return node;
@@ -25,5 +29,8 @@ export function MailHtml({ tree, files, images, load, busy }: {
         <Image size={14} />{t("ui.mail.showImage", { name: node.alt || file.name })}
       </button>;
   }
-  return <div dir="auto" className="mail-html">{tree.map(render)}</div>;
+  return <div dir="auto" className="mail-html">
+    {sections[0].map(render)}
+    {sections.slice(1).map((part, i) => <MailQuote key={i}>{part.map(render)}</MailQuote>)}
+  </div>;
 }

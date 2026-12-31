@@ -142,7 +142,6 @@
 }
 .mail-truncated { margin-top: 12px; flex-wrap: wrap; }
 .mail-truncated button { color: var(--accent); }
-.mail-text { margin-top: 20px; font-size: var(--fs-md); line-height: 1.6; white-space: pre-wrap; }
 .mail-note { margin: 12px; line-height: 1.5; }
 .mail-retry { align-self: flex-start; }
 .error-note + .mail-retry { margin-top: 4px; }
