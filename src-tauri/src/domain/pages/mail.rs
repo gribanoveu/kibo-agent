@@ -92,6 +92,9 @@ pub enum MailRequest {
 // A window cannot supply a SyncKey or fetch an arbitrary item.
 #[derive(Clone, Default)]
 pub struct MailCursor {
+    pub drafts: Option<String>,
+    pub draft_version: Option<&'static str>,
+    pub editable_drafts: std::collections::HashSet<String>,
     pub metadata_only: bool,
     pub session: String,
     pub folder: String,
@@ -205,6 +208,10 @@ impl Attachment {
 #[derive(Default, Clone, Serialize, serde::Deserialize)]
 pub struct Message {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub bcc: Option<String>,
+    #[serde(rename = "editableDraft", skip_serializing_if = "Option::is_none")]
+    pub editable_draft: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -243,6 +250,12 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Saving drafts requires a server with ActiveSync 16.0 or 16.1.")]
+    DraftVersion,
+    #[error("Exchange did not confirm the save. Check Drafts before trying again.")]
+    DraftUnconfirmed,
+    #[error("Could not update the draft. Refresh Drafts to check for changes.")]
+    DraftConflict,
     #[error("Exchange search is unavailable. Check your query and try again.")]
     Search,
     #[error("Use a signature of up to 2000 characters without null bytes.")]
@@ -303,6 +316,9 @@ impl UiText for MailError {
         match self {
             Self::FlagFailed => "mail.flagFailed",
             Self::Image => "mail.image",
+            Self::DraftVersion => "mail.draftVersion",
+            Self::DraftUnconfirmed => "mail.draftUnconfirmed",
+            Self::DraftConflict => "mail.draftConflict",
             Self::Search => "mail.search",
             Self::Signature => "mail.signature",
             Self::Html => "mail.html",
@@ -330,6 +346,9 @@ impl MailError {
         vec![
             Self::FlagFailed,
             Self::Image,
+            Self::DraftVersion,
+            Self::DraftUnconfirmed,
+            Self::DraftConflict,
             Self::Search,
             Self::Signature,
             Self::Html,

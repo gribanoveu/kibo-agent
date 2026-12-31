@@ -171,6 +171,13 @@ export function useMail(visible = true) {
   const trash = destinations.find((f) => f.kind === 4);
   const target = destinations.find((f) => f.value === moved?.destination);
   const locked = !!pending || !!compose.draft || compose.busy;
+  const drafts = snapshot?.folders.find((f) => f.kind === 3)?.id;
+  const inDrafts = !!drafts && drafts === snapshot?.folder;
+  useEffect(() => {
+    if (compose.savedDraft && inDrafts) {
+      void request({ kind: "open", folder: drafts, period });
+    }
+  }, [compose.savedDraft, inDrafts, drafts, period, request]);
   const inbox = snapshot?.folders.find((f) => f.kind === 2)?.id;
   const watching = !!settings.value?.background && !!inbox && inbox === snapshot?.folder;
   useEffect(() => {
@@ -201,7 +208,7 @@ export function useMail(visible = true) {
 
   function toggle(id: string) {
     if (!checked) {
-      if (!cached && !search.active && selected !== id) autoRead.arm(rows.find((m) => m.id === id)?.read ? undefined : id);
+      if (!cached && !inDrafts && !search.active && selected !== id) autoRead.arm(rows.find((m) => m.id === id)?.read ? undefined : id);
       return select(id);
     }
     if (pending) return;
@@ -249,7 +256,7 @@ export function useMail(visible = true) {
   }
 
   return {
-    search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
+    drafts, inDrafts: inDrafts && !search.active, search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
     cached, unreachable: cached && unreachable, cachedAt: snapshot?.cachedAt, cacheFailed: snapshot?.cacheFailed,
     canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.draft,
     inboxChanged: inboxChanged && !search.active, settings, compose, canCompose: !search.active && !!snapshot && !cached && !pending && !compose.busy && !checked,

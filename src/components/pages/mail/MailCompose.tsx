@@ -3,7 +3,7 @@ import type { useMailCompose } from "../../../hooks/pages/useMailCompose";
 import { fields } from "../../../lib/pages/mailCompose";
 import { attachmentSize } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { Plus, Send, X } from "../../icons";
+import { FilePen, Plus, Send, X } from "../../icons";
 import { Modal } from "../../ui/Modal";
 import { Recipients } from "./Recipients";
 import "./MailCompose.css";
@@ -17,15 +17,20 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
   const { draft, review, busy, update, directory } = compose;
   if (!draft) return null;
   const footer = <>
-    {(!review || compose.uncertain) && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.discard}>{t("ui.mail.discard")}</button>}
+    {compose.error && <p role="alert" className="mail-error">{compose.error}</p>}
+    {(!review || compose.uncertain) && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.discard}>{t(draft.serverId ? "ui.mail.discardChanges" : "ui.mail.discard")}</button>}
     {review && !compose.uncertain && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.edit}>{t("ui.mail.edit")}</button>}
+    {compose.canSave && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.saveDraft}>
+      <FilePen size={14} />{t(busy ? "ui.mail.savingDraft" : "ui.mail.saveDraft")}
+    </button>}
     <button key={review ? "send" : "review"} className="btn btn-primary" type="button" disabled={busy} onClick={review ? compose.send : compose.check}>
       <Send size={14} />{t(!review ? "ui.mail.review" : busy ? "ui.mail.sending" : compose.uncertain ? "ui.mail.retry" : "ui.mail.send")}
     </button>
   </>;
-  return <Modal wide open={compose.open} title={t(review ? "ui.mail.review" : `ui.mail.${draft.mode}`)}
+  return <Modal wide open={compose.open} title={t(review ? "ui.mail.review" : draft.serverId ? "ui.mail.editDraft" : `ui.mail.${draft.mode}`)}
     onClose={compose.hide} footer={footer}>
-    <div className="mail-compose text-scale">
+    <div className="mail-compose text-scale" inert={busy}>
+      {draft.serverId && <p>{t("ui.mail.savedCopyHint")}</p>}
       {review && <p>{t("ui.mail.recipientsTotal", { n: fields.reduce((n, key) => n + draft.people[key].length, 0) })}</p>}
       {draft.unknownSelf && <p>{t("ui.mail.unknownSelf")}</p>}
       {draft.mode === "forward" && <p>{t("ui.mail.forwardNote")}</p>}
@@ -74,9 +79,8 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
           e.target.value = "";
         }} />
         <button type="button" className="btn btn-ghost" onClick={() => files.current?.click()}><Plus size={14} />{t("ui.mail.attach")}</button>
-        <p>{t("ui.mail.draftNote")}</p>
+        <p>{t(compose.canSave ? "ui.mail.serverDraftNote" : "ui.mail.draftNote")}</p>
       </>}
-      {compose.error && <p role="alert" className="mail-error">{compose.error}</p>}
     </div>
   </Modal>;
 }

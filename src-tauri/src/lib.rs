@@ -537,6 +537,7 @@ pub fn run() {
             commands::pages::mail::mail_settings,
             commands::pages::mail::mail_settings_save,
             commands::pages::mail::mail_send,
+            commands::pages::mail::mail_save_draft,
             commands::pages::board::board_list,
             commands::pages::board::board_change,
             commands::agents::calendar::meeting_calendar_connect,

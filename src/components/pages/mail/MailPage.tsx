@@ -97,8 +97,12 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
       </div>
       <Recipients field="to" people={to} reply={reply} />
       <Recipients field="cc" people={cc} reply={reply} />
+      {mail.inDrafts && <Recipients field="bcc" people={recipients(message.bcc)} />}
+      {mail.inDrafts && !message.editableDraft && <p className="mail-note">{t("ui.mail.readOnlyDraft")}</p>}
       {!mail.search.active && <div className="mail-actions">
-        {(["reply", "replyAll", "forward"] as const).map((mode) =>
+        {mail.inDrafts ? message.editableDraft && <button type="button" className="btn btn-ghost"
+          disabled={disabled} onClick={() => mail.compose.resume(message)}><FilePen size={14} />{t("ui.mail.editDraft")}</button>
+          : (["reply", "replyAll", "forward"] as const).map((mode) =>
           <button type="button" className="btn btn-ghost" key={mode} disabled={disabled}
             onClick={() => void mail.compose.begin(mode, message)}>{t(`ui.mail.${mode}`)}</button>)}
         <button type="button" className="btn btn-ghost" disabled={mail.cached || mail.compose.busy || !!mail.pending}
@@ -181,6 +185,11 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
     <Page title={t("ui.page.mail")} bar={bar}>
       {connected && <MailSettingsDialog settings={mail.settings} periods={periods} />}
       {connected && <MailCompose compose={compose} />}
+      {compose.savedDraft && <div className="mail-actions mail-note" role="status">{t("ui.mail.draftSaved")}
+        {mail.drafts && !mail.inDrafts && <button type="button" className="btn btn-ghost" disabled={locked || !!checked}
+          onClick={() => { compose.dismiss(); mail.open(mail.drafts); }}>{t("ui.mail.openDrafts")}</button>}
+        <button className="iconbtn" type="button" aria-label={t("ui.common.close")} onClick={compose.dismiss}><X size={14} /></button>
+      </div>}
       {compose.sent && <div className="mail-actions mail-note" role="status">{t("ui.mail.sent")}
         <button className="iconbtn" type="button" aria-label={t("ui.common.close")} onClick={compose.dismiss}><X size={14} /></button>
       </div>}

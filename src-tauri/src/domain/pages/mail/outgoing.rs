@@ -17,6 +17,36 @@ pub struct File {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ServerDraft {
+    pub session: String,
+    pub id: Option<String>,
+    pub client_id: String,
+    pub to: Vec<String>,
+    pub cc: Vec<String>,
+    pub bcc: Vec<String>,
+    pub subject: String,
+    pub body: String,
+}
+
+impl ServerDraft {
+    pub fn validate(&self) -> Result<(), MailError> {
+        let count = validate_fields(
+            [&self.to, &self.cc, &self.bcc],
+            &self.client_id,
+            &self.subject,
+            &self.body,
+        )?;
+        if self.body.contains('\0')
+            || (count == 0 && self.subject.trim().is_empty() && self.body.trim().is_empty())
+        {
+            return Err(MailError::InvalidDraft);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Outgoing {
     pub session: String,
     pub client_id: String,
@@ -54,22 +84,38 @@ pub(super) fn valid_address(address: &str) -> bool {
         })
 }
 
+fn validate_fields(
+    lists: [&[String]; 3],
+    client_id: &str,
+    subject: &str,
+    body: &str,
+) -> Result<usize, MailError> {
+    let mut seen = HashSet::new();
+    if lists
+        .into_iter()
+        .flatten()
+        .any(|a| !valid_address(a) || !seen.insert(a.to_ascii_lowercase()))
+        || seen.len() > 1000
+        || client_id.len() != 36
+        || uuid::Uuid::parse_str(client_id).is_err()
+        || subject.contains(char::is_control)
+        || subject.len() > 2048
+        || body.len() > 1_048_576
+    {
+        return Err(MailError::InvalidDraft);
+    }
+    Ok(seen.len())
+}
+
 impl Outgoing {
     pub fn validate(&self) -> Result<(), MailError> {
-        let mut seen = HashSet::new();
-        if self
-            .to
-            .iter()
-            .chain(&self.cc)
-            .chain(&self.bcc)
-            .any(|a| !valid_address(a) || !seen.insert(a.to_ascii_lowercase()))
-            || seen.is_empty()
-            || seen.len() > 1000
-            || self.client_id.len() != 36
-            || uuid::Uuid::parse_str(&self.client_id).is_err()
-            || self.subject.contains(char::is_control)
-            || self.subject.len() > 2048
-            || self.body.len() > 1_048_576
+        let count = validate_fields(
+            [&self.to, &self.cc, &self.bcc],
+            &self.client_id,
+            &self.subject,
+            &self.body,
+        )?;
+        if count == 0
             || self.files.len() > 25
             || self.files.iter().any(|f| {
                 f.name.is_empty()

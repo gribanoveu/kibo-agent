@@ -56,7 +56,7 @@ export function initialSubject(mode: Mode, message?: MailMessage) {
   return message.subject.toLowerCase().startsWith(prefix.toLowerCase()) ? message.subject : prefix + " " + message.subject;
 }
 
-export function addresses(people: People) {
+export function addresses(people: People, allowEmpty = false) {
   const seen = new Set<string>();
   const result: Record<Field, string[]> = { to: [], cc: [], bcc: [] };
   for (const key of fields) {
@@ -66,5 +66,5 @@ export function addresses(people: People) {
       result[key].push(address);
     }
   }
-  if (seen.size && seen.size <= 1000) return result;
+  if ((allowEmpty || seen.size) && seen.size <= 1000) return result;
 }

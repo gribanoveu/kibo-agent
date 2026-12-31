@@ -44,3 +44,12 @@
 .mail-directory button:hover, .mail-directory button:focus-visible { background: var(--bg-hover); }
 .mail-directory bdi + bdi { color: var(--text-dim); }
 .mail-directory p { margin: 4px 10px; }
+.modal:has(.mail-compose) .modal-foot { flex-wrap: wrap; padding-top: 8px; }
+.modal:has(.mail-compose) .modal-foot .mail-error {
+  flex: 1 0 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 600px) {
+  .mail-compose textarea { min-height: 7em; }
+}

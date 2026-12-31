@@ -188,6 +188,7 @@ impl Calendar {
                 .clone();
             let cursor = match &request {
                 MailRequest::Open { folder, period } => MailCursor {
+                    drafts: state.mail_cursor.as_ref().and_then(|c| c.drafts.clone()),
                     folder: folder.clone().unwrap_or_default(),
                     period: *period,
                     session: uuid::Uuid::new_v4().to_string(),
@@ -293,6 +294,7 @@ impl Calendar {
         }
         let mut batch = result?;
         if matches!(request, MailRequest::Open { .. }) {
+            cursor.drafts = batch.folders.iter().find(|f| f.kind == 3).map(|f| f.id.clone());
             // Moving into Outbox could queue a delivery.
             cursor.destinations = batch
                 .folders
@@ -304,8 +306,16 @@ impl Calendar {
         for id in &batch.removed {
             cursor.ids.remove(id);
             cursor.attachments.remove(id);
+            cursor.editable_drafts.remove(id);
         }
         for message in &batch.messages {
+            if let Some(editable) = message.editable_draft {
+                if editable && cursor.draft_version.is_some() && cursor.drafts.as_ref() == Some(&cursor.folder) {
+                    cursor.editable_drafts.insert(message.id.clone());
+                } else {
+                    cursor.editable_drafts.remove(&message.id);
+                }
+            }
             if let Some(files) = &message.attachments {
                 cursor.attachments.insert(message.id.clone(), files.clone());
             }
@@ -512,5 +522,60 @@ impl Calendar {
             return Err(MailError::Access);
         }
         result
+    }
+}
+
+use crate::domain::pages::mail::outgoing::ServerDraft;
+
+impl Calendar {
+    pub fn save_mail_draft(
+        &self,
+        enabled: bool,
+        draft: ServerDraft,
+        save: impl FnOnce(&Account, &AtomicBool, &mut MailCursor, &ServerDraft) -> Result<(), MailError>,
+    ) -> Result<(), MailError> {
+        if !enabled {
+            return Err(MailError::Disabled);
+        }
+        draft.validate()?;
+        let token = Arc::new(AtomicBool::new(false));
+        let (device, mut cursor) = {
+            let mut state = self.lock();
+            if revoked(state.issue) {
+                return Err(MailError::Access);
+            }
+            let device = state.snapshot.as_ref().ok_or(MailError::Detached)?.0.clone();
+            let cursor = state.mail_cursor.as_ref()
+                .filter(|c| c.session == draft.session && state.mail_request.is_none())
+                .ok_or(MailError::Detached)?;
+            let folder = cursor.drafts.as_ref().ok_or(MailError::DraftVersion)?;
+            if let Some(id) = &draft.id {
+                if folder != &cursor.folder || !cursor.ids.contains(id)
+                    || !cursor.editable_drafts.contains(id) {
+                    return Err(MailError::DraftConflict);
+                }
+            }
+            let cursor = cursor.clone();
+            state.mail_request = Some(token.clone());
+            (device, cursor)
+        };
+        let result = (|| {
+            let account = self.store.load()?.ok_or(MailError::Detached)?;
+            if account.device != device || token.load(Ordering::Acquire) {
+                return Err(MailError::Detached);
+            }
+            save(&account, &token, &mut cursor, &draft)
+        })();
+        let mut state = self.lock();
+        if token.load(Ordering::Acquire) {
+            return Err(MailError::Detached);
+        }
+        state.mail_request = None;
+        if revoked(state.issue) {
+            return Err(MailError::Access);
+        }
+        result?;
+        state.mail_cursor = Some(cursor);
+        Ok(())
     }
 }

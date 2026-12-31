@@ -122,3 +122,19 @@ pub async fn mail_search(
     })
     .await
 }
+
+#[tauri::command]
+pub async fn mail_save_draft(
+    calendar: State<'_, Arc<Calendar>>,
+    request: crate::domain::pages::mail::outgoing::ServerDraft,
+) -> Result<(), UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || {
+        calendar.save_mail_draft(
+            features::enabled().is_on(Feature::Mail),
+            request,
+            crate::infra::exchange::drafts::save,
+        )
+    })
+    .await
+}

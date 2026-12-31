@@ -1,6 +1,7 @@
 //! ActiveSync 14.1 read-only calendar adapter. A refresh updates a private snapshot.
 //! Only explicit mail actions change messages or submit mail.
 pub mod outgoing;
+pub mod drafts;
 pub mod attachment;
 mod items;
 mod mail;
@@ -29,6 +30,10 @@ fn transport<'a>(
     cancel: &'a AtomicBool,
     response_limit: u64,
 ) -> Result<impl Fn(&str, &[u8], &str) -> Result<Vec<u8>> + 'a> {
+    versioned_transport(login, device, cancel, response_limit, "14.1")
+}
+
+fn client(login: &crate::domain::pages::calendar::Login) -> Result<(ureq::Agent, String, Zeroizing<String>)> {
     login.validate()?;
     let user = format!("{}\\{}", login.domain, login.login);
     let credentials = Zeroizing::new(format!("{user}:{}", login.password));
@@ -45,6 +50,17 @@ fn transport<'a>(
         )
         .build()
         .into();
+    Ok((agent, user, auth))
+}
+
+fn versioned_transport<'a>(
+    login: &'a crate::domain::pages::calendar::Login,
+    device: &'a str,
+    cancel: &'a AtomicBool,
+    response_limit: u64,
+    version: &'static str,
+) -> Result<impl Fn(&str, &[u8], &str) -> Result<Vec<u8>> + 'a> {
+    let (agent, user, auth) = client(login)?;
     let deadline = Instant::now() + Duration::from_secs(90);
     Ok(move |command: &str, body: &[u8], key: &str| {
         if cancel.load(Ordering::Acquire) {
@@ -67,7 +83,7 @@ fn transport<'a>(
             .post(&url)
             .header("User-Agent", "Kibo/0.1")
             .header("Authorization", auth.as_str())
-            .header("MS-ASProtocolVersion", "14.1")
+            .header("MS-ASProtocolVersion", version)
             .header("X-MS-PolicyKey", key)
             .header("Content-Type", "application/vnd.ms-sync.wbxml")
             .config()

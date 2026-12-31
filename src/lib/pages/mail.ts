@@ -8,6 +8,8 @@ export type MailMessage = {
   sender: string;
   recipient?: string;
   cc?: string;
+  bcc?: string;
+  editableDraft?: boolean;
   replyTo?: string;
   attachments?: MailAttachment[];
   subject: string;
@@ -123,6 +125,8 @@ export type Outgoing = {
   files: { name: string; data: string }[];
 };
 
+export type ServerDraft = Omit<Outgoing, "source" | "files"> & { id: string | null };
+export const mailSaveDraft = (request: ServerDraft) => invoke<void>("mail_save_draft", { request });
 export const mailSend = (request: Outgoing) => invoke<void>("mail_send", { request });
 
 /** Group only messages Exchange identified, keeping the newest visible row first. */

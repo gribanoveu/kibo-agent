@@ -582,6 +582,34 @@ mod tests {
         assert!(matches!(result,Err(MailError::Detached)));
     }
 
+    #[test]
+    fn drafts_cannot_target_another_folder_or_survive_disconnect() {
+        use crate::domain::pages::mail::{outgoing::ServerDraft, MailError};
+        let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
+        c.connect(login(), true).unwrap();
+        let mut cursor = MailCursor {
+            folder: "in".into(), drafts: Some("drafts".into()), session: "s".into(), ..Default::default()
+        };
+        cursor.ids.insert("m".into());
+        cursor.editable_drafts.insert("m".into());
+        c.lock().mail_cursor = Some(cursor);
+        let draft = || ServerDraft {
+            id: Some("m".into()), session: "s".into(), subject: "Example".into(),
+            client_id: uuid::Uuid::new_v4().to_string(), body: String::new(),
+            to: vec![], cc: vec![], bcc: vec![],
+        };
+        assert!(matches!(c.save_mail_draft(false, draft(), |_,_,_,_| panic!()), Err(MailError::Disabled)));
+        assert!(matches!(c.save_mail_draft(true, draft(), |_,_,_,_| panic!()), Err(MailError::DraftConflict)));
+        c.lock().mail_cursor.as_mut().unwrap().folder = "drafts".into();
+        let result = c.save_mail_draft(true, draft(), |_,token,_,_| {
+            c.disconnect().unwrap();
+            assert!(token.load(Ordering::Acquire));
+            Ok(())
+        });
+        assert!(matches!(result,Err(MailError::Detached)));
+        assert!(c.lock().mail_cursor.is_none());
+    }
+
     struct MailReader;
     impl MailSource for MailReader {
         fn execute(&self, _: &Account, _: &AtomicBool, cursor: &mut MailCursor, request: &MailRequest) -> Result<Inbox> {

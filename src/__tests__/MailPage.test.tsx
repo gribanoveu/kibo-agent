@@ -13,6 +13,8 @@ type SearchRequest = { session: string; query: string; directory: boolean; offse
 const searches: SearchRequest[] = [];
 const saved: unknown[] = [];
 const submissions: unknown[] = [];
+const drafts: unknown[] = [];
+let serverDraft = false;
 const requests: MailRequest[] = [];
 let fail = false;
 let badge: number | null = null;
@@ -54,6 +56,11 @@ mock.module("@tauri-apps/api/core", () => ({
         messages: [{ id: "1", subject: "Cached agenda", sender: "Alex", text: "Offline body", read: false }] };
     }
     if (name === "mail_unread") return badge;
+    if (name === "mail_save_draft") {
+      drafts.push(args.request);
+      if (fail) throw { code: "mail.draftVersion" };
+      return;
+    }
     if (name === "mail_send") {
       submissions.push(args.request);
       if (fail) throw { code: "mail.unconfirmed" };
@@ -100,6 +107,10 @@ mock.module("@tauri-apps/api/core", () => ({
       { ...snapshot.messages[0], conversation: "abc" }, { ...snapshot.messages[1], conversation: "abc" },
       { ...snapshot.messages[1], id: "other", subject: "Planning" },
     ] };
+    if (serverDraft) return { ...snapshot, session: "drafts-" + reads, folder: "drafts",
+      folders: [...snapshot.folders, { id: "drafts", kind: 3, name: "Drafts", parent: null }],
+      messages: [{ id: "draft-1", editableDraft: true, subject: "Unfinished", recipient: "alex@org.com",
+        cc: "cc@org.com", bcc: "private@org.com", text: "Draft body" }], removed: [] };
     if (req.folder === "trash") return { ...snapshot, folder: "trash", session: "trash-session", removed: [] };
     if (req.folder === "sent") return { ...snapshot, session: "new", folder: "sent", removed: [], messages: [
       { id: "1", sender: "Me", recipient: '"Ann" <ann@example.org>', subject: "Sent item" },
@@ -132,6 +143,8 @@ afterEach(() => {
   saved.length = 0;
   searches.length = 0;
   submissions.length = 0;
+  drafts.length = 0;
+  serverDraft = false;
   requests.length = 0;
   fail = false;
 });
@@ -710,4 +723,49 @@ test("directory failure leaves manual Bcc entry usable", async () => {
   fireEvent.click(screen.getByText("Review message"));
   expect(screen.getByText("manual@example.org")).toBeTruthy();
   expect(submissions).toHaveLength(0);
+});
+
+test("saving to Exchange accepts a recipient-free draft and preserves text on unsupported servers", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("New message"));
+  const body = screen.getByLabelText("Message") as HTMLTextAreaElement;
+  fireEvent.change(body, { target: { value: "Only a draft" } });
+  fail = true;
+  fireEvent.click(screen.getByText("Save to Exchange"));
+  await screen.findByRole("alert");
+  expect(body.value).toBe("Only a draft");
+  expect(drafts[0]).toMatchObject({ id: null, session: "test", body: "Only a draft", to: [], cc: [], bcc: [] });
+  fail = false;
+  fireEvent.click(screen.getByText("Save to Exchange"));
+  await screen.findByText("Draft saved to Exchange");
+  expect(drafts[1]).toEqual(drafts[0]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(submissions).toHaveLength(0);
+});
+
+test("resuming a server draft preserves all recipients and updates the same item without sending", async () => {
+  connected = true;
+  serverDraft = true;
+  settings = { ...defaults, signature: "No second signature" };
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Unfinished"));
+  fireEvent.click(screen.getByText("Edit draft"));
+  const body = screen.getByLabelText("Message") as HTMLTextAreaElement;
+  expect(body.value).toBe("Draft body");
+  fireEvent.change(body, { target: { value: "Updated" } });
+  fireEvent.click(screen.getByText("Save to Exchange"));
+  await waitFor(() => expect(reads).toBe(2));
+  expect(drafts[0]).toMatchObject({ session: "drafts-1", id: "draft-1", to: ["alex@org.com"],
+    cc: ["cc@org.com"], bcc: ["private@org.com"], subject: "Unfinished", body: "Updated" });
+  expect(submissions).toHaveLength(0);
+});
+
+test("reply and forward drafts cannot silently lose their server source", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fireEvent.click(screen.getByText("Reply"));
+  expect(screen.queryByText("Save to Exchange")).toBeNull();
 });

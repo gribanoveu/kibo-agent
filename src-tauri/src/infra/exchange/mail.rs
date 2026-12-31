@@ -1,6 +1,6 @@
 //! Mail Sync uses plain text. Formatted bodies and inline images are separate requests.
 use super::{
-    collection, field, folder_changes, folder_request, transport, wbxml, ActiveSync, Node, Result,
+    collection, field, folder_changes, folder_request, versioned_transport, wbxml, ActiveSync, Node, Result,
     BAD, HEADER,
 };
 use crate::domain::pages::{
@@ -20,7 +20,11 @@ impl MailSource for ActiveSync {
         if account.policy_key.is_empty() {
             return Err(CalendarError::Policy);
         }
-        let post = transport(&account.credentials, &account.device, cancel, 8_388_608)?;
+        if matches!(request, MailRequest::Open { .. }) && cursor.drafts.as_ref() == Some(&cursor.folder) {
+            cursor.draft_version = super::drafts::version(account, cancel)?;
+        }
+        let post = versioned_transport(&account.credentials, &account.device, cancel, 8_388_608,
+            cursor.draft_version.unwrap_or("14.1"))?;
         let send = |cmd: &str, bytes: &[u8]| post(cmd, bytes, &account.policy_key);
         match request {
             MailRequest::Move {
@@ -358,6 +362,9 @@ pub(super) fn read(
                 }
             })
             .ok_or(CalendarError::Denied)?;
+        if cursor.draft_version.is_some() && folder.kind != 3 {
+            return Err(CalendarError::Detached);
+        }
         cursor.folder.clone_from(&folder.id);
         cursor.key = "0".into();
     }
@@ -404,6 +411,16 @@ pub(super) fn read(
                                 }
                             } else {
                                 update(message, data)?;
+                                if cursor.draft_version.is_some() {
+                                    message.bcc = data.get(0x1616).map(|n| n.text.clone());
+                                    message.editable_draft = Some(
+                                        op.tag == 7 && data.value(0x1615) == Ok("1")
+                                        && data.get(0x1116).is_none_or(|n| n.text == "1")
+                                        && data.get(0x110e).is_none()
+                                        && data.get(0x110a).is_some_and(|body| body.value(0x1106) == Ok("1"))
+                                        && message.truncated != Some(true)
+                                    );
+                                }
                             }
                         }
                     }
@@ -429,6 +446,36 @@ pub(super) fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn drafts_require_complete_plain_text_and_preserve_bcc() {
+        for (native, truncated, expected) in [("1","0",true),("2","0",false),("1","1",false)] {
+            let mut cursor = MailCursor { folder: "drafts".into(), key: "key".into(),
+                draft_version: Some("16.1"), ..Default::default() };
+            let batch = read(&mut cursor, None, |_, _| {
+                let mut b = HEADER.to_vec();
+                b.extend([0x45,0x5c,0x4f]);
+                field(&mut b,11,"next");
+                field(&mut b,18,"drafts");
+                field(&mut b,14,"1");
+                b.extend([0x56,0x47]);
+                field(&mut b,13,"m");
+                b.extend([0x5d,0,22]);
+                field(&mut b,21,"1");
+                field(&mut b,22,"hidden@example.org");
+                b.extend([0,17]);
+                field(&mut b,22,native);
+                b.push(0x4a);
+                field(&mut b,6,"1");
+                field(&mut b,11,"Body");
+                field(&mut b,13,truncated);
+                b.extend([1;7]);
+                Ok(b)
+            }).unwrap();
+            assert_eq!(batch.messages[0].editable_draft,Some(expected));
+            assert_eq!(batch.messages[0].bcc.as_deref(),Some("hidden@example.org"));
+        }
+    }
+
     #[test]
     fn background_sync_does_not_request_body_text() {
         let c = MailCursor {
