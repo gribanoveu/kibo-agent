@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-31 Open Exchange messages in formatted view by default, group messages by day and switch between All and Unread tabs.
+
 - 2026-12-31 Refresh the Exchange Mail layout, controls, dialogs and feedback to match the rest of Kibo.
 
 - 2026-12-31 Allow the model to list and read recent Exchange inbox messages with a separate opt-in in Mail settings.

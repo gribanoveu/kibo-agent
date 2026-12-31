@@ -707,6 +707,8 @@
   "ui.mail.backToList": "К списку",
   "ui.mail.retryLoading": "Повторить попытку",
   "ui.mail.search": "Поиск по загруженным письмам",
+  "ui.mail.filter": "Фильтр писем",
+  "ui.mail.allMessages": "Все",
   "ui.mail.unread": "Непрочитанные",
   "ui.mail.truncated": "Показано только начало письма.",
   "ui.mail.noText": "Текстовая версия письма недоступна.",

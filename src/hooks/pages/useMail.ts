@@ -40,9 +40,12 @@ export function useMail(visible = true) {
   const compose = useMailCompose(connected && !cached ? snapshot?.session : undefined, settings.value?.signature, snapshot?.recovery, snapshot?.recoveryFailed);
   const generation = useRef(0);
 
-  const request = useCallback(async (action: MailRequest, preview = false, locate?: MailMessage) => {
+  const request = useCallback(async (action: MailRequest, options: {
+    preview?: boolean; locate?: MailMessage; automaticHtml?: boolean;
+  } = {}) => {
+    const { preview, locate, automaticHtml } = options;
     const current = ++generation.current;
-    setError(undefined);
+    if (!automaticHtml) setError(undefined);
     setUnreachable(false);
     setPending(action.kind);
     if (action.kind === "move" || action.kind === "setMany") setMoved(undefined);
@@ -74,7 +77,10 @@ export function useMail(visible = true) {
       }
       if (action.kind === "html") {
         const tree = batch.html && mailHtml(batch.html);
-        if (!tree) return setError(t("mail.html"));
+        if (!tree) {
+          if (!automaticHtml) setError(t("mail.html"));
+          return;
+        }
         setFormatted({ id: action.id, tree, images: new Map() });
       }
       setSnapshot((previous) => mergeMail(previous, batch));
@@ -115,6 +121,7 @@ export function useMail(visible = true) {
         (action.kind === "open" && !batch.messages.some((m) => m.id === id))) ? undefined : id);
     } catch (reason) {
       if (current !== generation.current) return;
+      if (automaticHtml && isUiError(reason) && ["mail.html", "mail.network"].includes(reason.code)) return;
       if (isUiError(reason) && ["mail.access", "mail.detached", "mail.disabled", "mail.store"].includes(reason.code)) {
         setChecked(undefined);
         setSnapshot(undefined);
@@ -129,7 +136,7 @@ export function useMail(visible = true) {
   }, []);
 
   useEffect(() => {
-    if (connected) void request({ kind: "open", folder: null, period: initialPeriod.current }, offline.current);
+    if (connected) void request({ kind: "open", folder: null, period: initialPeriod.current }, { preview: offline.current });
     else {
       setSnapshot(undefined);
       setExpanded(new Set());
@@ -193,6 +200,22 @@ export function useMail(visible = true) {
   // reader open until the user finishes with that message.
   const reader = current ?? (!search.active && connected && unread && selected && autoRead.marked === selected
     ? snapshot?.messages.find((m) => m.id === selected) : undefined);
+
+  // Try once per opening. The plain-text button must not trigger another fetch.
+  const attempted = useRef<{ session: string; id: string } | undefined>(undefined);
+  const session = snapshot?.session;
+  const messageId = reader?.id;
+  useEffect(() => {
+    if (!messageId || !session || search.active || cached) {
+      attempted.current = undefined;
+      return;
+    }
+    if (!visible || (pending && pending !== "html") || compose.busy || compose.open) return;
+    if (attempted.current?.session === session && attempted.current.id === messageId) return;
+    attempted.current = { session, id: messageId };
+    setFormatted(undefined);
+    void request({ kind: "html", session, id: messageId }, { automaticHtml: true });
+  }, [messageId, session, search.active, cached, visible, pending, compose.busy, compose.open, request]);
 
   const inbox = snapshot?.folders.find((f) => f.kind === 2)?.id;
   const liveInbox = !!inbox && inbox === snapshot?.folder && !cached && !search.active;
@@ -299,7 +322,7 @@ export function useMail(visible = true) {
     ? snapshot?.folders.find((folder) => folder.id === reader.searchFolder) : undefined;
   function openSource() {
     if (!sourceFolder || !reader || locked || search.busy) return;
-    void request({ kind: "open", folder: sourceFolder.id, period: "all" }, false, reader);
+    void request({ kind: "open", folder: sourceFolder.id, period: "all" }, { locate: reader });
   }
 
   function searchAll() {

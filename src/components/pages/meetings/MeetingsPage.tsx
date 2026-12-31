@@ -1,3 +1,4 @@
+import { day } from "../../../lib/ui/day";
 import { useEffect, useRef, useState } from "react";
 import { matches } from "../../../lib/shortcuts";
 import { windowsFrame } from "../../../lib/window/window";
@@ -68,16 +69,7 @@ export function clock(seconds: number): string {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-/** The list's heading for the day `created` falls on: Today, Yesterday, or the date. */
-export function day(created: string | Date, now = new Date()): string {
-  const date = new Date(created);
-  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const ago = Math.round((midnight(now) - midnight(date)) / 86_400_000);
-  if (ago === 0) return t("ui.meet.today");
-  if (ago === 1) return t("ui.meet.yesterday");
-  const year = date.getFullYear() === now.getFullYear() ? undefined : "numeric";
-  return date.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "long", year });
-}
+export { day };
 
 const time = (created: string) => new Date(created).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 

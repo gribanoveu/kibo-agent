@@ -707,6 +707,8 @@
   "ui.mail.backToList": "Back to list",
   "ui.mail.retryLoading": "Try again",
   "ui.mail.search": "Search loaded messages",
+  "ui.mail.filter": "Message filter",
+  "ui.mail.allMessages": "All",
   "ui.mail.unread": "Unread",
   "ui.mail.truncated": "Only the beginning of the message is shown.",
   "ui.mail.noText": "No plain text available.",

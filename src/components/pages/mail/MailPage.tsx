@@ -5,6 +5,8 @@ import { attachmentSize, folderOptions, senderParts, type MailMessage, type Peri
 import { locale, useT } from "../../../lib/ui/i18n";
 import { CalendarDays, ArrowLeft, Info, Loader2, ChevronDown, ChevronRight, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, FolderTree, ListChecks, Square, Star, Inbox, RefreshCw, Settings2, Search, Send, Trash2, X } from "../../icons";
 import type { PageContext } from "../../pages";
+import { day } from "../../../lib/ui/day";
+import { Tabs } from "../../ui/Tabs";
 import { Dropdown } from "../../ui/Dropdown";
 import { InfoTip } from "../../ui/InfoTip";
 import { NoticeBar } from "../../ui/NoticeBar";
@@ -172,7 +174,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
   ];
   const date = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
-  const today = new Date().toDateString();
+  const today = new Date();
   const bar = connected && (
     <div className="mail-bar">
       <button type="button" className="btn btn-primary mail-write" aria-label={composeLabel} title={composeLabel}
@@ -250,14 +252,14 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
               </div>
               <button type="button" className="iconbtn" title={t("ui.mail.flaggedOnly")} aria-label={t("ui.mail.flaggedOnly")}
                 aria-pressed={mail.flaggedOnly} onClick={() => mail.setFlaggedOnly(!mail.flaggedOnly)}><Star size={14} /></button>
-              <button type="button" className="btn btn-ghost mail-unread" aria-label={t("ui.mail.unread")} title={t("ui.mail.unread")} aria-pressed={mail.unread} onClick={() => mail.setUnread(!mail.unread)}>
-                <CircleDot size={13} /><span>{t("ui.mail.unread")}</span>
-              </button>
             </>}
             {!search.active && <button type="button" className="iconbtn" aria-label={t(checked ? "ui.mail.stopSelecting" : "ui.mail.select")}
               title={t(checked ? "ui.mail.stopSelecting" : "ui.mail.select")} disabled={mail.cached || locked || (!checked && !mail.rows.length)}
               onClick={mail.selectMany}>{checked ? <X size={14} /> : <ListChecks size={15} />}</button>}
           </div>
+          {!search.active && !checked && <Tabs label={t("ui.mail.filter")}
+            tabs={[{ id: "all", label: t("ui.mail.allMessages") }, { id: "unread", label: t("ui.mail.unread") }]}
+            value={mail.unread ? "unread" : "all"} onChange={(value) => mail.setUnread(value === "unread")} />}
           {checked && <div className="mail-list-head">
             <button type="button" className="btn btn-ghost" disabled={locked} onClick={mail.toggleAll}>
               {t(checked.length ? "ui.mail.clearSelection" : mail.rows.length > 50 ? "ui.mail.first50" : "ui.mail.selectAll")}
@@ -275,9 +277,14 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
             {!pending && !search.busy && !error && !mail.rows.length && <PageEmpty icon={Inbox}>
               {t(mail.empty ? "ui.mail.empty" : "ui.mail.noMatches")}
             </PageEmpty>}
-            {mail.threads.map(({ key, messages }) => {
+            {mail.threads.map(({ key, messages }, index) => {
               const expanded = mail.expanded.has(key);
+              const received = messages[0].received;
+              const previous = mail.threads[index - 1]?.messages[0].received;
+              const heading = received !== null && !search.active &&
+                (previous == null || new Date(received).toDateString() !== new Date(previous).toDateString());
               return <Fragment key={key}>
+                {heading && <h3 className="mail-day">{day(new Date(received), today)}</h3>}
                 {messages.length > 1 && <button type="button" className="mail-thread" aria-expanded={expanded}
                   onClick={() => mail.toggleThread(key)}>
                   {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -286,7 +293,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
                 </button>}
                 {(expanded ? messages : messages.slice(0, 1)).map((message) =>
                   <MessageRow key={message.id} message={message} mail={mail}
-                    date={message.received !== null && new Date(message.received).toDateString() === today ? time : date} />)}
+                    date={search.active || message !== messages[0] ? date : time} />)}
               </Fragment>;
             })}
             {mail.partial && !checked && <button type="button" className="btn btn-ghost mail-more" disabled={locked || search.busy} onClick={mail.more}>

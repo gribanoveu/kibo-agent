@@ -7,6 +7,7 @@ let settings = defaults;
 let connected = false;
 let settingsUnavailable = false;
 let threaded = false;
+let htmlAvailable = false;
 let reads = 0;
 let cacheReads = 0;
 let denied = false;
@@ -115,8 +116,8 @@ mock.module("@tauri-apps/api/core", () => ({
     }
     if (name === "mail_save_attachment") { saved.push(args.request); return true; }
     if (name !== "mail_inbox") throw new Error(name);
-    reads++;
     const req = args.request;
+    reads++;
     requests.push(req);
     if (req.kind === "move") {
       if (fail) throw { code: "mail.moveFailed" };
@@ -124,7 +125,7 @@ mock.module("@tauri-apps/api/core", () => ({
         messages: [], removed: req.ids.slice(0, 1) };
     }
     if (req.kind === "html") {
-      if (fail) throw { code: "mail.html" };
+      if (fail || !htmlAvailable) throw { code: "mail.html" };
       return { ...snapshot, removed: [], messages: [{ id: "1", attachments: [
         ...snapshot.messages[0].attachments!, { id: "picture", contentId: "pic@org", name: "photo.png" },
       ] }], html: '<style>global</style><script>exec()</script><p id="bad" class="modal" style="color:red" onclick="x()">Hi <b>team</b></p>' +
@@ -188,6 +189,11 @@ mock.module("@tauri-apps/api/event", () => ({
 }));
 const { MailPage } = await import("../components/pages/mail/MailPage");
 const { pendingDraftWrites } = await import("../hooks/pages/useMailAutosave");
+async function openMessage(subject: string) {
+  fireEvent.click(await screen.findByText(subject));
+  await screen.findByRole("button", { name: htmlAvailable ? "Plain text" : "Formatted view" });
+}
+
 afterEach(async () => {
   settingsUnavailable = false;
   cleanup();
@@ -196,6 +202,7 @@ afterEach(async () => {
   connected = false;
   settings = defaults;
   threaded = false;
+  htmlAvailable = false;
   reads = 0;
   cacheReads = 0;
   denied = false;
@@ -227,12 +234,14 @@ test("inbox search is local and plain text stays inert when opened", async () =>
   render(<MailPage openPage={() => {}} />);
   await screen.findByText("Planning");
   expect(screen.getByText("Load more")).toBeTruthy();
+  expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(1);
+  expect(screen.getByRole("tab", { name: "All" }).getAttribute("aria-selected")).toBe("true");
   const search = screen.getByRole("textbox");
   fireEvent.change(search, { target: { value: "eur" } });
   expect(screen.queryByText("Planning")).toBeNull();
   expect(screen.getByText("Invoice")).toBeTruthy();
   fireEvent.change(search, { target: { value: "" } });
-  fireEvent.click(screen.getByRole("button", { name: "Unread" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Unread" }));
   expect(screen.queryByText("Invoice")).toBeNull();
   fireEvent.click(screen.getByText("Planning"));
   expect(screen.getByRole("complementary").textContent).toContain("<img");
@@ -240,7 +249,7 @@ test("inbox search is local and plain text stays inert when opened", async () =>
   expect(screen.getByText(/only the beginning/i)).toBeTruthy();
   expect(screen.getByLabelText("Unread message")).toBeTruthy();
   await act(async () => listeners.forEach((f) => f()));
-  expect(reads).toBe(1);
+  expect(requests.map((r) => r.kind)).toEqual(["open", "html"]);
   connected = false;
   settings = defaults;
   threaded = false;
@@ -265,7 +274,7 @@ test("a failed request can be retried", async () => {
 test("more merges changes and removals, full text stays with its message, switching folders resets the list", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fireEvent.click(screen.getByText("Load full message"));
   await waitFor(() => expect(screen.getByRole("complementary").textContent).toContain("Full message"));
   expect(requests.at(-1)).toEqual({ kind: "body", session: "test", id: "1" });
@@ -344,7 +353,7 @@ test("a lost folder response offers a refresh without replaying the change", asy
 test("only the chosen attachment is saved and only after a click", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   expect(saved).toHaveLength(0);
   expect((screen.getByRole("button", { name: "Save video.mp4" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Save notes.pdf" }));
@@ -355,8 +364,8 @@ test("only the chosen attachment is saved and only after a click", async () => {
 test("only explicit, confirmed changes update the read flag and unread filter", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
-  expect(requests).toHaveLength(1);
+  await openMessage("Planning");
+  expect(requests.map((r) => r.kind)).toEqual(["open", "html"]);
   fail = true;
   fireEvent.click(screen.getByLabelText("Mark as read"));
   await screen.findByRole("alert");
@@ -369,7 +378,7 @@ test("only explicit, confirmed changes update the read flag and unread filter", 
   fireEvent.click(screen.getByLabelText("Mark as unread"));
   await screen.findByLabelText("Unread message");
   expect(requests.at(-1)).toEqual({ kind: "setRead", session: "test", id: "1", read: false });
-  fireEvent.click(screen.getByRole("button", { name: "Unread" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Unread" }));
   fireEvent.click(screen.getByLabelText("Mark as read"));
   await waitFor(() => expect(screen.queryByText("Planning")).toBeNull());
   expect(screen.queryByRole("complementary")).toBeNull();
@@ -378,7 +387,7 @@ test("only explicit, confirmed changes update the read flag and unread filter", 
 test("reply to one recipient from Cc and review without submitting", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   expect(screen.getByTitle("ivan@org.com").textContent).toBe("Иванов Иван Иванович");
   fireEvent.click(screen.getByTitle("ann@org.com"));
   fireEvent.click(screen.getByLabelText("Reply to ann@org.com"));
@@ -392,7 +401,7 @@ test("reply to one recipient from Cc and review without submitting", async () =>
 test("reply all uses Reply-To, removes own addresses and duplicates, retries with the same id", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fireEvent.click(screen.getByText("Reply all"));
   fireEvent.click(await screen.findByRole("button", { name: "Review message" }));
   fail = true;
@@ -423,7 +432,7 @@ test("list formatting stops at the last selected line and converts or clears pre
 test("formatting selected text survives autosave and sends only after reviewing the rendered body", async () => {
   connected = true;
   const page = render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fireEvent.click(screen.getByText("Reply"));
   const body = screen.getByLabelText("Message") as HTMLTextAreaElement;
   fireEvent.change(body, { target: { value: "Plan" } });
@@ -446,7 +455,7 @@ test("formatting selected text survives autosave and sends only after reviewing 
 test("a rejected link blocks sending until the user edits the draft", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fireEvent.click(screen.getByText("Reply"));
   fireEvent.click(screen.getByLabelText("Insert link"));
   expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("[Link text](https://)");
@@ -459,7 +468,7 @@ test("a rejected link blocks sending until the user edits the draft", async () =
 test("autosave restores an unfinished reply and attachments without sending, then clears on discard", async () => {
   connected = true;
   const page = render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fireEvent.click(screen.getByText("Reply"));
   fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Not finished" } });
   fireEvent.change(screen.getByRole("textbox", { name: "Cc" }), { target: { value: "unfinished@" } });
@@ -484,7 +493,7 @@ test("autosave restores an unfinished reply and attachments without sending, the
 test("forward autosaves while editing and a restored uncertain send reuses the same client ID", async () => {
   connected = true;
   const page = render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fireEvent.click(screen.getByText("Forward"));
   fireEvent.change(screen.getByRole("textbox", { name: "To" }), { target: { value: "team@org.com" } });
   await screen.findByText("Draft saved on this device", {}, { timeout: 5000 });
@@ -526,7 +535,7 @@ test("new mail keeps a draft and collapses large pasted lists with searchable na
 test("Reply uses Reply-To only, while clicking the author targets their actual address", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   for (const [label, address] of [["Reply", "reply@org.com"], ["Reply to alex@org.com", "alex@org.com"]]) {
     fireEvent.click(screen.getByRole("button", { name: label }));
     fireEvent.click(screen.getByRole("button", { name: "Review message" }));
@@ -539,7 +548,7 @@ test("Reply uses Reply-To only, while clicking the author targets their actual a
 test("forward starts empty, blocks invalid recipients, and preserves blind copies and files", async () => {
   connected = true;
   const { container } = render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fireEvent.click(screen.getByText("Forward"));
   fireEvent.click(screen.getByRole("button", { name: "Review message" }));
   expect(screen.getByRole("alert")).toBeTruthy();
@@ -556,7 +565,7 @@ test("forward starts empty, blocks invalid recipients, and preserves blind copie
 test("trash moves on confirmation, keeps a rejected message, and offers a way back", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fail = true;
   fireEvent.click(screen.getByLabelText("Move to Deleted Items"));
   await screen.findByRole("alert");
@@ -565,7 +574,7 @@ test("trash moves on confirmation, keeps a rejected message, and offers a way ba
   fireEvent.click(screen.getByLabelText("Move to Deleted Items"));
   fireEvent.click(await screen.findByText("Open folder"));
   expect(requests.at(-2)).toEqual({ kind: "move", session: "test", ids: ["1"], destination: "trash" });
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   expect(screen.queryByLabelText("Move to Deleted Items")).toBeNull();
   fireEvent.click(screen.getByTitle("Move to folder"));
   expect(screen.queryByRole("option", { name: "Outbox" })).toBeNull();
@@ -622,7 +631,7 @@ test("a partial bulk move only removes confirmed messages and keeps the rest che
 test("follow-up flags combine with unread filtering and only change on confirmation", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fail = true;
   fireEvent.click(screen.getByLabelText("Flag message"));
   await screen.findByRole("alert");
@@ -640,16 +649,30 @@ test("follow-up flags combine with unread filtering and only change on confirmat
   expect(requests.at(-1)).toEqual({ kind: "setFlag", session: "test", id: "1", flagged: false });
 });
 
+test("plain text stays readable without an alert when automatic formatting fails, and manual retry works", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("complementary").textContent).toContain("<img");
+  fireEvent.click(screen.getByText("Formatted view"));
+  await screen.findByRole("alert");
+  htmlAvailable = true;
+  fireEvent.click(screen.getByText("Formatted view"));
+  await screen.findByText("Report");
+  fireEvent.click(screen.getByText("Plain text"));
+  expect(requests.filter((r) => r.kind === "html")).toHaveLength(3);
+  fireEvent.click(screen.getByText("Back to list"));
+  await openMessage("Planning");
+  expect(screen.getByText("Report")).toBeTruthy();
+});
+
 test("formatted mail preserves tables, strips active content and loads only a selected CID", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
-  fail = true;
-  fireEvent.click(screen.getByText("Formatted view"));
-  await screen.findByRole("alert");
-  expect(screen.getByRole("complementary").textContent).toContain("<img");
-  fail = false;
-  fireEvent.click(screen.getByText("Formatted view"));
+  htmlAvailable = true;
+  await openMessage("Planning");
+  expect(requests.at(-1)).toEqual({ kind: "html", session: "test", id: "1" });
   await screen.findByText("Report");
   expect(screen.getByText("team").tagName).toBe("B");
   const content = document.querySelector(".mail-html")!;
@@ -754,7 +777,7 @@ test("immediate marking keeps the unread reader open and respects a manual rever
   try {
     render(<MailPage openPage={() => {}} />);
     await screen.findByText("Planning");
-    fireEvent.click(screen.getByLabelText("Unread"));
+    fireEvent.click(screen.getByRole("tab", { name: "Unread" }));
     fireEvent.click(screen.getByText("Planning"));
     fireEvent.click(await screen.findByLabelText("Mark as unread"));
     await screen.findByLabelText("Mark as read");
@@ -785,11 +808,11 @@ test("three-second marking requires uninterrupted foreground viewing of the same
   };
   try {
     const page = render(<MailPage openPage={() => {}} />);
-    fireEvent.click(await screen.findByText("Planning"));
+    await openMessage("Planning");
     expect(clock.size).toBe(1);
     fireEvent.click(screen.getByText("Invoice"));
     expect(clock.size).toBe(0);
-    fireEvent.click(screen.getByText("Planning"));
+    await openMessage("Planning");
     fireEvent.blur(window);
     expect(clock.size).toBe(0);
     fireEvent.focus(window);
@@ -798,7 +821,7 @@ test("three-second marking requires uninterrupted foreground viewing of the same
     expect(clock.size).toBe(0);
     page.rerender(<MailPage visible openPage={() => {}} />);
     expect(clock.size).toBe(1);
-    expect(reads).toBe(1);
+    expect(requests.map((r) => r.kind)).toEqual(["open", "html", "html", "html"]);
     await act(async () => { for (const tick of clock.values()) tick(); });
     await screen.findByLabelText("Mark as unread");
     expect(requests.at(-1)).toEqual({ kind: "setRead", session: "test", id: "1", read: true });
@@ -824,11 +847,11 @@ test("background updates refresh an idle inbox and preserve the open reader", as
   expect(settings).toEqual({ ...defaults, background: true, notifications: true });
   signal(true);
   await waitFor(() => expect(reads).toBe(2));
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   signal(true);
   await screen.findByText("Inbox changed. Refresh");
   expect(screen.getAllByText("Planning")).toHaveLength(2);
-  expect(reads).toBe(2);
+  expect(requests.map((r) => r.kind)).toEqual(["open", "open", "html"]);
 });
 
 test("the badge re-reads on signals and only alerts for new mail", async () => {
@@ -879,6 +902,7 @@ test("offline inbox is opt-in and read-only until a successful refresh", async (
   for (const name of ["Mark as read", "New message", "Select messages", "Formatted view"]) {
     expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
   }
+  expect(requests.some((r) => r.kind === "html")).toBe(false);
   expect(cacheReads).toBe(1);
   fireEvent.click(screen.getByTitle("Refresh folder"));
   await waitFor(() => expect(reads).toBe(3));
@@ -973,6 +997,7 @@ test("opening a search result filters the real folder before a move", async () =
   expect(screen.getAllByText("Archive")).toHaveLength(2);
   expect(screen.queryByLabelText("Move to Deleted Items")).toBeNull();
   fireEvent.click(screen.getAllByText("Archive")[1]);
+  await screen.findByText("Formatted view");
   fireEvent.click(screen.getByLabelText("Move to Deleted Items"));
   await screen.findByText("Moved to Deleted Items — 1 of 1");
   expect(requests.at(-1)).toEqual({ kind: "move", session: "new", ids: ["s2"], destination: "trash" });
@@ -1058,13 +1083,13 @@ test("resuming a server draft preserves all recipients and updates the same item
   serverDraft = true;
   settings = { ...defaults, signature: "No second signature" };
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Unfinished"));
+  await openMessage("Unfinished");
   fireEvent.click(screen.getByText("Edit draft"));
   const body = screen.getByLabelText("Message") as HTMLTextAreaElement;
   expect(body.value).toBe("Draft body");
   fireEvent.change(body, { target: { value: "Updated" } });
   fireEvent.click(screen.getByText("Save to Exchange"));
-  await waitFor(() => expect(reads).toBe(2));
+  await waitFor(() => expect(requests.map((r) => r.kind)).toEqual(["open", "html", "open"]));
   expect(drafts[0]).toMatchObject({ session: "drafts-1", id: "draft-1", to: ["alex@org.com"],
     cc: ["cc@org.com"], bcc: ["private@org.com"], subject: "Unfinished", body: "Updated" });
   expect(submissions).toHaveLength(0);
@@ -1073,7 +1098,7 @@ test("resuming a server draft preserves all recipients and updates the same item
 test("reply and forward drafts cannot silently lose their server source", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fireEvent.click(screen.getByText("Reply"));
   expect(screen.queryByText("Save to Exchange")).toBeNull();
 });
@@ -1082,7 +1107,7 @@ test("meeting responses require confirmation and the organizer is notified only 
   connected = true;
   invitation = { ...invite, series: true };
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   expect(screen.getByText("Room 41")).toBeTruthy();
   expect(screen.getByText("This response applies to the whole series")).toBeTruthy();
   fireEvent.click(screen.getByText("Decline"));
@@ -1092,7 +1117,7 @@ test("meeting responses require confirmation and the organizer is notified only 
   fireEvent.click(screen.getByText("Send response"));
   await screen.findByText(/Meeting accepted/);
   expect(replies).toEqual([{ session: "test", id: "1", attendance: "accept", notify: true }]);
-  fireEvent.click(screen.getByText("Invoice"));
+  await openMessage("Invoice");
   fireEvent.change(screen.getByLabelText("Search loaded messages"), { target: { value: "Plan" } });
   fireEvent.click(screen.getByText("Search all Exchange folders"));
   await screen.findByText("Archive");
@@ -1108,7 +1133,7 @@ test("no silent fallback if the server cannot send the response", async () => {
   invitation = invite;
   replyFailure = "mail.notifyUnavailable";
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fireEvent.click(screen.getByText("Tentative"));
   fireEvent.click(screen.getByText("Send response"));
   await screen.findByRole("alert");
@@ -1125,7 +1150,7 @@ test("an uncertain calendar-only decline cannot be sent twice before refresh", a
   invitation = { ...invite, responseRequested: false };
   replyFailure = "mail.replyUnconfirmed";
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   fireEvent.click(screen.getByText("Decline"));
   expect(screen.queryByText("Send response")).toBeNull();
   fireEvent.click(screen.getByText("Update calendar"));
@@ -1138,7 +1163,7 @@ test("a single occurrence cannot accidentally answer for the entire series", asy
   connected = true;
   invitation = { ...invite, occurrence: true };
   render(<MailPage openPage={() => {}} />);
-  fireEvent.click(await screen.findByText("Planning"));
+  await openMessage("Planning");
   expect(screen.getByText("Respond to this occurrence in your Exchange calendar.")).toBeTruthy();
   expect(screen.queryByText("Accept")).toBeNull();
 });
