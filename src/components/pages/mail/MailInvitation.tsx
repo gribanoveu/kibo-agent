@@ -1,3 +1,4 @@
+import { ErrorNote } from "../../ui/ErrorNote";
 import type { useMeetingReply } from "../../../hooks/pages/useMeetingReply";
 import type { Invitation } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
@@ -29,7 +30,7 @@ export function MailInvitation({ invitation, title, meeting, disabled }: {
     <div className="mail-invite-title"><CalendarDays size={16} />{t("ui.mail.meeting")}</div>
     {details}
     {invitation.occurrence ? <span>{t("ui.mail.singleInstance")}</span> : outcome ?
-      "error" in outcome ? <span role="alert" className="mail-error">{outcome.error}</span> :
+      "error" in outcome ? <ErrorNote message={outcome.error} /> :
         <strong role="status">{t(`ui.mail.answered.${outcome.attendance}`)}{" · "}
           {t(outcome.notify ? "ui.mail.organizerNotified" : "ui.mail.calendarOnly")}</strong> :
       <div className="mail-invite-actions">
@@ -50,7 +51,7 @@ export function MailInvitation({ invitation, title, meeting, disabled }: {
           <Switch label={t("ui.mail.notifyOrganizer")} on={proposal.notify} disabled={busy} onChange={meeting.notify} />
         </label>}
         {!proposal.notify && <span>{t("ui.mail.noNotification")}</span>}
-        {meeting.error && <span className="mail-error" role="alert">{meeting.error}</span>}
+        {meeting.error && <ErrorNote message={meeting.error} />}
       </div>
     </Modal>}
   </section>;

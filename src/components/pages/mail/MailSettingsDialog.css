@@ -1,7 +1,7 @@
 .mail-settings { font-size: var(--fs-md); color: var(--text); }
 .mail-setting {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   padding: 10px 0;
@@ -26,5 +26,8 @@
   outline: none;
 }
 .mail-settings textarea:focus { border-color: var(--border-box-focus); }
-.mail-settings p { margin: 6px 0 0; color: var(--text-dim); font-size: var(--fs-sm); line-height: 1.45; }
-.mail-settings [role="alert"] { color: var(--red); }
+.mail-settings > p { margin: 6px 0 0; color: var(--text-dim); font-size: var(--fs-sm); line-height: 1.45; }
+.modal:has(.mail-settings) .modal-foot { flex-wrap: wrap; }
+.modal:has(.mail-settings) .modal-foot .error-note { flex: 1 0 100%; }
+.mail-setting > span { display: inline-flex; align-items: center; gap: 4px; }
+.mail-setting > :is(.switch, .dropdown-wrap) { flex: none; }

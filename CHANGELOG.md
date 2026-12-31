@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-31 Refresh the Exchange Mail layout, controls, dialogs and feedback to match the rest of Kibo.
+
 - 2026-12-31 Allow the model to list and read recent Exchange inbox messages with a separate opt-in in Mail settings.
 
 - 2026-12-31 Create one-time Exchange calendar events from Mail and review attendees before sending invitations.

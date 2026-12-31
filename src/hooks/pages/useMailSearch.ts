@@ -47,7 +47,7 @@ export function useMailboxSearch(session: string | undefined, input: string) {
       if (current === generation.current) setBusy(false);
     }
   }
-  return { available, results, busy, error, active: results !== undefined, reset, run,
+  return { available, results, busy, error, clearError: () => setError(undefined), active: results !== undefined, reset, run,
     more: next !== null, loadMore: () => next !== null && run(next) };
 }
 

@@ -5,6 +5,7 @@ import type { FolderEdit, Invitation, InboxSnapshot, LocalDraft, MailRequest, Ma
 const defaults: MailSettings = { modelAccess: false, offline: false, background: false, notifications: false, readMode: "manual", period: "week", signature: "" };
 let settings = defaults;
 let connected = false;
+let settingsUnavailable = false;
 let threaded = false;
 let reads = 0;
 let cacheReads = 0;
@@ -105,6 +106,7 @@ mock.module("@tauri-apps/api/core", () => ({
       if (fail) throw { code: "mail.unconfirmed" };
       return;
     }
+    if (name === "mail_settings" && settingsUnavailable) throw { code: "mail.network" };
     if (name === "mail_settings") return connected ? settings : null;
     if (name === "mail_settings_save") {
       if (fail) throw { code: "mail.store" };
@@ -187,6 +189,7 @@ mock.module("@tauri-apps/api/event", () => ({
 const { MailPage } = await import("../components/pages/mail/MailPage");
 const { pendingDraftWrites } = await import("../hooks/pages/useMailAutosave");
 afterEach(async () => {
+  settingsUnavailable = false;
   cleanup();
   await pendingDraftWrites();
   localDraft = null;
@@ -234,7 +237,7 @@ test("inbox search is local and plain text stays inert when opened", async () =>
   fireEvent.click(screen.getByText("Planning"));
   expect(screen.getByRole("complementary").textContent).toContain("<img");
   expect(document.querySelector("img")).toBeNull();
-  expect(screen.getByText(/only the beginning/)).toBeTruthy();
+  expect(screen.getByText(/only the beginning/i)).toBeTruthy();
   expect(screen.getByLabelText("Unread message")).toBeTruthy();
   await act(async () => listeners.forEach((f) => f()));
   expect(reads).toBe(1);
@@ -252,6 +255,7 @@ test("a failed request can be retried", async () => {
   fail = true;
   render(<MailPage openPage={() => {}} />);
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Could not reach Exchange"));
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   fail = false;
   fireEvent.click(screen.getByRole("button", { name: "Refresh folder" }));
   await screen.findByText("Planning");
@@ -395,7 +399,7 @@ test("reply all uses Reply-To, removes own addresses and duplicates, retries wit
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await screen.findByRole("alert");
   fail = false;
-  fireEvent.click(screen.getByText("Retry with same ID"));
+  fireEvent.click(screen.getByText("Retry sending"));
   await screen.findByText("Message sent");
   expect(submissions).toHaveLength(2);
   expect(submissions[0]).toMatchObject({ to: ["reply@org.com", "ivan@org.com"], cc: ["ann@org.com"], subject: "Re: Planning" });
@@ -488,13 +492,13 @@ test("forward autosaves while editing and a restored uncertain send reuses the s
   fireEvent.click(screen.getByText("Review message"));
   fail = true;
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
-  await screen.findByText("Retry with same ID");
+  await screen.findByText("Retry sending");
   page.unmount();
   fail = false;
   render(<MailPage openPage={() => {}} />);
   fireEvent.click(await screen.findByText("Continue writing"));
   expect(submissions).toHaveLength(1);
-  fireEvent.click(screen.getByText("Retry with same ID"));
+  fireEvent.click(screen.getByText("Retry sending"));
   await screen.findByText("Message sent");
   expect(submissions[1]).toMatchObject({ clientId: (submissions[0] as { clientId: string }).clientId });
   expect(localDraft).toBeNull();
@@ -1164,4 +1168,30 @@ test("meeting preview validates local dates and addresses and a partial send can
   expect(screen.queryByText("Create and send invitations")).toBeNull();
   expect(meetings).toEqual([{ session: "test", subject: "Planning session", attendees: ["alex@org.com"],
     body: "", location: "", start: new Date(2098, 1, 28, 23, 45).getTime(), end: new Date(2098, 2, 1, 0, 15).getTime() }]);
+});
+
+test("an initial settings error can be retried without reopening Mail", async () => {
+  connected = true;
+  settingsUnavailable = true;
+  render(<MailPage openPage={() => {}} />);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Could not reach Exchange");
+  expect(screen.queryByText("Select a message to read")).toBeNull();
+  settingsUnavailable = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("Planning");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a failed refresh keeps the list and its error can be dismissed", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fail = true;
+  fireEvent.click(screen.getByTitle("Refresh folder"));
+  const alert = await screen.findByRole("alert");
+  fireEvent.click(alert.querySelector("button")!);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("Planning")).toBeTruthy();
+  expect(reads).toBe(2);
 });

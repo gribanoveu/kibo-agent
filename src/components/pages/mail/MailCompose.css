@@ -1,7 +1,7 @@
 .mail-compose { font-size: var(--fs-md); color: var(--text); overflow-wrap: anywhere; }
 .mail-compose h3 { font-size: var(--fs-lg); margin: 16px 0; }
-.mail-compose p { font-size: var(--fs-sm); line-height: 1.5; margin: 8px 0; }
-.mail-compose p:not(.mail-error), .mail-address small { color: var(--text-dim); }
+.mail-compose > p { font-size: var(--fs-sm); line-height: 1.5; margin: 8px 0; }
+.mail-compose > p, .mail-address small { color: var(--text-dim); }
 .mail-compose input, .mail-compose textarea {
   min-width: 0;
   width: 100%;
@@ -45,7 +45,7 @@
 .mail-directory bdi + bdi { color: var(--text-dim); }
 .mail-directory p { margin: 4px 10px; }
 .modal:has(.mail-compose) .modal-foot { flex-wrap: wrap; padding-top: 8px; }
-.modal:has(.mail-compose) .modal-foot .mail-error {
+.modal:has(.mail-compose) .modal-foot .error-note {
   flex: 1 0 100%;
   margin: 0;
   overflow-wrap: anywhere;
@@ -72,4 +72,7 @@
 .mail-format-bold { font-weight: 750; }
 .mail-format-italic { font-style: italic; }
 .mail-format-numbers { font-size: var(--fs-sm); }
-.mail-compose .mail-html p:not(.mail-error) { font-size: inherit; color: inherit; }
+.mail-compose > .error-note { margin-top: 10px; }
+.mail-compose > input:not([hidden]) { font-weight: 500; }
+.mail-compose .iconbtn:disabled { cursor: default; opacity: 0.45; }
+.mail-compose textarea:focus-visible { box-shadow: inset 0 -1px var(--border-box-focus); }

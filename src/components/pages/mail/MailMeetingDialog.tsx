@@ -1,3 +1,4 @@
+import { ErrorNote } from "../../ui/ErrorNote";
 import type { useMailMeeting } from "../../../hooks/pages/useMailMeeting";
 import { locale, useT } from "../../../lib/ui/i18n";
 import { CalendarDays } from "../../icons";
@@ -24,8 +25,10 @@ export function MailMeetingDialog({ planner }: { planner: ReturnType<typeof useM
   const until = sameDay ? new Intl.DateTimeFormat(locale(), { timeStyle: "short" }) : when;
   return <Modal title={title} open onClose={close} footer={footer}>
     <div className="mail-planner text-scale" aria-busy={busy}>
-      {result && <strong role="status">{t(result === "sent" ? "ui.mail.meetingSent" :
-        result === "personal" ? "ui.mail.meetingSaved" : result === "unconfirmed" ? "ui.mail.meetingPartial" : "ui.mail.meetingUnknown")}</strong>}
+      {(result === "unknown" || result === "unconfirmed") &&
+        <ErrorNote message={t(result === "unconfirmed" ? "ui.mail.meetingPartial" : "ui.mail.meetingUnknown")} />}
+      {(result === "sent" || result === "personal") &&
+        <strong role="status">{t(result === "sent" ? "ui.mail.meetingSent" : "ui.mail.meetingSaved")}</strong>}
       {proposal ? <>
         <strong dir="auto">{proposal.subject}</strong>
         <div className="mail-planner-range"><CalendarDays size={16} />
@@ -67,7 +70,7 @@ export function MailMeetingDialog({ planner }: { planner: ReturnType<typeof useM
           <textarea rows={3} value={fields.body} onChange={(e) => change({ body: e.target.value })} />
         </label>
       </>}
-      {error && <span role="alert">{error}</span>}
+      {error && <ErrorNote message={error} />}
     </div>
   </Modal>;
 }

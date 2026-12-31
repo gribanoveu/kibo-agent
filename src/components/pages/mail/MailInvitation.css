@@ -33,4 +33,3 @@
   color: var(--text);
   justify-content: space-between;
 }
-.mail-invitation .mail-error, .mail-invite-confirm .mail-error { margin: 0; }

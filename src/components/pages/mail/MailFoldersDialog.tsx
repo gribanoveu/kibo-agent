@@ -1,3 +1,4 @@
+import { ErrorNote } from "../../ui/ErrorNote";
 import type { useMailFolders } from "../../../hooks/pages/useMailFolders";
 import { useT } from "../../../lib/ui/i18n";
 import { Folder, FolderPlus, Pencil, Trash2 } from "../../icons";
@@ -44,7 +45,7 @@ export function MailFoldersDialog({ folders }: { folders: ReturnType<typeof useM
           onChange={(e) => change({ ...edit, name: e.target.value })} />
       </label>}
       {edit?.kind === "delete" && <p>{t("ui.mail.deleteFolderWarning", { folder: target?.label ?? "" })}</p>}
-      {folders.error && <p role="alert">{folders.error}</p>}
+      {folders.error && <ErrorNote message={folders.error} />}
     </div>
   </Modal>;
 }

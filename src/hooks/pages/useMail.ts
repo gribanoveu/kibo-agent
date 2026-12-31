@@ -342,6 +342,7 @@ export function useMail(visible = true) {
     dismissMove: () => setMoved(undefined),
     selectMany: () => { select(undefined); setChecked(checked ? undefined : []); },
     saveAttachment, saving, saved,
+    clearError: search.error ? search.clearError : settings.loadError || !snapshot ? undefined : () => setError(undefined),
     connected, pending, error: search.error ?? settings.loadError ?? (cached && unreachable ? undefined : error),
     query, setQuery: (value: string) => {
       if (search.active && value.trim() !== query.trim()) select(undefined);

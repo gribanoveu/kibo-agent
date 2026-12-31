@@ -28,4 +28,3 @@
 .mail-planner-range, .mail-planner-guests { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .mail-planner-guests span { padding: 4px 8px; border-radius: var(--radius-md); background: var(--bg-field); }
 .mail-planner-body { white-space: pre-wrap; line-height: 1.5; }
-.mail-planner [role="alert"] { color: var(--red); }

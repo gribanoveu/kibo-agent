@@ -330,13 +330,13 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
-    #[error("Check the subject, future start time, duration and unique attendee addresses.")]
+    #[error("Check the date, time and email addresses. Choose a future start time and remove duplicate addresses.")]
     MeetingInput,
-    #[error("Check your Exchange email address and remove your own addresses from attendees.")]
+    #[error("Check your Exchange email address and remove any of your own addresses from the attendee list.")]
     MeetingOrganizer,
     #[error("Wait for the calendar to sync and try again.")]
     MeetingBusy,
-    #[error("Creation was not confirmed. Check your calendar before trying again. Invitations were not sent.")]
+    #[error("Exchange did not confirm the event. Check your calendar before trying again. Invitations were not sent.")]
     MeetingUnconfirmed,
     #[error("Enter a different folder name of up to 255 characters.")]
     FolderName,
@@ -348,7 +348,7 @@ pub enum MailError {
     FolderUnconfirmed,
     #[error("Check the Markdown. Only HTTP and HTTPS links are supported. Attach images as files.")]
     Formatting,
-    #[error("Exchange cannot notify the organizer through ActiveSync 16. You can update only your calendar instead.")]
+    #[error("Exchange could not notify the organizer. Turn off the notification to update only your calendar.")]
     NotifyUnavailable,
     #[error("The invitation is no longer available. Refresh your inbox.")]
     Invitation,
@@ -362,7 +362,7 @@ pub enum MailError {
     DraftConflict,
     #[error("Exchange search is unavailable. Check your query and try again.")]
     Search,
-    #[error("Use a signature of up to 2000 characters without null bytes.")]
+    #[error("Check your signature for unsupported characters and use up to 2,000 characters.")]
     Signature,
     #[error("Formatted mail is unavailable. The plain text is still available.")]
     Html,

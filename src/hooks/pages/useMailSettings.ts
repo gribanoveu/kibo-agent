@@ -5,7 +5,8 @@ import { errorText } from "../../lib/ui/i18n";
 import { useLiveRead } from "../ui/useLiveRead";
 
 export function useMailSettings(session?: string) {
-  const profile = useLiveRead<MailSettings | null | undefined>(mailSettings, onCalendarChanged, undefined);
+  const [attempt, retry] = useState(0);
+  const profile = useLiveRead<MailSettings | null | undefined>(mailSettings, onCalendarChanged, undefined, true, String(attempt));
   const [draft, edit] = useState<MailSettings>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -37,7 +38,7 @@ export function useMailSettings(session?: string) {
   }
 
   return {
-    value: profile.value, connected, loadError: profile.error, saving, error, draft, edit, save,
+    value: profile.value, connected, retry: () => retry((n) => n + 1), loadError: profile.error, saving, error, draft, edit, save,
     show: () => { setError(""); edit(profile.value ?? undefined); },
     close: () => { if (!saving) edit(undefined); },
   };

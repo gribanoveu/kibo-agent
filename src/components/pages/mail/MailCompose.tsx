@@ -1,9 +1,10 @@
+import { ErrorNote } from "../../ui/ErrorNote";
 import { useRef } from "react";
 import type { useMailCompose } from "../../../hooks/pages/useMailCompose";
 import { fields } from "../../../lib/pages/mailCompose";
 import { attachmentSize } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { FilePen, Plus, Send, X } from "../../icons";
+import { Eye, FilePen, Plus, Send, X } from "../../icons";
 import { Modal } from "../../ui/Modal";
 import { MailHtml } from "./MailHtml";
 import { MailBodyEditor } from "./MailBodyEditor";
@@ -16,14 +17,14 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
   const { draft, review, busy, update, directory } = compose;
   if (!draft) return null;
   const footer = <>
-    {compose.error && <p role="alert" className="mail-error">{compose.error}</p>}
+    {compose.error && <ErrorNote message={compose.error} />}
     {(!review || compose.uncertain) && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.discard}>{t(draft.serverId ? "ui.mail.discardChanges" : "ui.mail.discard")}</button>}
     {review && !compose.uncertain && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.edit}>{t("ui.mail.edit")}</button>}
     {compose.canSave && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.saveDraft}>
       <FilePen size={14} />{t(busy ? "ui.mail.savingDraft" : compose.restored && draft.serverId ? "ui.mail.saveCopy" : "ui.mail.saveDraft")}
     </button>}
     <button key={review ? "send" : "review"} className="btn btn-primary" type="button" disabled={busy || compose.waitingPreview} onClick={review ? compose.send : compose.check}>
-      <Send size={14} />{t(!review ? "ui.mail.review" : busy ? "ui.mail.sending" : compose.uncertain ? "ui.mail.retry" : "ui.mail.send")}
+      {review ? <Send size={14} /> : <Eye size={14} />}{t(!review ? "ui.mail.review" : busy ? "ui.mail.sending" : compose.uncertain ? "ui.mail.retry" : "ui.mail.send")}
     </button>
   </>;
   return <Modal wide open={compose.open} title={t(review ? "ui.mail.review" : draft.serverId ? "ui.mail.editDraft" : `ui.mail.${draft.mode}`)}
@@ -83,7 +84,7 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
         }} />
         <button type="button" className="btn btn-ghost" onClick={() => files.current?.click()}><Plus size={14} />{t("ui.mail.attach")}</button>
       </>}
-      {compose.autosave === "failed" ? <p role="alert" className="mail-error">{t("ui.mail.autosaveFailed")}</p>
+      {compose.autosave === "failed" ? <ErrorNote message={t("ui.mail.autosaveFailed")} />
         : !review && <p role="status">{t(compose.autosave === "saved" ? "ui.mail.savedLocally"
           : compose.autosave === "pending" ? "ui.mail.savingDraft" : "ui.mail.draftNote")}</p>}
     </div>
