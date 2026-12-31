@@ -54,3 +54,36 @@ export function mailHtml(html: string): MailNode[] | null {
     return null;
   }
 }
+
+// Outlook uses empty paragraphs and runs of breaks for spacing. The reader
+// already spaces paragraphs. Leave the compose preview and structured blocks alone.
+export function readerHtml(nodes: MailNode[]): MailNode[] {
+  const result: MailNode[] = [];
+  let breaks = 0;
+  let content = false;
+  for (const node of nodes) {
+    if (typeof node === "string" && !node.trim()) {
+      if (!breaks && content) result.push(node);
+      continue;
+    }
+    if (typeof node !== "string" && "tag" in node) {
+      if (node.tag === "br") {
+        if (content) breaks++;
+        continue;
+      }
+      if (node.tag === "p" || node.tag === "div" || node.tag === "blockquote") {
+        const children = readerHtml(node.children);
+        if (!children.length) continue;
+        result.push({ tag: node.tag, children });
+        breaks = 0;
+        content = false;
+        continue;
+      }
+    }
+    for (let i = 0; i < Math.min(breaks, 2); i++) result.push({ tag: "br", children: [] });
+    breaks = 0;
+    result.push(node);
+    content = true;
+  }
+  return result;
+}

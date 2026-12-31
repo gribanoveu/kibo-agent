@@ -717,7 +717,6 @@
   "ui.mail.noSubject": "Без темы",
   "ui.mail.noSender": "Неизвестный отправитель",
   "ui.mail.unreadMessage": "Непрочитанное письмо",
-  "ui.mail.readHint": "Статус можно изменить вручную кнопкой над письмом.",
   "ui.mail.markRead": "Отметить как прочитанное",
   "ui.mail.markUnread": "Отметить как непрочитанное",
   "ui.calendar.title": "Календарь Exchange",

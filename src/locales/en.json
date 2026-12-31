@@ -717,7 +717,6 @@
   "ui.mail.noSubject": "No subject",
   "ui.mail.noSender": "Unknown sender",
   "ui.mail.unreadMessage": "Unread message",
-  "ui.mail.readHint": "You can also change the read status using the button above the message.",
   "ui.mail.markRead": "Mark as read",
   "ui.mail.markUnread": "Mark as unread",
   "ui.calendar.title": "Exchange calendar",

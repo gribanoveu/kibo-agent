@@ -1,6 +1,6 @@
 import { createElement, useMemo, type ReactNode } from "react";
 import type { MailAttachment } from "../../../lib/pages/mail";
-import type { MailNode } from "../../../lib/pages/mailHtml";
+import { readerHtml, type MailNode } from "../../../lib/pages/mailHtml";
 import { useT } from "../../../lib/ui/i18n";
 import { Image } from "../../icons";
 import { htmlSections } from "../../../lib/pages/mailQuotes";
@@ -16,7 +16,7 @@ export function MailHtml({ tree, files, images, load, busy, separateQuotes }: {
   busy?: boolean;
 }) {
   const t = useT();
-  const sections = useMemo(() => separateQuotes ? htmlSections(tree) : [tree], [tree, separateQuotes]);
+  const sections = useMemo(() => separateQuotes ? htmlSections(tree).map(readerHtml) : [tree], [tree, separateQuotes]);
   const inline = useMemo(() => new Map(files?.filter((f) => f.contentId).map((f) => [f.contentId, f])), [files]);
   function render(node: MailNode, key: number): ReactNode {
     if (typeof node === "string") return node;

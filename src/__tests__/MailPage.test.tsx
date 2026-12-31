@@ -668,14 +668,14 @@ test("plain text stays readable without an alert when automatic formatting fails
   await openMessage("Planning");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("complementary").textContent).toContain("<img");
-  fireEvent.click(screen.getByText("Formatted view"));
+  fireEvent.click(screen.getByRole("button", { name: "Formatted view" }));
   await screen.findByRole("alert");
   htmlAvailable = true;
-  fireEvent.click(screen.getByText("Formatted view"));
+  fireEvent.click(screen.getByRole("button", { name: "Formatted view" }));
   await screen.findByText("Report");
-  fireEvent.click(screen.getByText("Plain text"));
+  fireEvent.click(screen.getByRole("button", { name: "Plain text" }));
   expect(requests.filter((r) => r.kind === "html")).toHaveLength(3);
-  fireEvent.click(screen.getByText("Back to list"));
+  fireEvent.click(screen.getByRole("button", { name: "Back to list" }));
   await openMessage("Planning");
   expect(screen.getByText("Report")).toBeTruthy();
 });
@@ -697,7 +697,7 @@ test("formatted mail preserves tables, strips active content and loads only a se
   const image = await screen.findByAltText("Photo");
   expect(image.getAttribute("src")).toBe("data:image/png;base64,YWJj");
   expect(requests.at(-1)).toEqual({ kind: "inline", session: "test", id: "1", attachment: "picture" });
-  fireEvent.click(screen.getByText("Plain text"));
+  fireEvent.click(screen.getByRole("button", { name: "Plain text" }));
   expect(document.querySelector("img")).toBeNull();
   expect(screen.getByRole("complementary").textContent).toContain("<img");
   expect(screen.getByLabelText("Unread message")).toBeTruthy();
@@ -745,6 +745,20 @@ test("threads use server ids, expand older rows and flatten for filtering and se
   fireEvent.click(screen.getByLabelText("Select messages"));
   expect(screen.getAllByRole("checkbox")).toHaveLength(3);
   expect(reads).toBe(1);
+});
+
+test("the reader trims Outlook spacers without reformatting tables, code or the compose preview", async () => {
+  const { MailHtml } = await import("../components/pages/mail/MailHtml");
+  const { mailHtml } = await import("../lib/pages/mailHtml");
+  const tree = mailHtml(`<div><br><p>&nbsp;</p><p><br></p><p>Hi<br><br> <br>Team</p>
+    <div>&nbsp;</div><p>Regards<br>Alex</p><pre>  code\n\n</pre><table><tr><td>&nbsp;</td></tr></table></div>`)!;
+  const { container, rerender } = render(<MailHtml tree={tree} separateQuotes />);
+  expect(container.querySelectorAll("p")).toHaveLength(2);
+  expect(container.querySelectorAll("br")).toHaveLength(3);
+  expect(container.querySelector("pre")?.textContent).toBe("  code\n\n");
+  expect(container.querySelector("td")?.textContent).toBe("\u00a0");
+  rerender(<MailHtml tree={tree} />);
+  expect(container.querySelectorAll("br")).toHaveLength(6);
 });
 
 test("Outlook history separates nested headers without hiding the signature or merging replies", async () => {
@@ -1070,7 +1084,7 @@ test("opening a search result filters the real folder before a move", async () =
   expect(screen.getAllByText("Archive")).toHaveLength(2);
   expect(screen.queryByLabelText("Move to Deleted Items")).toBeNull();
   fireEvent.click(screen.getAllByText("Archive")[1]);
-  await screen.findByText("Formatted view");
+  await screen.findByRole("button", { name: "Formatted view" });
   fireEvent.click(screen.getByLabelText("Move to Deleted Items"));
   await screen.findByText("Moved to Deleted Items — 1 of 1");
   expect(requests.at(-1)).toEqual({ kind: "move", session: "new", ids: ["s2"], destination: "trash" });

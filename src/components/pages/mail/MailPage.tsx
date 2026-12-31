@@ -3,12 +3,11 @@ import { Fragment, useMemo } from "react";
 import { useMail } from "../../../hooks/pages/useMail";
 import { attachmentSize, folderOptions, senderParts, type ConversationRow, type MailMessage, type Period } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { CalendarDays, ArrowLeft, Info, Loader2, ChevronDown, ChevronRight, GitBranch, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, FolderTree, ListChecks, Square, Star, Inbox, Mail as MailIcon, RefreshCw, Settings2, Search, Send, Trash2, X } from "../../icons";
+import { CalendarDays, ArrowLeft, Undo2, Users, FileCode, Info, Loader2, ChevronDown, ChevronRight, GitBranch, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, FolderTree, ListChecks, Square, Star, Inbox, Mail as MailIcon, RefreshCw, Settings2, Search, Send, Trash2, X } from "../../icons";
 import type { PageContext } from "../../pages";
 import { day } from "../../../lib/ui/day";
 import { Tabs } from "../../ui/Tabs";
 import { Dropdown } from "../../ui/Dropdown";
-import { InfoTip } from "../../ui/InfoTip";
 import { NoticeBar } from "../../ui/NoticeBar";
 import { Page, PageEmpty } from "../../ui/Page";
 import { recipients, type Person } from "../../../lib/pages/mailCompose";
@@ -81,27 +80,45 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
   const reply = disabled ? undefined : (p: Person) => void mail.compose.begin("reply", message, p);
   const flagAction = t(message.flagged ? "ui.mail.unflag" : "ui.mail.flag");
   const action = t(message.read ? "ui.mail.markUnread" : "ui.mail.markRead");
+  const format = t(mail.pending === "html" ? "ui.mail.fetching" : mail.formatted ? "ui.mail.plain" : "ui.mail.html");
   const title = message.subject || t("ui.mail.noSubject");
   return (
     <aside className="mail-reader text-scale" aria-label={title}>
       <div className="mail-reader-head">
-        <button type="button" className="btn btn-ghost" onClick={() => mail.select(undefined)}>
-          <ArrowLeft size={14} />{t("ui.mail.backToList")}
+        <button type="button" className="iconbtn" title={t("ui.mail.backToList")}
+          aria-label={t("ui.mail.backToList")} onClick={() => mail.select(undefined)}>
+          <ArrowLeft size={16} />
         </button>
-        <div className="mail-reader-tools">
-          {!mail.search.active && <>
-            <button type="button" className="iconbtn mail-toggle-flag" title={flagAction} aria-label={flagAction}
-              aria-pressed={!!message.flagged} disabled={mail.cached || mail.compose.busy || !!mail.pending} onClick={() => mail.setFlag(!message.flagged)}>
-              <Star size={15} />
-            </button>
-            <MoveActions mail={mail} />
-            <button type="button" className="iconbtn" title={action} aria-label={action}
-              disabled={mail.cached || mail.compose.busy || !!mail.pending} onClick={() => mail.setRead(!message.read)}>
-              {message.read ? <CircleDot size={16} /> : <CircleCheck size={16} />}
-            </button>
-            <InfoTip below text={t("ui.mail.readHint")} />
-          </>}
+        <div className="mail-actions">
+          {mail.sourceFolder && <button type="button" className="btn btn-ghost"
+            disabled={mail.locked || mail.search.busy} onClick={mail.openSource}>
+            <Folder size={14} />{t("ui.mail.openSource", { folder: mail.sourceFolder.name })}
+          </button>}
+          {mail.canReply && (mail.inDrafts ? message.editableDraft && <button type="button" className="btn btn-ghost"
+            disabled={disabled} onClick={() => mail.compose.resume(message)}><FilePen size={14} />{t("ui.mail.editDraft")}</button>
+            : (["reply", "replyAll", "forward"] as const).map((mode) =>
+            <button type="button" className={`mail-response mail-${mode}`} key={mode}
+              title={t(`ui.mail.${mode}`)} aria-label={t(`ui.mail.${mode}`)} disabled={disabled}
+              onClick={() => void mail.compose.begin(mode, message)}>
+              {mode === "replyAll" ? <Users size={16} /> : <Undo2 size={16} />}
+              <span>{t(`ui.mail.${mode}`)}</span>
+            </button>))}
         </div>
+        {!mail.search.active && <div className="mail-reader-tools">
+          <button type="button" className="iconbtn mail-toggle-flag" title={flagAction} aria-label={flagAction}
+            aria-pressed={!!message.flagged} disabled={mail.cached || mail.compose.busy || !!mail.pending} onClick={() => mail.setFlag(!message.flagged)}>
+            <Star size={15} />
+          </button>
+          <MoveActions mail={mail} />
+          <button type="button" className="iconbtn" title={action} aria-label={action}
+            disabled={mail.cached || mail.compose.busy || !!mail.pending} onClick={() => mail.setRead(!message.read)}>
+            {message.read ? <CircleDot size={16} /> : <CircleCheck size={16} />}
+          </button>
+          <button type="button" className="iconbtn" disabled={mail.cached || mail.compose.busy || !!mail.pending}
+            title={format} aria-label={format} onClick={mail.toggleHtml}>
+            {mail.pending === "html" ? <Loader2 size={16} /> : mail.formatted ? <FileText size={16} /> : <FileCode size={16} />}
+          </button>
+        </div>}
       </div>
       <h2 dir="auto">{title}</h2>
       {mail.parent && <button type="button" className="mail-parent" onClick={mail.openParent}>
@@ -126,21 +143,6 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
       <Recipients field="cc" people={cc} reply={reply} />
       {mail.inDrafts && <Recipients field="bcc" people={recipients(message.bcc)} />}
       {mail.inDrafts && !message.editableDraft && <p className="mail-note">{t("ui.mail.readOnlyDraft")}</p>}
-      <div className="mail-actions">
-        {mail.sourceFolder && <button type="button" className="btn btn-ghost"
-          disabled={mail.locked || mail.search.busy} onClick={mail.openSource}>
-          <Folder size={14} />{t("ui.mail.openSource", { folder: mail.sourceFolder.name })}
-        </button>}
-        {mail.canReply && (mail.inDrafts ? message.editableDraft && <button type="button" className="btn btn-ghost"
-          disabled={disabled} onClick={() => mail.compose.resume(message)}><FilePen size={14} />{t("ui.mail.editDraft")}</button>
-          : (["reply", "replyAll", "forward"] as const).map((mode) =>
-          <button type="button" className="btn btn-ghost" key={mode} disabled={disabled}
-            onClick={() => void mail.compose.begin(mode, message)}>{t(`ui.mail.${mode}`)}</button>))}
-        {!mail.search.active && <button type="button" className="btn btn-ghost" disabled={mail.cached || mail.compose.busy || !!mail.pending}
-          aria-pressed={!!mail.formatted} onClick={mail.toggleHtml}>
-          {t(mail.pending === "html" ? "ui.mail.fetching" : mail.formatted ? "ui.mail.plain" : "ui.mail.html")}
-        </button>}
-      </div>
       {!!files?.length && (
         <section className="mail-files" aria-label={t("ui.mail.attachments")}>
           {files.map((file) => (
