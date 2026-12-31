@@ -26,15 +26,17 @@ export function Recipients({ field, people, remove, reply, review }: {
         <button type="button" className="mail-people-toggle" aria-expanded={expanded} onClick={() => { expand(!expanded); setSearch(""); }}>
           {label}
         </button>
-        {!expanded && visible.map((p, i) => <span className="mail-person" key={i}>
-          <button type="button" title={p.address} onClick={() => expand(true)}>
-            <bdi>{review ? p.address : p.name}</bdi>
-          </button>
-          {remove && <button type="button" aria-label={t("ui.mail.remove", { name: p.address })} onClick={() => remove(p)}><X size={12} /></button>}
-        </span>)}
-        {(expanded || people.length > collapsedLimit) && <button type="button" className="mail-people-toggle" onClick={() => { expand(!expanded); setSearch(""); }}>
-          {expanded ? t("ui.mail.collapse") : t("ui.mail.others", { n: people.length - collapsedLimit })}
-        </button>}
+        <div className="mail-people-list">
+          {!expanded && visible.map((p, i) => <span className="mail-person" key={i}>
+            <button type="button" title={p.address} onClick={() => expand(true)}>
+              <bdi>{review ? p.address : p.name}</bdi>
+            </button>
+            {remove && <button type="button" aria-label={t("ui.mail.remove", { name: p.address })} onClick={() => remove(p)}><X size={12} /></button>}
+          </span>)}
+          {(expanded || people.length > collapsedLimit) && <button type="button" className="mail-people-toggle" onClick={() => { expand(!expanded); setSearch(""); }}>
+            {expanded ? t("ui.mail.collapse") : t("ui.mail.others", { n: people.length - collapsedLimit })}
+          </button>}
+        </div>
       </div>
       {expanded && <div className="mail-people-box">
         {people.length > 5 && <input aria-label={t("ui.mail.findPerson")} placeholder={t("ui.mail.findPerson")}

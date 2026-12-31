@@ -1,6 +1,7 @@
 .mail-people { margin-top: 8px; min-width: 0; color: var(--text-dim); font-size: var(--fs-sm); }
 .mail-people-line, .mail-person, .mail-people-scroll > div { display: flex; align-items: center; gap: 6px; }
-.mail-people-line { flex-wrap: wrap; }
+.mail-people-line { flex-wrap: wrap; min-width: 0; }
+.mail-people-list { display: contents; }
 .mail-person {
   min-width: 0;
   max-width: min(100%, 22em);
