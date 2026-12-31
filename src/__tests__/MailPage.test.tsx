@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import type { Invitation, InboxSnapshot, MailRequest, MailSettings } from "../lib/pages/mail";
+import type { Invitation, InboxSnapshot, LocalDraft, MailRequest, MailSettings } from "../lib/pages/mail";
 
 const defaults: MailSettings = { offline: false, background: false, notifications: false, readMode: "manual", period: "week", signature: "" };
 let settings = defaults;
@@ -20,6 +20,7 @@ const invite: Invitation = { start: 1800000000000, end: 1800003600000, organizer
 let invitation: Invitation | undefined;
 let replyFailure = "";
 let serverDraft = false;
+let localDraft: LocalDraft | null = null;
 const requests: MailRequest[] = [];
 let fail = false;
 let badge: number | null = null;
@@ -46,6 +47,10 @@ const snapshot: InboxSnapshot = {
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest; settings: MailSettings }) => {
+    if (name === "mail_autosave") {
+      localDraft = structuredClone((args as unknown as { draft: LocalDraft | null }).draft);
+      return;
+    }
     if (name === "mail_respond") {
       replies.push(args.request);
       if (replyFailure) throw { code: replyFailure };
@@ -141,7 +146,7 @@ mock.module("@tauri-apps/api/core", () => ({
     ] };
     if (denied) throw { code: "mail.access" };
     if (fail) throw { code: "mail.network" };
-    return { ...structuredClone(snapshot), session: reads === 1 ? "test" : `test-${reads}`, removed: [] };
+    return { ...structuredClone(snapshot), recovery: localDraft, session: reads === 1 ? "test" : `test-${reads}`, removed: [] };
   },
 }));
 mock.module("@tauri-apps/api/event", () => ({
@@ -156,8 +161,11 @@ mock.module("@tauri-apps/api/event", () => ({
   },
 }));
 const { MailPage } = await import("../components/pages/mail/MailPage");
-afterEach(() => {
+const { pendingDraftWrites } = await import("../hooks/pages/useMailAutosave");
+afterEach(async () => {
   cleanup();
+  await pendingDraftWrites();
+  localDraft = null;
   connected = false;
   settings = defaults;
   threaded = false;
@@ -310,6 +318,54 @@ test("reply all uses Reply-To, removes own addresses and duplicates, retries wit
   expect(submissions).toHaveLength(2);
   expect(submissions[0]).toMatchObject({ to: ["reply@org.com", "ivan@org.com"], cc: ["ann@org.com"], subject: "Re: Planning" });
   expect(submissions[1]).toEqual(submissions[0]);
+});
+
+test("autosave restores an unfinished reply and attachments without sending, then clears on discard", async () => {
+  connected = true;
+  const page = render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fireEvent.click(screen.getByText("Reply"));
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Not finished" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Cc" }), { target: { value: "unfinished@" } });
+  const input = document.querySelector<HTMLInputElement>('.mail-compose input[type="file"]')!;
+  fireEvent.change(input, { target: { files: [new File(["abc"], "local.txt")] } });
+  fireEvent.click(screen.getByLabelText("Close"));
+  await waitFor(() => expect(localDraft?.body).toBe("Not finished"));
+  expect(localDraft?.source).toEqual({ reply: "1" });
+  expect(localDraft?.files).toEqual([{ name: "local.txt", data: "YWJj" }]);
+  page.unmount();
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Continue writing"));
+  expect(screen.getByDisplayValue("unfinished@")).toBeTruthy();
+  expect(screen.getByDisplayValue("Not finished")).toBeTruthy();
+  expect(screen.getByText("local.txt")).toBeTruthy();
+  expect(submissions).toHaveLength(0);
+  expect(drafts).toHaveLength(0);
+  fireEvent.click(screen.getByText("Discard draft"));
+  await waitFor(() => expect(localDraft).toBeNull());
+});
+
+test("forward autosaves while editing and a restored uncertain send reuses the same client ID", async () => {
+  connected = true;
+  const page = render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fireEvent.click(screen.getByText("Forward"));
+  fireEvent.change(screen.getByRole("textbox", { name: "To" }), { target: { value: "team@org.com" } });
+  await screen.findByText("Draft saved on this device", {}, { timeout: 5000 });
+  expect(localDraft?.source).toEqual({ forward: "1" });
+  fireEvent.click(screen.getByText("Review message"));
+  fail = true;
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("Retry with same ID");
+  page.unmount();
+  fail = false;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Continue writing"));
+  expect(submissions).toHaveLength(1);
+  fireEvent.click(screen.getByText("Retry with same ID"));
+  await screen.findByText("Message sent");
+  expect(submissions[1]).toMatchObject({ clientId: (submissions[0] as { clientId: string }).clientId });
+  expect(localDraft).toBeNull();
 });
 
 test("new mail keeps a draft and collapses large pasted lists with searchable names", async () => {

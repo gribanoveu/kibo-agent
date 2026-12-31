@@ -32,6 +32,7 @@ pub enum SecretPurpose {
     ProviderApiKey,
     MeetingCalendar,
     ExchangeInbox,
+    ExchangeDraft,
     /// An object as it was before the app changed it (`infra::kube::kube_changes`)
     /// — a Secret's backup holds the secrets themselves.
     KubeBackup,
@@ -61,6 +62,7 @@ impl SecretPurpose {
     fn as_bytes(self) -> &'static [u8] {
         match self {
             SecretPurpose::ProviderApiKey => b"provider-api-key",
+            SecretPurpose::ExchangeDraft => b"exchange-draft",
             SecretPurpose::ExchangeInbox => b"exchange-inbox",
             SecretPurpose::MeetingCalendar => b"meeting-calendar",
             SecretPurpose::KubeBackup => b"kube-backup",

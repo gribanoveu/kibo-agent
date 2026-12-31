@@ -1,31 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { mailInbox, mailSaveDraft, mailSend, type MailMessage, type Outgoing } from "../../lib/pages/mail";
-import { addresses, fields, recipients, type Field, initialPeople, initialSubject, type Mode, type People, type Person } from "../../lib/pages/mailCompose";
+import { mailInbox, mailSaveDraft, mailSend, type MailMessage, type LocalDraft } from "../../lib/pages/mail";
+import { addresses, fields, recipients, type Field, initialPeople, initialSubject, type Mode, type Person } from "../../lib/pages/mailCompose";
 import { useMailDirectory } from "./useMailSearch";
 import { errorText, t } from "../../lib/ui/i18n";
+import { draftFiles, restoreDraft, useMailAutosave, type Draft } from "./useMailAutosave";
 
-type Draft = {
-  mode: Mode;
-  serverId?: string;
-  source: Outgoing["source"];
-  people: People;
-  input: Record<Field, string>;
-  subject: string;
-  body: string;
-  files: File[];
-  unknownSelf: boolean;
-};
-
-function readFile(file: File) {
-  return new Promise<{ name: string; data: string }>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve({ name: file.name, data: String(reader.result).split(",")[1] });
-    reader.onerror = reader.onabort = () => reject(new Error(t("mail.invalidDraft")));
-    reader.readAsDataURL(file);
-  });
-}
-
-export function useMailCompose(session?: string, signature = "") {
+export function useMailCompose(session?: string, signature = "", copy?: LocalDraft, loadFailed?: boolean) {
+  const autosave = useMailAutosave(session);
+  const [restored, setRestored] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const [draft, setDraft] = useState<Draft>();
   const [open, show] = useState(false);
   const [review, setReview] = useState(false);
@@ -47,7 +30,8 @@ export function useMailCompose(session?: string, signature = "") {
       input: { ...draft.input, [key]: "" } });
   }
 
-  function discard() {
+  function reset() {
+    setRestored(false);
     setDraft(undefined);
     show(false);
     setReview(false);
@@ -57,8 +41,31 @@ export function useMailCompose(session?: string, signature = "") {
     attempt.current = "";
   }
 
+  function discard() {
+    void autosave.write(null);
+    reset();
+  }
+
   useEffect(() => {
-    discard();
+    reset();
+    setRestoreFailed(!!loadFailed);
+    if (session && copy) {
+      try {
+        setDraft(restoreDraft(copy));
+        setRestored(true);
+        attempt.current = copy.attempt ?? "";
+        saveAttempt.current = copy.saveAttempt ?? "";
+        if (copy.attempt) {
+          setReview(true);
+          setUncertain(true);
+          setError(t("mail.unconfirmed"));
+        } else if (copy.saveAttempt) {
+          setError(t("mail.draftUnconfirmed"));
+        }
+      } catch {
+        setRestoreFailed(true);
+      }
+    }
     setSavedDraft(false);
     setSent(false);
     setBusy(false);
@@ -104,7 +111,9 @@ export function useMailCompose(session?: string, signature = "") {
   function update(patch: Partial<Draft>) {
     if (locked.current || review || !draft) return;
     setError("");
-    setDraft({ ...draft, ...patch });
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    autosave.schedule(next);
     saveAttempt.current = "";
     attempt.current = "";
   }
@@ -137,10 +146,13 @@ export function useMailCompose(session?: string, signature = "") {
     setError("");
     try {
       saveAttempt.current ||= crypto.randomUUID();
-      await mailSaveDraft({ session, ...lists, clientId: saveAttempt.current, id: draft.serverId ?? null,
-        subject: draft.subject, body: draft.body });
+      await autosave.write(draft, undefined, saveAttempt.current);
       if (current !== generation.current) return;
-      discard();
+      await mailSaveDraft({ session, ...lists, clientId: saveAttempt.current, id: restored ? null : draft.serverId ?? null,
+        subject: draft.subject, body: draft.body });
+      await autosave.write(null);
+      if (current !== generation.current) return;
+      reset();
       setSavedDraft(true);
     } catch (reason) {
       if (current === generation.current) setError(errorText(reason));
@@ -174,16 +186,23 @@ export function useMailCompose(session?: string, signature = "") {
     setError("");
     try {
       attempt.current ||= crypto.randomUUID();
-      const files = await Promise.all(draft.files.map(readFile));
+      const files = await draftFiles(draft.files);
+      if (current !== generation.current) return;
+      await autosave.write(draft, attempt.current);
       if (current !== generation.current) return;
       await mailSend({ session, ...lists, source: draft.source, clientId: attempt.current, files,
         subject: draft.subject, body: draft.body });
+      await autosave.write(null);
       if (current !== generation.current) return;
-      discard();
+      reset();
       setSent(true);
     } catch (reason) {
       if (current !== generation.current) return;
-      if (typeof reason === "object" && reason && "code" in reason && reason.code === "mail.unconfirmed") setUncertain(true);
+      if (typeof reason === "object" && reason && "code" in reason && reason.code === "mail.unconfirmed") {
+        setUncertain(true);
+      } else {
+        void autosave.write(draft);
+      }
       setError(errorText(reason));
     } finally {
       if (current === generation.current) {
@@ -193,8 +212,13 @@ export function useMailCompose(session?: string, signature = "") {
     }
   }
 
-  return { resume, saveDraft, savedDraft, canSave, directory, choose, draft, begin, busy, error, open, review, uncertain, sent, update, add, check, send, discard,
-    hide: () => { if (!locked.current) show(false); },
+  return { restored, restoreFailed, autosave: autosave.status, resume, saveDraft, savedDraft, canSave, directory, choose, draft, begin, busy, error, open, review, uncertain, sent, update, add, check, send, discard,
+    hide: () => {
+      if (!locked.current) {
+        void autosave.flush();
+        show(false);
+      }
+    },
     edit: () => { setError(""); setReview(false); },
     dismiss: () => { setSent(false); setSavedDraft(false); },
   };

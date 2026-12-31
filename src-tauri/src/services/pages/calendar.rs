@@ -421,6 +421,7 @@ impl Calendar {
     pub fn disconnect(&self) -> Result<()> {
         let _io = self.lock_offline();
         let mut state = self.lock();
+        self.store.write_recovery(None)?;
         self.store.clear_mail()?;
         self.store.clear()?;
         state.cancel();
@@ -441,8 +442,15 @@ mod tests {
     use std::sync::{atomic::AtomicUsize, Barrier};
 
     #[derive(Default)]
-    pub(super) struct Memory(Mutex<Option<Vec<u8>>>, Mutex<Option<Vec<u8>>>);
+    pub(super) struct Memory(Mutex<Option<Vec<u8>>>, Mutex<Option<Vec<u8>>>, Mutex<Option<Vec<u8>>>);
     impl CalendarStore for Memory {
+        fn load_recovery(&self) -> Result<Option<crate::domain::pages::mail::recovery::Recovery>> {
+            Ok(self.2.lock().unwrap().as_ref().map(|b| serde_json::from_slice(b).unwrap()))
+        }
+        fn write_recovery(&self, draft: Option<&crate::domain::pages::mail::recovery::Recovery>) -> Result<()> {
+            *self.2.lock().unwrap() = draft.map(|d| serde_json::to_vec(d).unwrap());
+            Ok(())
+        }
         fn load_mail(&self) -> Result<Option<crate::domain::pages::mail::offline::OfflineInbox>> {
             Ok(self.1.lock().unwrap().as_ref().map(|b| serde_json::from_slice(b).unwrap()))
         }
@@ -730,6 +738,34 @@ mod tests {
         assert!(submit(&session,&["m","unknown"],"trash").is_err());
         assert!(submit(&session,&["m"],"trash").is_ok());
         assert!(submit(&session,&["m"],"trash").is_err());
+    }
+
+    #[test]
+    fn autosaved_reply_keeps_its_original_folder_and_expires_on_disconnect() {
+        use crate::domain::pages::mail::{outgoing::Source, recovery::Origin};
+        let store = Arc::new(Memory::default());
+        let c = calendar(store.clone(), |_| Ok(()));
+        c.connect(login(), true).unwrap();
+        let open = |folder: &str| c.mail_inbox(&MailReader, true, MailRequest::Open {
+            folder: Some(folder.into()), period: Default::default(),
+        }).unwrap();
+        let session = open("archive").session;
+        let draft = |id: &str| serde_json::from_value(serde_json::json!({
+            "mode":"replyAll", "source":{"reply":id}, "people":{"to":[],"cc":[],"bcc":[]},
+            "input":{"to":"unfinished","cc":"","bcc":""}, "unknownSelf":true,
+            "subject":"Re: report","body":"local only","files":[{"name":"a","data":"YQ=="}]
+        })).unwrap();
+        assert!(c.save_recovery(true, &session, Some(draft("unknown"))).is_err());
+        c.save_recovery(true, &session, Some(draft("known"))).unwrap();
+        let inbox = open("inbox");
+        let Some(Source::Reply(id)) = inbox.recovery.unwrap().source else { panic!() };
+        assert_ne!(id, "known");
+        let origin = c.lock().mail_cursor.as_ref().unwrap().origin(&id).unwrap();
+        assert!(matches!(origin, Origin::Folder { folder, id } if folder == "archive" && id == "known"));
+        assert!(c.save_recovery(true, &session, None).is_err());
+        c.save_recovery(true, &inbox.session, Some(draft(&id))).unwrap();
+        c.disconnect().unwrap();
+        assert!(store.load_recovery().unwrap().is_none());
     }
 
     #[test]

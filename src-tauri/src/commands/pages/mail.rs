@@ -29,6 +29,16 @@ pub async fn mail_settings_save(
 }
 
 #[tauri::command]
+pub async fn mail_autosave(
+    calendar: State<'_, Arc<Calendar>>,
+    session: String,
+    draft: Option<crate::domain::pages::mail::recovery::Editor>,
+) -> Result<(), UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || calendar.save_recovery(features::enabled().is_on(Feature::Mail), &session, draft)).await
+}
+
+#[tauri::command]
 pub async fn mail_cached(calendar: State<'_, Arc<Calendar>>) -> Result<Option<Inbox>, UiError> {
     let calendar = calendar.inner().clone();
     blocking(move || calendar.mail_cached(features::enabled().is_on(Feature::Mail))).await

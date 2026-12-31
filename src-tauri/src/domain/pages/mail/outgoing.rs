@@ -2,14 +2,14 @@ use super::MailError;
 use serde::Deserialize;
 use std::collections::HashSet;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Source {
     Reply(String),
     Forward(String),
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 pub struct File {
     pub name: String,
     pub data: String,

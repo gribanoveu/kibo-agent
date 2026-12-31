@@ -21,7 +21,7 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
     {(!review || compose.uncertain) && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.discard}>{t(draft.serverId ? "ui.mail.discardChanges" : "ui.mail.discard")}</button>}
     {review && !compose.uncertain && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.edit}>{t("ui.mail.edit")}</button>}
     {compose.canSave && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.saveDraft}>
-      <FilePen size={14} />{t(busy ? "ui.mail.savingDraft" : "ui.mail.saveDraft")}
+      <FilePen size={14} />{t(busy ? "ui.mail.savingDraft" : compose.restored && draft.serverId ? "ui.mail.saveCopy" : "ui.mail.saveDraft")}
     </button>}
     <button key={review ? "send" : "review"} className="btn btn-primary" type="button" disabled={busy} onClick={review ? compose.send : compose.check}>
       <Send size={14} />{t(!review ? "ui.mail.review" : busy ? "ui.mail.sending" : compose.uncertain ? "ui.mail.retry" : "ui.mail.send")}
@@ -30,7 +30,7 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
   return <Modal wide open={compose.open} title={t(review ? "ui.mail.review" : draft.serverId ? "ui.mail.editDraft" : `ui.mail.${draft.mode}`)}
     onClose={compose.hide} footer={footer}>
     <div className="mail-compose text-scale" inert={busy}>
-      {draft.serverId && <p>{t("ui.mail.savedCopyHint")}</p>}
+      {draft.serverId && <p>{t(compose.restored ? "ui.mail.restoredCopy" : "ui.mail.savedCopyHint")}</p>}
       {review && <p>{t("ui.mail.recipientsTotal", { n: fields.reduce((n, key) => n + draft.people[key].length, 0) })}</p>}
       {draft.unknownSelf && <p>{t("ui.mail.unknownSelf")}</p>}
       {draft.mode === "forward" && <p>{t("ui.mail.forwardNote")}</p>}
@@ -79,8 +79,10 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
           e.target.value = "";
         }} />
         <button type="button" className="btn btn-ghost" onClick={() => files.current?.click()}><Plus size={14} />{t("ui.mail.attach")}</button>
-        <p>{t(compose.canSave ? "ui.mail.serverDraftNote" : "ui.mail.draftNote")}</p>
       </>}
+      {compose.autosave === "failed" ? <p role="alert" className="mail-error">{t("ui.mail.autosaveFailed")}</p>
+        : !review && <p role="status">{t(compose.autosave === "saved" ? "ui.mail.savedLocally"
+          : compose.autosave === "pending" ? "ui.mail.savingDraft" : "ui.mail.draftNote")}</p>}
     </div>
   </Modal>;
 }

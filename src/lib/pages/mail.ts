@@ -23,7 +23,7 @@ export type MailMessage = {
   truncated: boolean;
 };
 
-export type InboxSnapshot = { cachedAt?: number; cacheFailed?: boolean; session: string; folder: string; folders: MailFolder[]; messages: MailMessage[]; partial: boolean };
+export type InboxSnapshot = { recovery?: LocalDraft; recoveryFailed?: boolean; cachedAt?: number; cacheFailed?: boolean; session: string; folder: string; folders: MailFolder[]; messages: MailMessage[]; partial: boolean };
 
 export type ReadMode = "manual" | "immediate" | "delayed";
 export type MailSignal = { changed: boolean; notify: boolean };
@@ -74,6 +74,7 @@ export function mergeMail(previous: InboxSnapshot | undefined, batch: MailBatch)
     messages.set(patch.id, normalizeMail(patch, messages.get(patch.id)));
   }
   return {
+    recovery: batch.recovery, recoveryFailed: batch.recoveryFailed,
     cachedAt: batch.cachedAt, cacheFailed: batch.cacheFailed,
     session: batch.session, folder: batch.folder, partial: batch.partial,
     folders: prior?.folders ?? batch.folders,
@@ -128,6 +129,19 @@ export type Outgoing = {
   body: string;
   files: { name: string; data: string }[];
 };
+
+export type LocalDraft = Pick<Outgoing, "source" | "subject" | "body" | "files"> & {
+  mode: import("./mailCompose").Mode;
+  people: import("./mailCompose").People;
+  input: Record<import("./mailCompose").Field, string>;
+  unknownSelf: boolean;
+  serverId?: string | null;
+  attempt?: string | null;
+  saveAttempt?: string | null;
+};
+
+export const mailAutosave = (session: string, draft: LocalDraft | null) =>
+  invoke<void>("mail_autosave", { session, draft });
 
 export type ServerDraft = Omit<Outgoing, "source" | "files"> & { id: string | null };
 export const mailSaveDraft = (request: ServerDraft) => invoke<void>("mail_save_draft", { request });

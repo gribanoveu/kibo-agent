@@ -1,5 +1,6 @@
 //! Only text and display metadata reach the window. No Exchange cursor or credentials.
 pub mod outgoing;
+pub mod recovery;
 pub mod offline;
 pub mod search;
 use super::calendar::{Account, CalendarError};
@@ -104,6 +105,7 @@ pub enum MailRequest {
 // A window cannot supply a SyncKey or fetch an arbitrary item.
 #[derive(Clone, Default)]
 pub struct MailCursor {
+    pub recovered: Option<(String, recovery::Origin)>,
     // Search handles never grant access to Sync, MoveItems or meeting responses.
     pub search_hits: std::sync::Arc<std::collections::HashMap<String, search::SearchSource>>,
     pub inbox: bool,
@@ -154,6 +156,10 @@ pub struct MailFolder {
 
 #[derive(Default, Serialize)]
 pub struct Inbox {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<recovery::Editor>,
+    #[serde(rename = "recoveryFailed")]
+    pub recovery_failed: bool,
     #[serde(rename = "cachedAt", skip_serializing_if = "Option::is_none")]
     pub cached_at: Option<i64>,
     #[serde(rename = "cacheFailed")]

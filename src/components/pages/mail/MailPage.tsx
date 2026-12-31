@@ -194,6 +194,14 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
     <Page title={t("ui.page.mail")} bar={bar}>
       {connected && <MailSettingsDialog settings={mail.settings} periods={periods} />}
       {connected && <MailCompose compose={compose} />}
+      {compose.restored && !compose.open && <div className="mail-actions mail-note" role="status">
+        {t("ui.mail.restored")}
+        <button type="button" className="btn btn-ghost" disabled={!mail.canCompose}
+          onClick={() => void compose.begin("compose")}>{t("ui.mail.continueDraft")}</button>
+      </div>}
+      {compose.restoreFailed && <p className="mail-error" role="alert">{t("ui.mail.restoreFailed")}</p>}
+      {compose.autosave === "clearFailed" && <p className="mail-error" role="alert">{t("ui.mail.clearFailed")}</p>}
+      {compose.autosave === "failed" && !compose.open && <p className="mail-error" role="alert">{t("ui.mail.autosaveFailed")}</p>}
       {compose.savedDraft && <div className="mail-actions mail-note" role="status">{t("ui.mail.draftSaved")}
         {mail.drafts && !mail.inDrafts && <button type="button" className="btn btn-ghost" disabled={locked || !!checked}
           onClick={() => { compose.dismiss(); mail.open(mail.drafts); }}>{t("ui.mail.openDrafts")}</button>}

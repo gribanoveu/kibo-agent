@@ -1,5 +1,5 @@
 use crate::domain::pages::calendar::{Account, CalendarError::Store, CalendarStore, Result};
-use crate::domain::pages::mail::offline::OfflineInbox;
+use crate::domain::pages::mail::{offline::OfflineInbox, recovery::Recovery};
 use crate::infra::{
     app_dir,
     speech::meeting_store,
@@ -26,6 +26,32 @@ fn mail_path() -> Result<PathBuf> {
 }
 
 impl CalendarStore for EncryptedCalendar {
+    fn load_recovery(&self) -> Result<Option<Recovery>> {
+        let bytes = match std::fs::read(path()?.with_file_name("draft.enc")) {
+            Ok(data) => data,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(Store),
+        };
+        let key = master_key::resolve().map_err(|_| Store)?;
+        let plain = secret_store::open(&key, SecretPurpose::ExchangeDraft, &bytes).map_err(|_| Store)?;
+        serde_json::from_slice(&plain).map(Some).map_err(|_| Store)
+    }
+
+    fn write_recovery(&self, draft: Option<&Recovery>) -> Result<()> {
+        let file = path()?.with_file_name("draft.enc");
+        let Some(draft) = draft else {
+            return match std::fs::remove_file(file) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(_) => Err(Store),
+            };
+        };
+        let plain = Zeroizing::new(serde_json::to_vec(draft).map_err(|_| Store)?);
+        let key = master_key::resolve().map_err(|_| Store)?;
+        let sealed = secret_store::seal(&key, SecretPurpose::ExchangeDraft, &plain).map_err(|_| Store)?;
+        app_dir::write_private(&file, &sealed).map_err(|_| Store)
+    }
+
     fn load_mail(&self) -> Result<Option<OfflineInbox>> {
         let bytes = match std::fs::read(mail_path()?) {
             Ok(data) => data,

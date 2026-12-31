@@ -5,6 +5,7 @@ import { errorText, isUiError, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
 import { useMailboxSearch } from "./useMailSearch";
 import { useMeetingReply } from "./useMeetingReply";
+import { pendingDraftWrites } from "./useMailAutosave";
 import { useMailCompose } from "./useMailCompose";
 import { useMailReadTimer, useMailSettings } from "./useMailSettings";
 
@@ -34,7 +35,7 @@ export function useMail(visible = true) {
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const search = useMailboxSearch(connected && !cached ? snapshot?.session : undefined, query);
   const [unread, setUnread] = useState(false);
-  const compose = useMailCompose(connected ? snapshot?.session : undefined, settings.value?.signature);
+  const compose = useMailCompose(connected && !cached ? snapshot?.session : undefined, settings.value?.signature, snapshot?.recovery, snapshot?.recoveryFailed);
   const generation = useRef(0);
 
   const request = useCallback(async (action: MailRequest, preview = false, locate?: MailMessage) => {
@@ -49,6 +50,10 @@ export function useMail(visible = true) {
         const copy = await mailCached().catch(() => null);
         if (current !== generation.current) return;
         if (copy && offline.current) setSnapshot(mergeMail(undefined, copy));
+      }
+      if (action.kind === "open") {
+        await pendingDraftWrites();
+        if (current !== generation.current) return;
       }
       const batch = await mailInbox(action);
       if (current !== generation.current) return;

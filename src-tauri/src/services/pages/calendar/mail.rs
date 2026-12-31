@@ -31,9 +31,30 @@ impl Calendar {
         self.offline_io.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    pub fn save_recovery(
+        &self, enabled: bool, session: &str, editor: Option<crate::domain::pages::mail::recovery::Editor>,
+    ) -> Result<(), MailError> {
+        if !enabled {
+            return Err(MailError::Disabled);
+        }
+        let _io = self.lock_offline();
+        let state = self.lock();
+        if revoked(state.issue) {
+            return Err(MailError::Access);
+        }
+        let cursor = state.mail_cursor.as_ref().filter(|c| c.session == session)
+            .ok_or(MailError::Detached)?;
+        let device = state.snapshot.as_ref().ok_or(MailError::Detached)?.0.clone();
+        let copy = editor.map(|value| cursor.checkpoint(device, value)).transpose()?;
+        drop(state);
+        self.store.write_recovery(copy.as_ref())?;
+        Ok(())
+    }
+
     pub fn clear_offline_mail(&self) -> Result<(), MailError> {
         let _io = self.lock_offline();
         self.lock().offline_session = None;
+        self.store.write_recovery(None)?;
         self.store.clear_mail()?;
         Ok(())
     }
@@ -286,6 +307,11 @@ impl Calendar {
             Ok(batch)
         })();
         let _io = self.lock_offline();
+        let recovery = if matches!(request, MailRequest::Open { .. }) && result.is_ok() {
+            self.store.load_recovery()
+        } else {
+            Ok(None)
+        };
         let mut state = self.lock();
         if token.load(Ordering::Acquire) {
             return Err(MailError::Detached);
@@ -299,6 +325,11 @@ impl Calendar {
             return Err(MailError::Access);
         }
         let mut batch = result?;
+        match recovery {
+            Ok(Some(copy)) if copy.device == device => batch.recovery = Some(cursor.recover(copy)),
+            Err(_) => batch.recovery_failed = true,
+            _ => {}
+        }
         if matches!(request, MailRequest::Open { .. }) {
             cursor.inbox = batch.folders.iter().any(|f| f.kind == 2 && f.id == cursor.folder);
             cursor.drafts = batch.folders.iter().find(|f| f.kind == 3).map(|f| f.id.clone());
@@ -464,16 +495,20 @@ impl Calendar {
                 .as_ref()
                 .filter(|c| c.session == request.session)
                 .ok_or(MailError::Detached)?;
-            if let Some(Source::Forward(id) | Source::Reply(id)) = &request.source {
-                if !cursor.ids.contains(id) {
-                    let hit = cursor.search_hits.get(id).ok_or(MailError::Detached)?;
-                    request.long_id = Some(hit.long_id.clone().ok_or(MailError::Detached)?);
+            let mut folder = cursor.folder.clone();
+            if let Some(Source::Forward(id) | Source::Reply(id)) = &mut request.source {
+                use crate::domain::pages::mail::recovery::Origin;
+                match cursor.origin(id)? {
+                    Origin::Folder { folder: original, id: item } => {
+                        folder = original;
+                        *id = item;
+                    }
+                    Origin::Search(long_id) => request.long_id = Some(long_id),
                 }
             }
             if state.mail_request.is_some() {
                 return Err(MailError::Detached);
             }
-            let folder = cursor.folder.clone();
             state.mail_request = Some(token.clone());
             (device, folder)
         };
