@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-31 Reply, forward and save attachments from Exchange search results and open the source folder to move a message.
 - 2026-12-31 Mark up to 50 Exchange messages as read or unread and add or remove follow-up flags in one action.
 - 2026-12-31 Respond to Exchange meeting invitations from the inbox and choose whether to notify the organizer.
 - 2026-12-31 Save and edit plain text Exchange drafts on servers supporting ActiveSync 16.0 or 16.1.

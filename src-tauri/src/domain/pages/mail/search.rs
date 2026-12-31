@@ -1,4 +1,4 @@
-use super::{outgoing::valid_address, MailError, Message};
+use super::{outgoing::valid_address, Attachment, MailError, Message};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -48,9 +48,26 @@ impl Contact {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hit {
+    #[serde(flatten)]
+    pub message: Message,
+    pub search_folder: Option<String>,
+    pub can_reply: bool,
+    #[serde(skip)]
+    pub long_id: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct SearchSource {
+    pub long_id: Option<String>,
+    pub files: Vec<Attachment>,
+}
+
 #[derive(Default, Serialize)]
 pub struct Hits {
-    pub messages: Vec<Message>,
+    pub messages: Vec<Hit>,
     pub contacts: Vec<Contact>,
     pub next: Option<u32>,
 }

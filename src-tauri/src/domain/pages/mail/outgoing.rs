@@ -51,6 +51,8 @@ pub struct Outgoing {
     pub session: String,
     pub client_id: String,
     pub source: Option<Source>,
+    #[serde(skip)]
+    pub long_id: Option<String>,
     pub to: Vec<String>,
     pub cc: Vec<String>,
     pub bcc: Vec<String>,

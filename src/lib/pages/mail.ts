@@ -3,6 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 
 export type MailMessage = {
+  searchFolder?: string | null;
+  canReply?: boolean;
   invitation?: Invitation;
   id: string;
   conversation?: string;

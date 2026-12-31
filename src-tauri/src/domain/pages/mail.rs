@@ -104,6 +104,8 @@ pub enum MailRequest {
 // A window cannot supply a SyncKey or fetch an arbitrary item.
 #[derive(Clone, Default)]
 pub struct MailCursor {
+    // Search handles never grant access to Sync, MoveItems or meeting responses.
+    pub search_hits: std::sync::Arc<std::collections::HashMap<String, search::SearchSource>>,
     pub inbox: bool,
     pub invitations: std::collections::HashMap<String, bool>,
     pub drafts: Option<String>,

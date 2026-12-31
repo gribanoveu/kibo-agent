@@ -58,7 +58,9 @@ mock.module("@tauri-apps/api/core", () => ({
       return search.directory
         ? { contacts: [{ name: "Петров Иван", address: "ivan@example.org" }], messages: [], next: null }
         : { contacts: [], messages: [{ id: "hit" + search.offset, subject: search.offset ? "Earlier" : "Archive",
-            text: "Server result", sender: "Alex", read: false, truncated: true }], next: search.offset ? null : 1 };
+            text: "Server result", sender: "alex@org.com", read: false, truncated: true,
+            searchFolder: "sent", received: 123000, canReply: !search.offset,
+            attachments: [{ id: "file", name: "archive.pdf", size: 12, oversized: false }] }], next: search.offset ? null : 1 };
     }
     if (name === "mail_cached") {
       cacheReads++;
@@ -128,6 +130,12 @@ mock.module("@tauri-apps/api/core", () => ({
       messages: [{ id: "draft-1", editableDraft: true, subject: "Unfinished", recipient: "alex@org.com",
         cc: "cc@org.com", bcc: "private@org.com", text: "Draft body" }], removed: [] };
     if (req.folder === "trash") return { ...snapshot, folder: "trash", session: "trash-session", removed: [] };
+    if (req.folder === "sent" && req.period === "all") {
+      const row = { received: 123000, sender: "alex@org.com", subject: "Archive" };
+      return { ...snapshot, session: "new", folder: "sent", removed: [], messages: [
+        { ...row, id: "s1" }, { ...row, id: "s2" }, { ...row, id: "s3", subject: "Earlier" },
+      ] };
+    }
     if (req.folder === "sent") return { ...snapshot, session: "new", folder: "sent", removed: [], messages: [
       { id: "1", sender: "Me", recipient: '"Ann" <ann@example.org>', subject: "Sent item" },
     ] };
@@ -705,7 +713,7 @@ test("server search is explicit, pages separately and leaves the folder intact",
   fireEvent.click(await screen.findByText("Archive"));
   expect(searches[0]).toEqual({ session: "test", query: "Plan", directory: false, offset: 0 });
   expect(screen.queryByLabelText("Mark as read")).toBeNull();
-  expect(screen.queryByText("Reply all")).toBeNull();
+  expect(screen.getByText("Reply all")).toBeTruthy();
   fireEvent.click(screen.getByText("Load more"));
   await screen.findByText("Earlier");
   expect(searches[1].offset).toBe(1);
@@ -716,6 +724,43 @@ test("server search is explicit, pages separately and leaves the folder intact",
   fireEvent.click(screen.getByLabelText("Clear search"));
   expect(screen.getByText("Invoice")).toBeTruthy();
   expect(requests.map((r) => r.kind)).toEqual(["open"]);
+});
+
+test("search attachments and replies use the search handle, never the active folder message", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.change(screen.getByLabelText("Search loaded messages"), { target: { value: "Plan" } });
+  fireEvent.click(screen.getByText("Search all Exchange folders"));
+  fireEvent.click(await screen.findByText("Archive"));
+  fireEvent.click(screen.getByLabelText("Save archive.pdf"));
+  await screen.findByText("Saved");
+  expect(saved.at(-1)).toEqual({ session: "test", message: "hit0", attachment: "file" });
+  fireEvent.click(screen.getByText("Reply"));
+  fireEvent.click(screen.getByText("Review message"));
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("Message sent");
+  expect(submissions[0]).toMatchObject({ to: ["alex@org.com"], source: { reply: "hit0" } });
+});
+
+test("opening a search result filters the real folder before a move", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.change(screen.getByLabelText("Search loaded messages"), { target: { value: "Plan" } });
+  fireEvent.click(screen.getByText("Search all Exchange folders"));
+  fireEvent.click(await screen.findByText("Archive"));
+  fireEvent.click(screen.getByText("Open in Sent"));
+  await screen.findByDisplayValue("Archive");
+  await waitFor(() => expect(!!screen.queryByLabelText("Back to loaded messages")).toBe(false));
+  expect(requests.at(-1)).toEqual({ kind: "open", folder: "sent", period: "all" });
+  expect((screen.getByLabelText("Search loaded messages") as HTMLInputElement).value).toBe("Archive");
+  expect(screen.getAllByText("Archive")).toHaveLength(2);
+  expect(screen.queryByLabelText("Move to Deleted Items")).toBeNull();
+  fireEvent.click(screen.getAllByText("Archive")[1]);
+  fireEvent.click(screen.getByLabelText("Move to Deleted Items"));
+  await screen.findByText("Moved to Deleted Items — 1 of 1");
+  expect(requests.at(-1)).toEqual({ kind: "move", session: "new", ids: ["s2"], destination: "trash" });
 });
 
 test("directory suggestions add only the chosen address and exclude it from other fields", async () => {

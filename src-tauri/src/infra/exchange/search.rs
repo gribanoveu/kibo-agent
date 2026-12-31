@@ -4,7 +4,7 @@ use super::{check, field, mail, transport, wbxml, Result, BAD, HEADER};
 use crate::domain::pages::{
     calendar::{Account, CalendarError},
     mail::{
-        search::{Contact, Hits, Search},
+        search::{Contact, Hit, Hits, Search},
         Message,
     },
 };
@@ -87,8 +87,13 @@ fn response(bytes: &[u8], search: &Search) -> Result<Hits> {
                 ..Default::default()
             };
             mail::update(&mut message, props)?;
-            message.attachments = None;
-            hits.messages.push(message);
+            let long_id = result.value(0xf18).ok().map(str::to_owned);
+            hits.messages.push(Hit {
+                message,
+                search_folder: result.value(0x12).ok().map(str::to_owned),
+                can_reply: long_id.is_some(),
+                long_id,
+            });
             if hits.messages.len() == 25 {
                 break;
             }
@@ -169,17 +174,27 @@ mod tests {
         let mut b = envelope("1");
         b.push(0x4e);
         field(&mut b, 0x18, "server-token");
-        b.extend([0x4f, 0, 2]);
+        b.extend([0, 0]);
+        field(&mut b, 0x12, "archive");
+        b.extend([0, 15, 0x4f, 0, 2]);
         field(&mut b, 0x14, "Тема");
         b.extend([0, 17, 0x4a]);
         field(&mut b, 6, "1");
         field(&mut b, 11, "Привет");
-        b.extend([1, 1, 1, 0, 15]);
+        b.extend([1, 0x4e, 0x4f]);
+        field(&mut b, 0x10, "report.pdf");
+        field(&mut b, 0x11, "file-token");
+        b.extend([1, 1, 1, 1, 0, 15]);
         field(&mut b, 16, "3");
         b.extend([1, 1, 1]);
         let hits = response(&b, &query(false)).unwrap();
-        assert_eq!(hits.messages[0].text.as_deref(), Some("Привет"));
-        assert_ne!(hits.messages[0].id, "server-token");
+        assert_eq!(hits.messages[0].message.text.as_deref(), Some("Привет"));
+        let hit = &hits.messages[0];
+        assert_eq!(hit.long_id.as_deref(), Some("server-token"));
+        assert_eq!(hit.search_folder.as_deref(), Some("archive"));
+        let json = serde_json::to_string(&hits).unwrap();
+        assert!(json.contains("report.pdf") && json.contains("canReply"));
+        assert!(!json.contains("server-token") && !json.contains("file-token"));
         assert_eq!(hits.next, Some(1));
         let mut denied = envelope("5");
         denied.extend([1, 1, 1]);

@@ -742,8 +742,13 @@ mod tests {
                 "session":session, "clientId": uuid::Uuid::new_v4().to_string(), "source":{"reply":id},
                 "to":["a@b.ru"],"cc":[],"bcc":[],"subject":"Re","body":"Hi","files":[]
             })).unwrap();
-            c.send_mail(enabled, request, |_,_,_,_| {
-                assert!(enabled && id == "known");
+            c.send_mail(enabled, request, |_,_,_,mail| {
+                assert!(enabled);
+                match id {
+                    "known" => assert!(mail.long_id.is_none()),
+                    "hit" => assert_eq!(mail.long_id.as_deref(), Some("long-id")),
+                    _ => panic!("unknown source"),
+                }
                 Ok(())
             })
         };
@@ -751,6 +756,24 @@ mod tests {
         assert!(send(true,"stale","known").is_err());
         assert!(send(true,&session,"unknown").is_err());
         assert!(send(true,&session,"known").is_ok());
+
+        use crate::domain::pages::mail::{search::{Hit, Hits, Search}, Message};
+        let query = Search { session: session.clone(), query: "plan".into(), directory: false, offset: 0 };
+        c.search_mail(true, query, |_,_,_| Ok(Hits {
+            messages: vec![Hit {
+                message: Message { id: "hit".into(), ..Default::default() },
+                search_folder: Some("archive".into()),
+                can_reply: true,
+                long_id: Some("long-id".into()),
+            }],
+            ..Default::default()
+        })).unwrap();
+        assert!(send(true, &session, "hit").is_ok());
+        assert!(send(true, &session, "long-id").is_err());
+        assert!(!c.lock().mail_cursor.as_ref().unwrap().ids.contains("hit"));
+        let query = Search { session: session.clone(), query: "next".into(), directory: false, offset: 0 };
+        c.search_mail(true, query, |_,_,_| Ok(Hits::default())).unwrap();
+        assert!(send(true, &session, "hit").is_err());
     }
 
     #[test]

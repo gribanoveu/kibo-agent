@@ -90,8 +90,12 @@ fn request(folder: &str, draft: &Outgoing) -> Result<(&'static str, Vec<u8>), Ma
     b.push(8); // SaveInSentItems
     if let Some(id) = source {
         b.push(0x4b);
-        field(&mut b, 12, folder);
-        field(&mut b, 13, id);
+        if let Some(long_id) = &draft.long_id {
+            field(&mut b, 14, long_id);
+        } else {
+            field(&mut b, 12, folder);
+            field(&mut b, 13, id);
+        }
         b.push(1);
     }
     let data = mime(draft)?;
@@ -176,6 +180,12 @@ mod tests {
             ));
             assert!(data.text.contains("\r\nAP8=\r\n"));
         }
+        d.long_id = Some("search-token".into());
+        let (_, bytes) = request("folder", &d).unwrap();
+        let root = wbxml::decode(&bytes).unwrap();
+        let source = root.require(0x150b).unwrap();
+        assert_eq!(source.children.len(), 1);
+        assert_eq!(source.value(0x150e), Ok("search-token"));
         d.subject.push_str("\r\nCc: injected@a");
         assert!(d.validate().is_err());
     }

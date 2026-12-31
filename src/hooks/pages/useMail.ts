@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mailHtml, type MailNode } from "../../lib/pages/mailHtml";
-import { mailThreads, folderOptions, mailCached, mailInbox, mailSaveAttachment, onMailChanged, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
+import { mailThreads, folderOptions, mailCached, mailInbox, mailSaveAttachment, onMailChanged, mergeMail, type InboxSnapshot, type MailMessage, type MailRequest, type Period } from "../../lib/pages/mail";
 import { errorText, isUiError, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
 import { useMailboxSearch } from "./useMailSearch";
@@ -37,7 +37,7 @@ export function useMail(visible = true) {
   const compose = useMailCompose(connected ? snapshot?.session : undefined, settings.value?.signature);
   const generation = useRef(0);
 
-  const request = useCallback(async (action: MailRequest, preview = false) => {
+  const request = useCallback(async (action: MailRequest, preview = false, locate?: MailMessage) => {
     const current = ++generation.current;
     setError(undefined);
     setUnreachable(false);
@@ -92,6 +92,17 @@ export function useMail(visible = true) {
         setMoved({ destination: action.destination, count: batch.removed.length, total: action.ids.length });
         setChecked((current) => current && current.length > batch.removed.length
           ? current.filter((id) => !batch.removed.includes(id)) : undefined);
+      }
+      if (locate && action.kind === "open") {
+        setQuery(locate.subject.trim() || locate.sender.trim());
+        setUnread(false);
+        setFlaggedOnly(false);
+        // Preview only a unique match. Every action uses the actual synced row.
+        const matches = batch.messages.filter((row) => locate.received !== null && locate.sender &&
+          row.received === locate.received && row.sender === locate.sender &&
+          (row.subject ?? "") === locate.subject && (row.recipient ?? "") === (locate.recipient ?? ""));
+        select(matches.length === 1 ? matches[0].id : undefined);
+        return;
       }
       select((id) => id && (batch.removed.includes(id) ||
         (action.kind === "open" && !batch.messages.some((m) => m.id === id))) ? undefined : id);
@@ -264,7 +275,15 @@ export function useMail(visible = true) {
     }
   }
 
+  const sourceFolder = search.active && reader?.searchFolder
+    ? snapshot?.folders.find((folder) => folder.id === reader.searchFolder) : undefined;
+  function openSource() {
+    if (!sourceFolder || !reader || locked || search.busy) return;
+    void request({ kind: "open", folder: sourceFolder.id, period: "all" }, false, reader);
+  }
+
   function searchAll() {
+    if (locked || search.busy) return;
     select(undefined);
     setFormatted(undefined);
     setError(undefined);
@@ -283,10 +302,11 @@ export function useMail(visible = true) {
   }
 
   return {
+    sourceFolder, openSource, canReply: !search.active || !!reader?.canReply,
     meeting, liveInbox, drafts, inDrafts: inDrafts && !search.active, search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
     cached, unreachable: cached && unreachable, cachedAt: snapshot?.cachedAt, cacheFailed: snapshot?.cacheFailed,
     canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.draft,
-    inboxChanged: inboxChanged && !search.active, settings, compose, canCompose: !search.active && !!snapshot && !cached && !pending && !compose.busy && !checked,
+    inboxChanged: inboxChanged && !search.active, settings, compose, canCompose: !search.busy && !!snapshot && !cached && !pending && !compose.busy && !checked,
     threads, expanded, toggleThread,
     formatted: formatted?.id === selected ? formatted : undefined,
     toggleHtml: () => {

@@ -61,7 +61,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
   const author = recipients(message.sender)[0];
   const to = useMemo(() => recipients(message.recipient), [message.recipient]);
   const cc = useMemo(() => recipients(message.cc), [message.cc]);
-  const disabled = !mail.canCompose || !!mail.compose.draft;
+  const disabled = !mail.canReply || !mail.canCompose || !!mail.compose.draft;
   const reply = disabled ? undefined : (p: Person) => void mail.compose.begin("reply", message, p);
   const flagAction = t(message.flagged ? "ui.mail.unflag" : "ui.mail.flag");
   const action = t(message.read ? "ui.mail.markUnread" : "ui.mail.markRead");
@@ -103,17 +103,21 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
       <Recipients field="cc" people={cc} reply={reply} />
       {mail.inDrafts && <Recipients field="bcc" people={recipients(message.bcc)} />}
       {mail.inDrafts && !message.editableDraft && <p className="mail-note">{t("ui.mail.readOnlyDraft")}</p>}
-      {!mail.search.active && <div className="mail-actions">
-        {mail.inDrafts ? message.editableDraft && <button type="button" className="btn btn-ghost"
+      <div className="mail-actions">
+        {mail.sourceFolder && <button type="button" className="btn btn-ghost"
+          disabled={mail.locked || mail.search.busy} onClick={mail.openSource}>
+          <Folder size={14} />{t("ui.mail.openSource", { folder: mail.sourceFolder.name })}
+        </button>}
+        {mail.canReply && (mail.inDrafts ? message.editableDraft && <button type="button" className="btn btn-ghost"
           disabled={disabled} onClick={() => mail.compose.resume(message)}><FilePen size={14} />{t("ui.mail.editDraft")}</button>
           : (["reply", "replyAll", "forward"] as const).map((mode) =>
           <button type="button" className="btn btn-ghost" key={mode} disabled={disabled}
-            onClick={() => void mail.compose.begin(mode, message)}>{t(`ui.mail.${mode}`)}</button>)}
-        <button type="button" className="btn btn-ghost" disabled={mail.cached || mail.compose.busy || !!mail.pending}
+            onClick={() => void mail.compose.begin(mode, message)}>{t(`ui.mail.${mode}`)}</button>))}
+        {!mail.search.active && <button type="button" className="btn btn-ghost" disabled={mail.cached || mail.compose.busy || !!mail.pending}
           aria-pressed={!!mail.formatted} onClick={mail.toggleHtml}>
           {t(mail.pending === "html" ? "ui.mail.fetching" : mail.formatted ? "ui.mail.plain" : "ui.mail.html")}
-        </button>
-      </div>}
+        </button>}
+      </div>
       {!!files?.length && (
         <section className="mail-files" aria-label={t("ui.mail.attachments")}>
           {files.map((file) => (
@@ -147,7 +151,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
   const mail = useMail(visible);
   const { selected, connected, pending, error, compose } = mail;
   const { locked, checked, moved, target, search } = mail;
-  const changingSelection = pending === "move" || pending === "setMany";
+  const changingSelection = pending === "move" || pending === "setMany" || (search.active && !!pending);
   const composeLabel = t(compose.draft ? "ui.mail.draft" : "ui.mail.compose");
   const folders = useMemo(() => folderOptions(mail.folders).map((folder) => {
     const Icon = folderIcon(folder.kind);
@@ -218,7 +222,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
             {search.active ? <>
               <span className="mail-count">{t("ui.mail.allFolders")}</span>
               <button type="button" className="iconbtn" title={t("ui.mail.searchBack")} aria-label={t("ui.mail.searchBack")}
-                onClick={mail.exitSearch}><X size={15} /></button>
+                disabled={!!pending} onClick={mail.exitSearch}><X size={15} /></button>
             </> : checked ? <>
               <span className="mail-count">{t("ui.mail.selected", { n: checked.length })}</span>
               <MoveActions mail={mail} />

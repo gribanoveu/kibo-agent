@@ -381,8 +381,14 @@ impl Calendar {
             let file = state
                 .mail_cursor
                 .as_ref()
-                .filter(|c| c.session == request.session && c.ids.contains(&request.message))
-                .and_then(|c| c.attachments.get(&request.message))
+                .filter(|c| c.session == request.session)
+                .and_then(|c| {
+                    if c.ids.contains(&request.message) {
+                        c.attachments.get(&request.message)
+                    } else {
+                        c.search_hits.get(&request.message).map(|hit| &hit.files)
+                    }
+                })
                 .and_then(|files| files.iter().find(|f| f.id == request.attachment))
                 .cloned()
                 .ok_or(MailError::Detached)?;
@@ -434,7 +440,7 @@ impl Calendar {
     pub fn send_mail(
         &self,
         enabled: bool,
-        request: Outgoing,
+        mut request: Outgoing,
         submit: impl FnOnce(&Account, &AtomicBool, &str, &Outgoing) -> Result<(), MailError>,
     ) -> Result<(), MailError> {
         if !enabled {
@@ -460,7 +466,8 @@ impl Calendar {
                 .ok_or(MailError::Detached)?;
             if let Some(Source::Forward(id) | Source::Reply(id)) = &request.source {
                 if !cursor.ids.contains(id) {
-                    return Err(MailError::Detached);
+                    let hit = cursor.search_hits.get(id).ok_or(MailError::Detached)?;
+                    request.long_id = Some(hit.long_id.clone().ok_or(MailError::Detached)?);
                 }
             }
             if state.mail_request.is_some() {
@@ -538,7 +545,26 @@ impl Calendar {
         if revoked(state.issue) {
             return Err(MailError::Access);
         }
-        result
+        let hits = result?;
+        if !request.directory {
+            let cursor = state.mail_cursor.as_mut()
+                .filter(|cursor| cursor.session == request.session)
+                .ok_or(MailError::Detached)?;
+            let sources = Arc::make_mut(&mut cursor.search_hits);
+            if request.offset == 0 {
+                sources.clear();
+            }
+            if sources.len() + hits.messages.len() > 10_024 {
+                return Err(MailError::Search);
+            }
+            for hit in &hits.messages {
+                sources.insert(hit.message.id.clone(), crate::domain::pages::mail::search::SearchSource {
+                    long_id: hit.long_id.clone(),
+                    files: hit.message.attachments.clone().unwrap_or_default(),
+                });
+            }
+        }
+        Ok(hits)
     }
 }
 
