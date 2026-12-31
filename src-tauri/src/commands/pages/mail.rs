@@ -45,6 +45,21 @@ pub async fn mail_cached(calendar: State<'_, Arc<Calendar>>) -> Result<Option<In
 }
 
 #[tauri::command]
+pub async fn mail_edit_folder(
+    calendar: State<'_, Arc<Calendar>>,
+    session: String,
+    edit: crate::domain::pages::mail::folders::FolderEdit,
+) -> Result<Option<String>, UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || calendar.edit_mail_folder(
+        features::enabled().is_on(Feature::Mail),
+        &session,
+        edit,
+        crate::infra::exchange::folders::edit,
+    )).await
+}
+
+#[tauri::command]
 pub async fn mail_inbox(
     calendar: State<'_, Arc<Calendar>>,
     request: MailRequest,

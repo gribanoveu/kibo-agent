@@ -2,13 +2,14 @@ import { Fragment, useMemo } from "react";
 import { useMail } from "../../../hooks/pages/useMail";
 import { attachmentSize, folderOptions, senderParts, type MailMessage, type Period } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { CalendarDays, ArrowLeft, ChevronDown, ChevronRight, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, ListChecks, Square, Star, Inbox, RefreshCw, Settings2, Search, Send, Trash2, X } from "../../icons";
+import { CalendarDays, ArrowLeft, ChevronDown, ChevronRight, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, FolderTree, ListChecks, Square, Star, Inbox, RefreshCw, Settings2, Search, Send, Trash2, X } from "../../icons";
 import type { PageContext } from "../../pages";
 import { Dropdown } from "../../ui/Dropdown";
 import { InfoTip } from "../../ui/InfoTip";
 import { Page, PageEmpty } from "../../ui/Page";
 import { recipients, type Person } from "../../../lib/pages/mailCompose";
 import { Recipients } from "./Recipients";
+import { MailFoldersDialog } from "./MailFoldersDialog";
 import { MailSettingsDialog } from "./MailSettingsDialog";
 import { MailHtml } from "./MailHtml";
 import { MailInvitation } from "./MailInvitation";
@@ -192,6 +193,11 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
   );
   return (
     <Page title={t("ui.page.mail")} bar={bar}>
+      {connected && <MailFoldersDialog folders={mail.folderEditor} />}
+      {connected && mail.folderEditor.notice && <div className="mail-actions mail-note" role="status">
+        {mail.folderEditor.notice}
+        <button type="button" className="iconbtn" aria-label={t("ui.common.close")} onClick={mail.folderEditor.dismiss}><X size={14} /></button>
+      </div>}
       {connected && <MailSettingsDialog settings={mail.settings} periods={periods} />}
       {connected && <MailCompose compose={compose} />}
       {compose.restored && !compose.open && <div className="mail-actions mail-note" role="status">
@@ -237,6 +243,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
             </> : <>
               <div className="mail-picker">
                 <Dropdown below label={<span>{active?.label ?? t("ui.mail.inbox")}</span>} title={t("ui.mail.folders")}
+                  footer={{ icon: <FolderTree size={15} />, label: t("ui.mail.manageFolders"), onRun: mail.folderEditor.begin }}
                   options={folders} value={mail.folder ?? ""} locked={mail.cached || locked} onPick={(id) => mail.open(id)} />
               </div>
               <button type="button" className="iconbtn" title={t("ui.mail.flaggedOnly")} aria-label={t("ui.mail.flaggedOnly")}

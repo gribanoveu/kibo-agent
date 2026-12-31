@@ -38,6 +38,14 @@ export const saveMailSettings = (session: string, settings: MailSettings) =>
 
 export type MailFolder = { id: string; name: string; kind: number; parent: string | null };
 export type Period = "week" | "month" | "all";
+export type FolderEdit =
+  | { kind: "create"; parent: string | null; name: string }
+  | { kind: "rename"; id: string; name: string }
+  | { kind: "delete"; id: string };
+
+export const mailEditFolder = (session: string, edit: FolderEdit) =>
+  invoke<string | null>("mail_edit_folder", { session, edit });
+
 export type MailRequest =
   | { kind: "open"; folder: string | null; period: Period }
   | { kind: "move"; session: string; ids: string[]; destination: string }

@@ -271,8 +271,7 @@ pub(super) fn update(message: &mut Message, data: &Node) -> Result<()> {
     Ok(())
 }
 
-fn folders(bytes: &[u8]) -> Result<Vec<MailFolder>> {
-    let root = folder_changes(bytes)?;
+fn folders(root: &Node) -> Result<Vec<MailFolder>> {
     let mut list = Vec::new();
     for f in &root.require(0x70e)?.children {
         if f.tag != 0x70f {
@@ -373,7 +372,9 @@ pub(super) fn read(
         return Ok(batch);
     }
     if cursor.key.is_empty() {
-        batch.folders = folders(&send("FolderSync", &folder_request())?)?;
+        let tree = folder_changes(&send("FolderSync", &folder_request())?)?;
+        cursor.hierarchy_key = tree.value(0x712).ok().filter(|key| *key != "0").map(str::to_owned);
+        batch.folders = folders(&tree)?;
         let folder = batch
             .folders
             .iter()

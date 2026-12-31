@@ -1,4 +1,5 @@
 //! Only text and display metadata reach the window. No Exchange cursor or credentials.
+pub mod folders;
 pub mod format;
 pub mod outgoing;
 pub mod recovery;
@@ -106,6 +107,8 @@ pub enum MailRequest {
 // A window cannot supply a SyncKey or fetch an arbitrary item.
 #[derive(Clone, Default)]
 pub struct MailCursor {
+    pub hierarchy_key: Option<String>,
+    pub folders: std::sync::Arc<[MailFolder]>,
     pub recovered: Option<(String, recovery::Origin)>,
     // Search handles never grant access to Sync, MoveItems or meeting responses.
     pub search_hits: std::sync::Arc<std::collections::HashMap<String, search::SearchSource>>,
@@ -147,7 +150,7 @@ impl MailCursor {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct MailFolder {
     pub id: String,
     pub name: String,
@@ -307,6 +310,14 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Enter a different folder name of up to 255 characters.")]
+    FolderName,
+    #[error("A folder with this name already exists here.")]
+    FolderExists,
+    #[error("Exchange rejected this folder change. Refresh the folder list and check permissions.")]
+    FolderChanged,
+    #[error("Exchange did not confirm the change. Refresh the folder list before trying again.")]
+    FolderUnconfirmed,
     #[error("Check the Markdown. Only HTTP and HTTPS links are supported. Attach images as files.")]
     Formatting,
     #[error("Exchange cannot notify the organizer through ActiveSync 16. You can update only your calendar instead.")]
@@ -379,6 +390,10 @@ impl From<CalendarError> for MailError {
 impl UiText for MailError {
     fn code(&self) -> &'static str {
         match self {
+            Self::FolderName => "mail.folderName",
+            Self::FolderExists => "mail.folderExists",
+            Self::FolderChanged => "mail.folderChanged",
+            Self::FolderUnconfirmed => "mail.folderUnconfirmed",
             Self::Formatting => "mail.formatting",
             Self::FlagFailed => "mail.flagFailed",
             Self::Image => "mail.image",
@@ -413,6 +428,10 @@ impl UiText for MailError {
 impl MailError {
     pub fn ui_samples() -> Vec<Self> {
         vec![
+            Self::FolderName,
+            Self::FolderExists,
+            Self::FolderChanged,
+            Self::FolderUnconfirmed,
             Self::Formatting,
             Self::FlagFailed,
             Self::Image,

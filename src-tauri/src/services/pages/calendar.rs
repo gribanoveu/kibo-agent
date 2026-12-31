@@ -1,5 +1,6 @@
 //! Own the connection lifetime. Network work stages a private copy without
 //! holding the lock that serializes publication, disconnect and feature removal.
+mod folders;
 mod mail;
 mod inbox;
 pub mod scheduler;

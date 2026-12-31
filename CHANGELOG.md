@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-31 Create nested Exchange mail folders, rename user-created folders and confirm deletion from the folder menu.
 - 2026-12-31 Format Exchange messages with bold, italics, lists and links, then review the rendered email before sending.
 - 2026-12-31 Automatically save an encrypted local Exchange draft, including replies, forwards and attachments, and resume it after restarting Kibo.
 - 2026-12-31 Reply, forward and save attachments from Exchange search results and open the source folder to move a message.

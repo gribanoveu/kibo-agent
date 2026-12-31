@@ -331,6 +331,7 @@ impl Calendar {
             _ => {}
         }
         if matches!(request, MailRequest::Open { .. }) {
+            cursor.folders = batch.folders.clone().into();
             cursor.inbox = batch.folders.iter().any(|f| f.kind == 2 && f.id == cursor.folder);
             cursor.drafts = batch.folders.iter().find(|f| f.kind == 3).map(|f| f.id.clone());
             // Moving into Outbox could queue a delivery.

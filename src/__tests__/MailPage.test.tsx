@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import type { Invitation, InboxSnapshot, LocalDraft, MailRequest, MailSettings } from "../lib/pages/mail";
+import type { FolderEdit, Invitation, InboxSnapshot, LocalDraft, MailRequest, MailSettings } from "../lib/pages/mail";
 
 const defaults: MailSettings = { offline: false, background: false, notifications: false, readMode: "manual", period: "week", signature: "" };
 let settings = defaults;
@@ -11,6 +11,8 @@ let cacheReads = 0;
 let denied = false;
 type SearchRequest = { session: string; query: string; directory: boolean; offset: number };
 const searches: SearchRequest[] = [];
+const folderEdits: { session: string; edit: FolderEdit }[] = [];
+let customFolder: InboxSnapshot["folders"][number] | undefined;
 const saved: unknown[] = [];
 const submissions: unknown[] = [];
 const drafts: unknown[] = [];
@@ -47,6 +49,16 @@ const snapshot: InboxSnapshot = {
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest; settings: MailSettings }) => {
+    if (name === "mail_edit_folder") {
+      const request = args as unknown as { session: string; edit: FolderEdit };
+      folderEdits.push(request);
+      if (fail) throw { code: "mail.folderUnconfirmed" };
+      const { edit } = request;
+      customFolder = edit.kind === "delete" ? undefined : {
+        id: "custom", name: edit.name, parent: edit.kind === "create" ? edit.parent : customFolder!.parent, kind: 12,
+      };
+      return customFolder?.id ?? null;
+    }
     if (name === "mail_preview") {
       const { body } = args as unknown as { body: string };
       if (body !== "**Plan**") throw { code: "mail.formatting" };
@@ -139,6 +151,8 @@ mock.module("@tauri-apps/api/core", () => ({
       folders: [...snapshot.folders, { id: "drafts", kind: 3, name: "Drafts", parent: null }],
       messages: [{ id: "draft-1", editableDraft: true, subject: "Unfinished", recipient: "alex@org.com",
         cc: "cc@org.com", bcc: "private@org.com", text: "Draft body" }], removed: [] };
+    if (customFolder) return { ...snapshot, session: "folders-" + reads, folder: req.folder ?? "in",
+      folders: [...snapshot.folders, customFolder], removed: [] };
     if (req.folder === "trash") return { ...snapshot, folder: "trash", session: "trash-session", removed: [] };
     if (req.folder === "sent" && req.period === "all") {
       const row = { received: 123000, sender: "alex@org.com", subject: "Archive" };
@@ -179,6 +193,8 @@ afterEach(async () => {
   denied = false;
   saved.length = 0;
   searches.length = 0;
+  folderEdits.length = 0;
+  customFolder = undefined;
   submissions.length = 0;
   drafts.length = 0;
   replies.length = 0;
@@ -258,6 +274,61 @@ test("more merges changes and removals, full text stays with its message, switch
   fireEvent.click(screen.getByText("Last 7 days"));
   fireEvent.click(await screen.findByText("All time"));
   await waitFor(() => expect(requests.at(-1)).toEqual({ kind: "open", folder: "sent", period: "all" }));
+});
+
+async function manageFolders() {
+  fireEvent.click(screen.getByTitle("Folders"));
+  fireEvent.click(await screen.findByText("Manage folders"));
+}
+
+test("nested folder changes reopen confirmed destinations and deletion needs a separate confirmation", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  await manageFolders();
+  fireEvent.click(screen.getByTitle("Parent folder"));
+  fireEvent.click(await screen.findByRole("option", { name: "Inbox" }));
+  fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "  Plans  " } });
+  fireEvent.click(screen.getByRole("button", { name: "Create folder" }));
+  await screen.findByText("Inbox / Plans");
+  expect(folderEdits[0]).toEqual({ session: "test", edit: { kind: "create", parent: "in", name: "Plans" } });
+  expect(requests.at(-1)).toMatchObject({ kind: "open", folder: "custom" });
+
+  await manageFolders();
+  expect(screen.queryByLabelText("Delete Inbox")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Rename Inbox / Plans"));
+  fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "Projects" } });
+  fireEvent.click(screen.getByRole("button", { name: "Rename folder" }));
+  await screen.findByText("Inbox / Projects");
+  expect(folderEdits[1].edit).toEqual({ kind: "rename", id: "custom", name: "Projects" });
+
+  await manageFolders();
+  fireEvent.click(screen.getByLabelText("Delete Inbox / Projects"));
+  expect(screen.getByText(/messages and subfolders/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(folderEdits).toHaveLength(2);
+  await manageFolders();
+  fireEvent.click(screen.getByLabelText("Delete Inbox / Projects"));
+  fireEvent.click(screen.getByRole("button", { name: "Delete folder" }));
+  await screen.findByText("Folder deleted");
+  await waitFor(() => expect(requests.at(-1)).toMatchObject({ kind: "open", folder: null }));
+  expect(folderEdits[2].edit).toEqual({ kind: "delete", id: "custom" });
+});
+
+test("a lost folder response offers a refresh without replaying the change", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  await manageFolders();
+  fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "Projects" } });
+  fail = true;
+  fireEvent.click(screen.getByRole("button", { name: "Create folder" }));
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("button", { name: "Create folder" })).toBeNull();
+  fail = false;
+  fireEvent.click(screen.getByText("Refresh folder"));
+  await waitFor(() => expect(reads).toBe(2));
+  expect(folderEdits).toHaveLength(1);
 });
 
 test("only the chosen attachment is saved and only after a click", async () => {

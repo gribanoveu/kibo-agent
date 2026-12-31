@@ -1,5 +1,6 @@
 //! ActiveSync 14.1 read-only calendar adapter. A refresh updates a private snapshot.
 //! Only explicit mail actions change messages or submit mail.
+pub mod folders;
 pub mod outgoing;
 pub mod drafts;
 pub mod invitations;
