@@ -5,7 +5,7 @@ use super::{
 };
 use crate::domain::pages::{
     calendar::{Account, CalendarError},
-    mail::{Inbox, MailCursor, MailFolder, MailRequest, MailSource, Message, Period},
+    mail::{Inbox, MailChange as Change, MailCursor, MailFolder, MailRequest, MailSource, Message, Period},
 };
 use std::{collections::HashMap, sync::atomic::AtomicBool};
 
@@ -38,6 +38,7 @@ impl MailSource for ActiveSync {
                 collect_addresses(root.require(0x121d)?.require(0x1207)?, &mut batch.addresses);
                 Ok(batch)
             }
+            MailRequest::SetMany { ids, change, .. } => changes(cursor, ids, *change, send),
             MailRequest::SetRead { id, read, .. } => change(cursor, id, Change::Read(*read), send),
             MailRequest::SetFlag { id, flagged, .. } => {
                 change(cursor, id, Change::Flag(*flagged), send)
@@ -110,9 +111,33 @@ fn collect_addresses(node: &Node, addresses: &mut Vec<String>) {
     }
 }
 
-enum Change {
-    Read(bool),
-    Flag(bool),
+fn write_change(b: &mut Vec<u8>, id: &str, change: Change) -> Message {
+    b.push(0x48); // AirSync:Change
+    field(b, 0x0d, id);
+    b.extend([0x5d, 0, 2]); // ApplicationData / Email
+    let mut patch = Message {
+        id: id.into(),
+        ..Default::default()
+    };
+    match change {
+        Change::Read(read) => {
+            field(b, 0x15, if read { "1" } else { "0" });
+            patch.read = Some(read);
+        }
+        Change::Flag(flagged) => {
+            if flagged {
+                b.push(0x7a); // Email:Flag
+                field(b, 0x3b, "2");
+                field(b, 0x3d, "Follow up");
+                b.push(1);
+            } else {
+                b.push(0x3a); // Empty Flag clears follow-up.
+            }
+            patch.flagged = Some(flagged);
+        }
+    }
+    b.extend([1, 1, 0, 0]); // Close ApplicationData and Change, restore AirSync.
+    patch
 }
 
 fn change(
@@ -121,44 +146,42 @@ fn change(
     change: Change,
     send: impl FnOnce(&str, &[u8]) -> Result<Vec<u8>>,
 ) -> Result<Inbox> {
+    let key = cursor.key.clone();
+    let batch = changes(cursor, &[id.to_owned()], change, send)?;
+    if batch.messages.is_empty() {
+        cursor.key = key;
+        return Err(BAD);
+    }
+    Ok(batch)
+}
+
+fn changes(
+    cursor: &mut MailCursor,
+    ids: &[String],
+    change: Change,
+    send: impl FnOnce(&str, &[u8]) -> Result<Vec<u8>>,
+) -> Result<Inbox> {
     let mut b = HEADER.to_vec();
     b.extend([0x45, 0x5c, 0x4f]);
     field(&mut b, 0x0b, &cursor.key);
     field(&mut b, 0x12, &cursor.folder);
     field(&mut b, 0x13, "0"); // GetChanges off: preserve the pending page.
-    b.extend([0x56, 0x48]); // Commands / Change
-    field(&mut b, 0x0d, id);
-    b.extend([0x5d, 0, 2]); // ApplicationData / Email
-    let mut patch = Message {
-        id: id.into(),
-        ..Default::default()
-    };
-    match change {
-        Change::Read(read) => {
-            field(&mut b, 0x15, if read { "1" } else { "0" });
-            patch.read = Some(read);
-        }
-        Change::Flag(flagged) => {
-            if flagged {
-                b.push(0x7a); // Email:Flag
-                field(&mut b, 0x3b, "2");
-                field(&mut b, 0x3d, "Follow up");
-                b.push(1);
-            } else {
-                b.push(0x3a); // Empty Flag clears follow-up.
-            }
-            patch.flagged = Some(flagged);
-        }
-    }
-    b.extend([1; 6]);
+    b.push(0x56); // Commands
+    let mut messages: Vec<_> = ids.iter().map(|id| write_change(&mut b, id, change)).collect();
+    b.extend([1; 4]);
 
     let root = wbxml::decode(&send("Sync", &b)?)?;
     let c = collection(&root, &cursor.folder)?;
-    // Successful flag changes normally have no per-item response.
+    // Sync normally omits successful changes. Only explicit failures are excluded.
+    let mut seen = std::collections::HashSet::new();
     if let Some(responses) = c.get(6) {
         for item in &responses.children {
-            if item.tag != 8 || item.value(13)? != id || item.value(14)? != "1" {
+            let id = item.value(13)?;
+            if item.tag != 8 || !ids.iter().any(|sent| sent == id) || !seen.insert(id) {
                 return Err(BAD);
+            }
+            if item.value(14)? != "1" {
+                messages.retain(|message| message.id != id);
             }
         }
     }
@@ -169,7 +192,7 @@ fn change(
     }
     cursor.key = c.value(0x0b)?.to_owned();
     Ok(Inbox {
-        messages: vec![patch],
+        messages,
         ..Default::default()
     })
 }
@@ -449,6 +472,37 @@ pub(super) fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bulk_sync_restores_the_air_sync_page_and_keeps_only_successes() {
+        let mut cursor = MailCursor { folder: "box".into(), key: "a".into(), more: true, ..Default::default() };
+        let ids = ["one".into(), "two".into()];
+        let batch = changes(&mut cursor, &ids, Change::Flag(true), |_, bytes| {
+            let root = wbxml::decode(bytes)?;
+            let commands = root.require(0x1c)?.require(15)?.require(0x16)?;
+            assert_eq!(commands.children.len(), 2);
+            for (item, id) in commands.children.iter().zip(&ids) {
+                assert_eq!(item.tag, 8);
+                assert_eq!(item.value(13)?, id);
+                assert_eq!(item.require(0x1d)?.require(0x23a)?.value(0x23b)?, "2");
+            }
+            let mut b = HEADER.to_vec();
+            b.extend([0x45, 0x5c, 0x4f]);
+            field(&mut b, 11, "b");
+            field(&mut b, 18, "box");
+            field(&mut b, 14, "1");
+            b.extend([0x46, 0x48]);
+            field(&mut b, 13, "two");
+            field(&mut b, 14, "8");
+            b.extend([1; 5]);
+            Ok(b)
+        }).unwrap();
+        assert_eq!(batch.messages.len(), 1);
+        assert_eq!(batch.messages[0].id, "one");
+        assert_eq!(batch.messages[0].flagged, Some(true));
+        assert_eq!(cursor.key, "b");
+        assert!(cursor.more);
+    }
+
     #[test]
     fn drafts_require_complete_plain_text_and_preserve_bcc() {
         for (native, truncated, expected) in [("1","0",true),("2","0",false),("1","1",false)] {

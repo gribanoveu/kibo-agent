@@ -147,6 +147,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
   const mail = useMail(visible);
   const { selected, connected, pending, error, compose } = mail;
   const { locked, checked, moved, target, search } = mail;
+  const changingSelection = pending === "move" || pending === "setMany";
   const composeLabel = t(compose.draft ? "ui.mail.draft" : "ui.mail.compose");
   const folders = useMemo(() => folderOptions(mail.folders).map((folder) => {
     const Icon = folderIcon(folder.kind);
@@ -171,9 +172,9 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
         </button>
         <label className="mail-search">
           <Search size={14} />
-          <input disabled={pending === "move"} value={mail.query} onChange={(e) => mail.setQuery(e.target.value)}
+          <input disabled={changingSelection} value={mail.query} onChange={(e) => mail.setQuery(e.target.value)}
             aria-label={t("ui.mail.search")} placeholder={t("ui.mail.search")} />
-          {mail.query && <button type="button" className="iconbtn" aria-label={t("ui.mail.clear")} onClick={() => mail.setQuery("")}><X size={13} /></button>}
+          {mail.query && <button type="button" className="iconbtn" aria-label={t("ui.mail.clear")} disabled={changingSelection} onClick={() => mail.setQuery("")}><X size={13} /></button>}
         </label>
         {!search.active && <Dropdown below right label={periods.find((p) => p.value === mail.period)?.label}
           title={t("ui.mail.range")} options={periods} value={mail.period} locked={mail.cached || locked || !!checked}
@@ -236,6 +237,13 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
               title={t(checked ? "ui.mail.stopSelecting" : "ui.mail.select")} disabled={mail.cached || locked || (!checked && !mail.rows.length)}
               onClick={mail.selectMany}>{checked ? <X size={14} /> : <ListChecks size={15} />}</button>}
           </div>
+          {checked && <div className="mail-list-head">
+            <button type="button" className="btn btn-ghost" disabled={locked} onClick={mail.toggleAll}>
+              {t(checked.length ? "ui.mail.clearSelection" : mail.rows.length > 50 ? "ui.mail.first50" : "ui.mail.selectAll")}
+            </button>
+            <Dropdown below right label={t("ui.mail.mark")} value="" options={mail.marks}
+              locked={locked || !checked.length} onPick={mail.markMany} />
+          </div>}
           {search.available && !search.active && !checked && <button className="btn btn-ghost mail-refresh-inbox" type="button"
             disabled={locked} onClick={mail.searchAll}><Search size={13} />{t("ui.mail.searchAll")}</button>}
           {mail.inboxChanged && <button className="btn btn-ghost mail-refresh-inbox" type="button" disabled={locked || !!checked}

@@ -1,7 +1,7 @@
 //! Mail borrows the connection, never the calendar's SyncKey or scheduler.
 use super::{revoked, Calendar, State};
 use crate::domain::pages::mail::{
-    Inbox, MailCursor, MailError, MailRequest, MailSettings, MailSource,
+    Inbox, MailChange, MailCursor, MailError, MailRequest, MailSettings, MailSource,
 };
 use crate::domain::pages::{
     calendar::Account,
@@ -86,7 +86,7 @@ impl Calendar {
             MailRequest::Open { .. } if batch.folders.iter().any(|f| f.kind == 2 && f.id == batch.folder) => {
                 OfflineInbox::capture(device, batch, now)
             }
-            MailRequest::SetRead { .. } | MailRequest::SetFlag { .. } | MailRequest::Move { .. } => {
+            MailRequest::SetRead { .. } | MailRequest::SetFlag { .. } | MailRequest::SetMany { .. } | MailRequest::Move { .. } => {
                 let Some(mut copy) = self.store.load_mail()? else { return Ok(()) };
                 if copy.device != device || copy.folder != batch.folder {
                     return Ok(());
@@ -194,6 +194,12 @@ impl Calendar {
                     session: uuid::Uuid::new_v4().to_string(),
                     ..Default::default()
                 },
+                MailRequest::SetMany { session, ids, .. } => state
+                    .mail_cursor
+                    .as_ref()
+                    .filter(|c| &c.session == session && c.valid_selection(ids))
+                    .cloned()
+                    .ok_or(MailError::Detached)?,
                 MailRequest::Move {
                     session,
                     ids,
@@ -262,10 +268,10 @@ impl Calendar {
                     (MailRequest::Move { .. }, MailError::Protocol | MailError::Network) => {
                         MailError::MoveFailed
                     }
-                    (MailRequest::SetFlag { .. }, MailError::Protocol | MailError::Network) => {
+                    (MailRequest::SetFlag { .. } | MailRequest::SetMany { change: MailChange::Flag(_), .. }, MailError::Protocol | MailError::Network) => {
                         MailError::FlagFailed
                     }
-                    (MailRequest::SetRead { .. }, MailError::Protocol | MailError::Network) => {
+                    (MailRequest::SetRead { .. } | MailRequest::SetMany { change: MailChange::Read(_), .. }, MailError::Protocol | MailError::Network) => {
                         MailError::ReadStatus
                     }
                     (_, error) => error,
@@ -333,7 +339,8 @@ impl Calendar {
         batch.session.clone_from(&cursor.session);
         batch.folder.clone_from(&cursor.folder);
         batch.partial = cursor.more;
-        if matches!(request, MailRequest::SetRead { .. } | MailRequest::Move { .. }) {
+        if matches!(request, MailRequest::SetRead { .. } | MailRequest::Move { .. }
+            | MailRequest::SetMany { change: MailChange::Read(_), .. }) {
             state.watch.local_change(&cursor.folder, &batch);
             self.wake_inbox();
         }

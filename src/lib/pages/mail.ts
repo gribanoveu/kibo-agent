@@ -41,6 +41,7 @@ export type MailRequest =
   | { kind: "move"; session: string; ids: string[]; destination: string }
   | { kind: "addresses"; session: string }
   | { kind: "more"; session: string }
+  | { kind: "setMany"; session: string; ids: string[]; change: { read: boolean } | { flag: boolean } }
   | { kind: "setFlag"; session: string; id: string; flagged: boolean }
   | { kind: "setRead"; session: string; id: string; read: boolean }
   | { kind: "html"; session: string; id: string }

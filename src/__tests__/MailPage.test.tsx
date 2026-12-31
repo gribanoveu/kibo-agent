@@ -103,6 +103,11 @@ mock.module("@tauri-apps/api/core", () => ({
     }
     if (req.kind === "inline") return { image: { mediaType: "image/png", data: "YWJj", width: 1, height: 1 } };
     if (req.kind === "addresses") return { addresses: ["me@org.com"] };
+    if (req.kind === "setMany") {
+      const patch = "read" in req.change ? req.change : { flagged: req.change.flag };
+      const ids = fail ? req.ids.slice(0, 1) : req.ids;
+      return { ...snapshot, removed: [], messages: ids.map((id) => ({ id, ...patch })) };
+    }
     if (req.kind === "setFlag") {
       if (fail) throw { code: "mail.flagFailed" };
       return { ...snapshot, removed: [], messages: [{ id: req.id, flagged: req.flagged }] };
@@ -367,6 +372,35 @@ test("trash moves on confirmation, keeps a rejected message, and offers a way ba
   fireEvent.click(await screen.findByRole("option", { name: "Inbox" }));
   await screen.findByText("Moved to Inbox — 1 of 1");
   expect(requests.at(-1)).toEqual({ kind: "move", session: "trash-session", ids: ["1"], destination: "in" });
+});
+
+test("bulk marking skips unchanged mail and keeps only rejected rows selected for retry", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  async function mark(name: string) {
+    fireEvent.click(screen.getByText("Mark"));
+    fireEvent.click(await screen.findByRole("option", { name }));
+  }
+  fireEvent.click(screen.getByLabelText("Select messages"));
+  fireEvent.click(screen.getByText("Select all"));
+  await mark("Mark as read");
+  await waitFor(() => expect(screen.queryByRole("checkbox")).toBeNull());
+  expect(requests.at(-1)).toEqual({ kind: "setMany", session: "test", ids: ["1"], change: { read: true } });
+
+  fireEvent.click(screen.getByLabelText("Select messages"));
+  fireEvent.click(screen.getByText("Select all"));
+  fail = true;
+  await mark("Flag message");
+  await screen.findByRole("alert");
+  expect(requests.at(-1)).toEqual({ kind: "setMany", session: "test", ids: ["1", "2"], change: { flag: true } });
+  expect(screen.getByRole("checkbox", { name: /Planning/ }).getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByRole("checkbox", { name: /Invoice/ }).getAttribute("aria-checked")).toBe("true");
+  fail = false;
+  await mark("Flag message");
+  await waitFor(() => expect(screen.queryByRole("checkbox")).toBeNull());
+  expect(requests.at(-1)).toEqual({ kind: "setMany", session: "test", ids: ["2"], change: { flag: true } });
+  expect(screen.getAllByLabelText("Flagged")).toHaveLength(2);
 });
 
 test("a partial bulk move only removes confirmed messages and keeps the rest checked", async () => {

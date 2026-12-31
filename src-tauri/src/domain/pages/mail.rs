@@ -45,6 +45,13 @@ impl MailSettings {
     }
 }
 
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MailChange {
+    Read(bool),
+    Flag(bool),
+}
+
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum MailRequest {
@@ -62,6 +69,11 @@ pub enum MailRequest {
         session: String,
         ids: Vec<String>,
         destination: String,
+    },
+    SetMany {
+        session: String,
+        ids: Vec<String>,
+        change: MailChange,
     },
     SetFlag {
         session: String,
@@ -117,10 +129,13 @@ impl MailCursor {
     }
 
     pub fn can_move(&self, ids: &[String], destination: &str) -> bool {
+        self.destinations.contains(destination) && self.valid_selection(ids)
+    }
+
+    pub fn valid_selection(&self, ids: &[String]) -> bool {
         let mut unique = std::collections::HashSet::new();
         !ids.is_empty()
             && ids.len() <= 50
-            && self.destinations.contains(destination)
             && ids
                 .iter()
                 .all(|id| self.ids.contains(id) && unique.insert(id))

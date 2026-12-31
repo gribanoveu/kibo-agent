@@ -42,7 +42,7 @@ export function useMail(visible = true) {
     setError(undefined);
     setUnreachable(false);
     setPending(action.kind);
-    if (action.kind === "move") setMoved(undefined);
+    if (action.kind === "move" || action.kind === "setMany") setMoved(undefined);
     try {
       if (preview) {
         // A missing or unreadable local copy must never block a live refresh.
@@ -81,6 +81,12 @@ export function useMail(visible = true) {
         setFormatted(undefined);
         setPeriod(action.period);
         setSaved([]);
+      }
+      if (action.kind === "setMany") {
+        const updated = new Set(batch.messages.map((message) => message.id));
+        const failed = action.ids.filter((id) => !updated.has(id));
+        setChecked(failed.length ? failed : undefined);
+        if (failed.length) setError(t("ui.mail.bulkFailed", { n: failed.length, total: action.ids.length }));
       }
       if (action.kind === "move") {
         setMoved({ destination: action.destination, count: batch.removed.length, total: action.ids.length });
@@ -125,13 +131,13 @@ export function useMail(visible = true) {
   }, [connected, request]);
 
   useEffect(() => {
-    if (!selected && !checked) return;
+    if ((!selected && !checked) || pending === "setMany" || pending === "move") return;
     const close = (e: KeyboardEvent) => {
       if (matches(e, "close") && !e.defaultPrevented && !document.querySelector('[role="listbox"],[role="dialog"]')) { select(undefined); setChecked(undefined); }
     };
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);
-  }, [selected, checked]);
+  }, [selected, checked, pending]);
 
   useEffect(() => {
     if (cached && !settings.value?.offline) {
@@ -204,6 +210,24 @@ export function useMail(visible = true) {
       expanded, extended, error, inbox, period, request]);
 
   const ids = checked ?? (selected ? [selected] : []);
+  const selection = checked ? rows.filter((message) => checked.includes(message.id)) : [];
+  const marks = [
+    { value: "read", label: t("ui.mail.bulkRead"), change: { read: true } },
+    { value: "unread", label: t("ui.mail.bulkUnread"), change: { read: false } },
+    { value: "flag", label: t("ui.mail.flag"), change: { flag: true } },
+    { value: "unflag", label: t("ui.mail.unflag"), change: { flag: false } },
+  ].map(({ change, ...option }) => {
+    const ids = selection.filter((message) => change.read !== undefined
+      ? message.read !== change.read : !!message.flagged !== change.flag).map((message) => message.id);
+    return { ...option, change, ids, disabled: !ids.length };
+  });
+
+  function markMany(value: string) {
+    const mark = marks.find((item) => item.value === value);
+    if (!snapshot || cached || search.active || locked || !mark || mark.disabled) return;
+    void request({ kind: "setMany", session: snapshot.session, ids: mark.ids, change: mark.change });
+  }
+
   function move(destination: string) {
     if (search.active || !snapshot || locked || !ids.length || !destinations.some((f) => f.value === destination)) return;
     void request({ kind: "move", session: snapshot.session, destination, ids });
@@ -272,6 +296,8 @@ export function useMail(visible = true) {
     loadImage: (attachment: string) => {
       if (snapshot && selected && !pending) void request({ kind: "inline", session: snapshot.session, id: selected, attachment });
     },
+    marks, markMany,
+    toggleAll: () => setChecked(checked?.length ? [] : rows.slice(0, 50).map((message) => message.id)),
     checked, toggle, locked, destinations, trash, moved, target, move,
     dismissMove: () => setMoved(undefined),
     selectMany: () => { select(undefined); setChecked(checked ? undefined : []); },

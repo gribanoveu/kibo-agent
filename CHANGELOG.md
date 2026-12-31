@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-31 Mark up to 50 Exchange messages as read or unread and add or remove follow-up flags in one action.
 - 2026-12-31 Respond to Exchange meeting invitations from the inbox and choose whether to notify the organizer.
 - 2026-12-31 Save and edit plain text Exchange drafts on servers supporting ActiveSync 16.0 or 16.1.
 - 2026-12-31 Search all Exchange mail folders and choose recipients from the company directory while composing.
