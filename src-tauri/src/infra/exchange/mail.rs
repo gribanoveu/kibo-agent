@@ -21,7 +21,7 @@ impl MailSource for ActiveSync {
             return Err(CalendarError::Policy);
         }
         if matches!(request, MailRequest::Open { .. }) && cursor.drafts.as_ref() == Some(&cursor.folder) {
-            cursor.draft_version = super::drafts::version(account, cancel)?;
+            cursor.draft_version = super::version_16(account, cancel)?;
         }
         let post = versioned_transport(&account.credentials, &account.device, cancel, 8_388_608,
             cursor.draft_version.unwrap_or("14.1"))?;
@@ -411,6 +411,9 @@ pub(super) fn read(
                                 }
                             } else {
                                 update(message, data)?;
+                                if op.tag == 7 {
+                                    message.invitation = super::invitations::parse(data);
+                                }
                                 if cursor.draft_version.is_some() {
                                     message.bcc = data.get(0x1616).map(|n| n.text.clone());
                                     message.editable_draft = Some(

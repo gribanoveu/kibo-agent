@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-31 Respond to Exchange meeting invitations from the inbox and choose whether to notify the organizer.
 - 2026-12-31 Save and edit plain text Exchange drafts on servers supporting ActiveSync 16.0 or 16.1.
 - 2026-12-31 Search all Exchange mail folders and choose recipients from the company directory while composing.
 - 2026-12-31 Read and search up to 100 recent Exchange inbox messages offline with optional encrypted local storage.

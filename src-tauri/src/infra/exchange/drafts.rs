@@ -1,50 +1,11 @@
 //! Draft-only ActiveSync 16.x Sync. Never include Email2:Send, even for
 //! an existing message. Delivery is a separate, reviewed operation.
-use super::{client, collection, field, versioned_transport, wbxml, HEADER};
+use super::{collection, field, versioned_transport, wbxml, HEADER};
 use crate::domain::pages::{
     calendar::{Account, CalendarError},
     mail::{outgoing::ServerDraft, MailCursor, MailError},
 };
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-
-fn supported(versions: &str) -> Option<&'static str> {
-    ["16.1", "16.0"]
-        .into_iter()
-        .find(|v| versions.split(',').any(|value| value.trim() == *v))
-}
-
-pub(super) fn version(
-    account: &Account,
-    cancel: &AtomicBool,
-) -> Result<Option<&'static str>, CalendarError> {
-    if cancel.load(Ordering::Acquire) {
-        return Err(CalendarError::Detached);
-    }
-    let login = &account.credentials;
-    let (agent, _, auth) = client(login)?;
-    let url = format!("https://{}/Microsoft-Server-ActiveSync", login.server);
-    let response = agent
-        .options(&url)
-        .header("User-Agent", "Kibo/0.1")
-        .header("Authorization", auth.as_str())
-        .config()
-        .timeout_global(Some(Duration::from_secs(15)))
-        .build()
-        .call()
-        .map_err(|_| CalendarError::Network)?;
-    match response.status().as_u16() {
-        200 => Ok(response
-            .headers()
-            .get("MS-ASProtocolVersions")
-            .and_then(|v| v.to_str().ok())
-            .and_then(supported)),
-        401 => Err(CalendarError::Auth),
-        403 => Err(CalendarError::Denied),
-        500..=599 => Err(CalendarError::Network),
-        _ => Ok(None),
-    }
-}
+use std::sync::atomic::AtomicBool;
 
 fn write(folder: &str, key: &str, draft: &ServerDraft) -> Vec<u8> {
     let mut b = HEADER.to_vec();
@@ -113,7 +74,7 @@ pub fn save(
     let protocol = if current {
         cursor.draft_version
     } else {
-        version(account, cancel)?
+        super::version_16(account, cancel)?
     }
     .ok_or(MailError::DraftVersion)?;
     let post = versioned_transport(
@@ -160,9 +121,9 @@ mod tests {
 
     #[test]
     fn only_draft_capable_versions_and_no_send_tag() {
-        assert_eq!(supported("12.0,14.1"), None);
-        assert_eq!(supported("14.1, 16.0,16.1"), Some("16.1"));
-        assert_eq!(supported("16.0"), Some("16.0"));
+        assert_eq!(super::super::supported("12.0,14.1"), None);
+        assert_eq!(super::super::supported("14.1, 16.0,16.1"), Some("16.1"));
+        assert_eq!(super::super::supported("16.0"), Some("16.0"));
         let mut d = draft();
         for id in [None, Some("m".to_owned())] {
             d.id = id;

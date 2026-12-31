@@ -2,7 +2,7 @@ import { Fragment, useMemo } from "react";
 import { useMail } from "../../../hooks/pages/useMail";
 import { attachmentSize, folderOptions, senderParts, type MailMessage, type Period } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { ArrowLeft, ChevronDown, ChevronRight, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, ListChecks, Square, Star, Inbox, RefreshCw, Settings2, Search, Send, Trash2, X } from "../../icons";
+import { CalendarDays, ArrowLeft, ChevronDown, ChevronRight, MessagesSquare, CircleCheck, CircleDot, PencilLine, Download, FilePen, FileText, Folder, FolderInput, ListChecks, Square, Star, Inbox, RefreshCw, Settings2, Search, Send, Trash2, X } from "../../icons";
 import type { PageContext } from "../../pages";
 import { Dropdown } from "../../ui/Dropdown";
 import { InfoTip } from "../../ui/InfoTip";
@@ -11,6 +11,7 @@ import { recipients, type Person } from "../../../lib/pages/mailCompose";
 import { Recipients } from "./Recipients";
 import { MailSettingsDialog } from "./MailSettingsDialog";
 import { MailHtml } from "./MailHtml";
+import { MailInvitation } from "./MailInvitation";
 import { MailCompose } from "./MailCompose";
 import "./MailPage.css";
 
@@ -31,6 +32,7 @@ function MessageRow({ message, mail, date }: { message: MailMessage; mail: Mail;
       {!message.read && <span className="mail-dot" role="img" aria-label={t("ui.mail.unreadMessage")} />}
       <span className="mail-sender" title={sender?.address || sender?.name}>{sender?.name || t("ui.mail.noSender")}</span>
       <span className="mail-row-meta">
+        {message.invitation && <span role="img" aria-label={t("ui.mail.meeting")}><CalendarDays size={13} /></span>}
         {message.flagged && <span className="mail-flag" role="img" aria-label={t("ui.mail.flagged")}><Star size={13} /></span>}
         {message.attachments?.some((file) => !file.contentId) && <span role="img" aria-label={t("ui.mail.attachments")}><FileText size={13} /></span>}
         {message.received !== null && <time>{date.format(message.received)}</time>}
@@ -95,6 +97,8 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
         </div>
         {message.received !== null && <time>{new Date(message.received).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</time>}
       </div>
+      {mail.liveInbox && message.invitation && <MailInvitation invitation={message.invitation}
+        title={title} meeting={mail.meeting} disabled={disabled} />}
       <Recipients field="to" people={to} reply={reply} />
       <Recipients field="cc" people={cc} reply={reply} />
       {mail.inDrafts && <Recipients field="bcc" people={recipients(message.bcc)} />}

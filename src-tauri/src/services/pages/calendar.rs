@@ -20,6 +20,7 @@ use std::time::Duration;
 struct State {
     enabled: bool,
     synced: bool,
+    refresh_after_sync: bool,
     snapshot: Option<(String, Arc<Cache>)>,
     active: Option<Arc<AtomicBool>>,
     mail_search: Option<Arc<AtomicBool>>,
@@ -400,6 +401,10 @@ impl Calendar {
             ));
             Ok(())
         });
+        // An RSVP can arrive after this sync already read the calendar.
+        if std::mem::take(&mut state.refresh_after_sync) {
+            state.next = 0;
+        }
         // A failed manual retry (e.g. offline after a rejected login) is
         // not evidence that access returned. Only a committed sync is.
         if revoked(result.err()) || result == Err(Error::Store) {
@@ -608,6 +613,37 @@ mod tests {
         });
         assert!(matches!(result,Err(MailError::Detached)));
         assert!(c.lock().mail_cursor.is_none());
+    }
+
+    #[test]
+    fn replies_require_a_live_inbox_invitation_and_never_repeat_an_uncertain_response() {
+        use crate::domain::pages::mail::{Attendance, MailError, MeetingReply};
+        let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
+        c.connect(login(), true).unwrap();
+        let mut cursor = MailCursor { folder: "in".into(), session: "s".into(), inbox: true, ..Default::default() };
+        cursor.ids.extend(["m".into(), "other".into(), "silent".into()]);
+        cursor.invitations.insert("m".into(), true);
+        cursor.invitations.insert("silent".into(), false);
+        c.lock().mail_cursor = Some(cursor);
+        let reply = |id: &str, notify| MeetingReply {
+            session: "s".into(), id: id.into(), attendance: Attendance::Accept, notify,
+        };
+        assert!(c.respond_to_invitation(false, reply("m",true), |_,_,_,_| panic!()).is_err());
+        for id in ["other","silent","missing"] {
+            assert!(c.respond_to_invitation(true, reply(id,true), |_,_,_,_| panic!()).is_err());
+        }
+        let r = c.respond_to_invitation(true, reply("m",true), |_,_,_,_| Err(MailError::NotifyUnavailable));
+        assert!(matches!(r,Err(MailError::NotifyUnavailable)));
+        c.respond_to_invitation(true, reply("m",false), |_,_,folder,answer| {
+            assert_eq!(folder,"in");
+            assert!(!answer.notify);
+            assert!(c.respond_to_invitation(true, reply("m",false), |_,_,_,_| panic!()).is_err());
+            Ok(())
+        }).unwrap();
+        assert!(c.respond_to_invitation(true, reply("m",false), |_,_,_,_| panic!()).is_err());
+        let r = c.respond_to_invitation(true, reply("silent",false), |_,_,_,_| Err(MailError::ReplyUnconfirmed));
+        assert!(matches!(r,Err(MailError::ReplyUnconfirmed)));
+        assert!(c.respond_to_invitation(true, reply("silent",false), |_,_,_,_| panic!()).is_err());
     }
 
     struct MailReader;

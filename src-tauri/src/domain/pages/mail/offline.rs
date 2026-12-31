@@ -22,6 +22,7 @@ impl OfflineInbox {
         copy.messages.truncate(100);
         for m in &mut copy.messages {
             m.attachments = None;
+            m.invitation = None;
         }
         copy
     }

@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import type { InboxSnapshot, MailRequest, MailSettings } from "../lib/pages/mail";
+import type { Invitation, InboxSnapshot, MailRequest, MailSettings } from "../lib/pages/mail";
 
 const defaults: MailSettings = { offline: false, background: false, notifications: false, readMode: "manual", period: "week", signature: "" };
 let settings = defaults;
@@ -14,6 +14,11 @@ const searches: SearchRequest[] = [];
 const saved: unknown[] = [];
 const submissions: unknown[] = [];
 const drafts: unknown[] = [];
+const replies: unknown[] = [];
+const invite: Invitation = { start: 1800000000000, end: 1800003600000, organizer: "Alex <alex@org.com>",
+  location: "Room 41", allDay: false, responseRequested: true, occurrence: false, series: false };
+let invitation: Invitation | undefined;
+let replyFailure = "";
 let serverDraft = false;
 const requests: MailRequest[] = [];
 let fail = false;
@@ -41,6 +46,11 @@ const snapshot: InboxSnapshot = {
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest; settings: MailSettings }) => {
+    if (name === "mail_respond") {
+      replies.push(args.request);
+      if (replyFailure) throw { code: replyFailure };
+      return;
+    }
     if (name === "mail_search") {
       const search = args.request as unknown as SearchRequest;
       searches.push(search);
@@ -107,6 +117,7 @@ mock.module("@tauri-apps/api/core", () => ({
       { ...snapshot.messages[0], conversation: "abc" }, { ...snapshot.messages[1], conversation: "abc" },
       { ...snapshot.messages[1], id: "other", subject: "Planning" },
     ] };
+    if (invitation) return { ...snapshot, removed: [], messages: [{ ...snapshot.messages[0], invitation }, snapshot.messages[1]] };
     if (serverDraft) return { ...snapshot, session: "drafts-" + reads, folder: "drafts",
       folders: [...snapshot.folders, { id: "drafts", kind: 3, name: "Drafts", parent: null }],
       messages: [{ id: "draft-1", editableDraft: true, subject: "Unfinished", recipient: "alex@org.com",
@@ -144,6 +155,9 @@ afterEach(() => {
   searches.length = 0;
   submissions.length = 0;
   drafts.length = 0;
+  replies.length = 0;
+  invitation = undefined;
+  replyFailure = "";
   serverDraft = false;
   requests.length = 0;
   fail = false;
@@ -768,4 +782,69 @@ test("reply and forward drafts cannot silently lose their server source", async 
   fireEvent.click(await screen.findByText("Planning"));
   fireEvent.click(screen.getByText("Reply"));
   expect(screen.queryByText("Save to Exchange")).toBeNull();
+});
+
+test("meeting responses require confirmation and the organizer is notified only when selected", async () => {
+  connected = true;
+  invitation = { ...invite, series: true };
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  expect(screen.getByText("Room 41")).toBeTruthy();
+  expect(screen.getByText("This response applies to the whole series")).toBeTruthy();
+  fireEvent.click(screen.getByText("Decline"));
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(replies).toHaveLength(0);
+  fireEvent.click(screen.getByText("Accept"));
+  fireEvent.click(screen.getByText("Send response"));
+  await screen.findByText(/Meeting accepted/);
+  expect(replies).toEqual([{ session: "test", id: "1", attendance: "accept", notify: true }]);
+  fireEvent.click(screen.getByText("Invoice"));
+  fireEvent.change(screen.getByLabelText("Search loaded messages"), { target: { value: "Plan" } });
+  fireEvent.click(screen.getByText("Search all Exchange folders"));
+  await screen.findByText("Archive");
+  fireEvent.click(screen.getByLabelText("Back to loaded messages"));
+  fireEvent.click(screen.getByText("Planning"));
+  expect(screen.getByText(/Meeting accepted/)).toBeTruthy();
+  expect(screen.queryByText("Accept")).toBeNull();
+  expect(submissions).toHaveLength(0);
+});
+
+test("no silent fallback if the server cannot send the response", async () => {
+  connected = true;
+  invitation = invite;
+  replyFailure = "mail.notifyUnavailable";
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fireEvent.click(screen.getByText("Tentative"));
+  fireEvent.click(screen.getByText("Send response"));
+  await screen.findByRole("alert");
+  expect(replies).toHaveLength(1);
+  fireEvent.click(screen.getByRole("switch", { name: "Notify organizer" }));
+  replyFailure = "";
+  fireEvent.click(screen.getByText("Update calendar"));
+  await screen.findByText(/Tentatively accepted/);
+  expect(replies[1]).toEqual({ session: "test", id: "1", attendance: "tentative", notify: false });
+});
+
+test("an uncertain calendar-only decline cannot be sent twice before refresh", async () => {
+  connected = true;
+  invitation = { ...invite, responseRequested: false };
+  replyFailure = "mail.replyUnconfirmed";
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fireEvent.click(screen.getByText("Decline"));
+  expect(screen.queryByText("Send response")).toBeNull();
+  fireEvent.click(screen.getByText("Update calendar"));
+  await screen.findByRole("alert");
+  expect(screen.queryByText("Decline")).toBeNull();
+  expect(replies).toEqual([{ session: "test", id: "1", attendance: "decline", notify: false }]);
+});
+
+test("a single occurrence cannot accidentally answer for the entire series", async () => {
+  connected = true;
+  invitation = { ...invite, occurrence: true };
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  expect(screen.getByText("Respond to this occurrence in your Exchange calendar.")).toBeTruthy();
+  expect(screen.queryByText("Accept")).toBeNull();
 });

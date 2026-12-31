@@ -4,6 +4,7 @@ import { mailThreads, folderOptions, mailCached, mailInbox, mailSaveAttachment, 
 import { errorText, isUiError, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
 import { useMailboxSearch } from "./useMailSearch";
+import { useMeetingReply } from "./useMeetingReply";
 import { useMailCompose } from "./useMailCompose";
 import { useMailReadTimer, useMailSettings } from "./useMailSettings";
 
@@ -156,6 +157,9 @@ export function useMail(visible = true) {
   const reader = current ?? (!search.active && connected && unread && selected && autoRead.marked === selected
     ? snapshot?.messages.find((m) => m.id === selected) : undefined);
 
+  const inbox = snapshot?.folders.find((f) => f.kind === 2)?.id;
+  const liveInbox = !!inbox && inbox === snapshot?.folder && !cached && !search.active;
+  const meeting = useMeetingReply(connected && !cached ? snapshot?.session : undefined, liveInbox ? reader : undefined);
   const threads = useMemo(() => mailThreads(rows, !checked), [rows, checked]);
   function toggleThread(key: string) {
     setExpanded((before) => {
@@ -170,7 +174,7 @@ export function useMail(visible = true) {
     .filter((f) => f.value !== snapshot?.folder && f.kind !== 6), [snapshot?.folder, snapshot?.folders]);
   const trash = destinations.find((f) => f.kind === 4);
   const target = destinations.find((f) => f.value === moved?.destination);
-  const locked = !!pending || !!compose.draft || compose.busy;
+  const locked = meeting.busy || !!pending || !!compose.draft || compose.busy;
   const drafts = snapshot?.folders.find((f) => f.kind === 3)?.id;
   const inDrafts = !!drafts && drafts === snapshot?.folder;
   useEffect(() => {
@@ -178,7 +182,6 @@ export function useMail(visible = true) {
       void request({ kind: "open", folder: drafts, period });
     }
   }, [compose.savedDraft, inDrafts, drafts, period, request]);
-  const inbox = snapshot?.folders.find((f) => f.kind === 2)?.id;
   const watching = !!settings.value?.background && !!inbox && inbox === snapshot?.folder;
   useEffect(() => {
     setInboxChanged(false);
@@ -256,7 +259,7 @@ export function useMail(visible = true) {
   }
 
   return {
-    drafts, inDrafts: inDrafts && !search.active, search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
+    meeting, liveInbox, drafts, inDrafts: inDrafts && !search.active, search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
     cached, unreachable: cached && unreachable, cachedAt: snapshot?.cachedAt, cacheFailed: snapshot?.cacheFailed,
     canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.draft,
     inboxChanged: inboxChanged && !search.active, settings, compose, canCompose: !search.active && !!snapshot && !cached && !pending && !compose.busy && !checked,

@@ -294,6 +294,7 @@ impl Calendar {
         }
         let mut batch = result?;
         if matches!(request, MailRequest::Open { .. }) {
+            cursor.inbox = batch.folders.iter().any(|f| f.kind == 2 && f.id == cursor.folder);
             cursor.drafts = batch.folders.iter().find(|f| f.kind == 3).map(|f| f.id.clone());
             // Moving into Outbox could queue a delivery.
             cursor.destinations = batch
@@ -307,8 +308,17 @@ impl Calendar {
             cursor.ids.remove(id);
             cursor.attachments.remove(id);
             cursor.editable_drafts.remove(id);
+            cursor.invitations.remove(id);
         }
-        for message in &batch.messages {
+        for message in &mut batch.messages {
+            if !cursor.inbox {
+                message.invitation = None;
+            }
+            if let Some(invite) = &message.invitation {
+                if !invite.occurrence && cursor.ids.contains(&message.id) {
+                    cursor.invitations.insert(message.id.clone(), invite.response_requested);
+                }
+            }
             if let Some(editable) = message.editable_draft {
                 if editable && cursor.draft_version.is_some() && cursor.drafts.as_ref() == Some(&cursor.folder) {
                     cursor.editable_drafts.insert(message.id.clone());
@@ -577,5 +587,65 @@ impl Calendar {
         result?;
         state.mail_cursor = Some(cursor);
         Ok(())
+    }
+}
+
+use crate::domain::pages::mail::MeetingReply;
+
+impl Calendar {
+    pub fn respond_to_invitation(
+        &self,
+        enabled: bool,
+        reply: MeetingReply,
+        respond: impl FnOnce(&Account, &AtomicBool, &str, &MeetingReply) -> Result<(), MailError>,
+    ) -> Result<(), MailError> {
+        if !enabled {
+            return Err(MailError::Disabled);
+        }
+        let token = Arc::new(AtomicBool::new(false));
+        let (device, folder) = {
+            let mut state = self.lock();
+            if revoked(state.issue) {
+                return Err(MailError::Access);
+            }
+            let device = state.snapshot.as_ref().ok_or(MailError::Detached)?.0.clone();
+            let cursor = state.mail_cursor.as_ref()
+                .filter(|c| c.session == reply.session && c.inbox && c.ids.contains(&reply.id))
+                .ok_or(MailError::Invitation)?;
+            let requested = cursor.invitations.get(&reply.id).ok_or(MailError::Invitation)?;
+            if (reply.notify && !requested) || state.mail_request.is_some() {
+                return Err(MailError::Invitation);
+            }
+            let folder = cursor.folder.clone();
+            state.mail_request = Some(token.clone());
+            (device, folder)
+        };
+        let result = (|| {
+            let account = self.store.load()?.ok_or(MailError::Detached)?;
+            if account.device != device || token.load(Ordering::Acquire) {
+                return Err(MailError::Detached);
+            }
+            respond(&account, &token, &folder, &reply)
+        })();
+        let mut state = self.lock();
+        if token.load(Ordering::Acquire) {
+            return Err(MailError::Detached);
+        }
+        state.mail_request = None;
+        // A timeout may happen after Exchange already processed the reply.
+        // Require a fresh sync before another attempt in that case.
+        if matches!(result, Ok(()) | Err(MailError::ReplyUnconfirmed | MailError::Invitation)) {
+            if let Some(cursor) = &mut state.mail_cursor {
+                cursor.invitations.remove(&reply.id);
+            }
+            if state.active.is_some() {
+                state.refresh_after_sync = true;
+            } else {
+                state.next = 0;
+            }
+            drop(state);
+            let _ = self.wake.try_send(());
+        }
+        result
     }
 }

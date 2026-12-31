@@ -2,6 +2,7 @@
 //! Only explicit mail actions change messages or submit mail.
 pub mod outgoing;
 pub mod drafts;
+pub mod invitations;
 pub mod attachment;
 mod items;
 mod mail;
@@ -51,6 +52,44 @@ fn client(login: &crate::domain::pages::calendar::Login) -> Result<(ureq::Agent,
         .build()
         .into();
     Ok((agent, user, auth))
+}
+
+fn supported(versions: &str) -> Option<&'static str> {
+    ["16.1", "16.0"]
+        .into_iter()
+        .find(|v| versions.split(',').any(|value| value.trim() == *v))
+}
+
+fn version_16(
+    account: &Account,
+    cancel: &AtomicBool,
+) -> Result<Option<&'static str>> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(CalendarError::Detached);
+    }
+    let login = &account.credentials;
+    let (agent, _, auth) = client(login)?;
+    let url = format!("https://{}/Microsoft-Server-ActiveSync", login.server);
+    let response = agent
+        .options(&url)
+        .header("User-Agent", "Kibo/0.1")
+        .header("Authorization", auth.as_str())
+        .config()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .build()
+        .call()
+        .map_err(|_| CalendarError::Network)?;
+    match response.status().as_u16() {
+        200 => Ok(response
+            .headers()
+            .get("MS-ASProtocolVersions")
+            .and_then(|v| v.to_str().ok())
+            .and_then(supported)),
+        401 => Err(CalendarError::Auth),
+        403 => Err(CalendarError::Denied),
+        500..=599 => Err(CalendarError::Network),
+        _ => Ok(None),
+    }
 }
 
 fn versioned_transport<'a>(

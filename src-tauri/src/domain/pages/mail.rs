@@ -92,6 +92,8 @@ pub enum MailRequest {
 // A window cannot supply a SyncKey or fetch an arbitrary item.
 #[derive(Clone, Default)]
 pub struct MailCursor {
+    pub inbox: bool,
+    pub invitations: std::collections::HashMap<String, bool>,
     pub drafts: Option<String>,
     pub draft_version: Option<&'static str>,
     pub editable_drafts: std::collections::HashSet<String>,
@@ -204,9 +206,40 @@ impl Attachment {
     }
 }
 
+#[derive(Clone, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Invitation {
+    pub start: i64,
+    pub end: i64,
+    pub organizer: String,
+    pub location: String,
+    pub series: bool,
+    pub all_day: bool,
+    pub response_requested: bool,
+    pub occurrence: bool,
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Attendance {
+    Accept,
+    Tentative,
+    Decline,
+}
+
+#[derive(serde::Deserialize)]
+pub struct MeetingReply {
+    pub session: String,
+    pub id: String,
+    pub attendance: Attendance,
+    pub notify: bool,
+}
+
 // A Sync Change may contain only a read flag. Omitted fields keep their values.
 #[derive(Default, Clone, Serialize, serde::Deserialize)]
 pub struct Message {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invitation: Option<Invitation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bcc: Option<String>,
     #[serde(rename = "editableDraft", skip_serializing_if = "Option::is_none")]
@@ -250,6 +283,12 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Exchange cannot notify the organizer through ActiveSync 16. You can update only your calendar instead.")]
+    NotifyUnavailable,
+    #[error("The invitation is no longer available. Refresh your inbox.")]
+    Invitation,
+    #[error("Exchange did not confirm your response. Check your calendar and refresh the inbox before trying again.")]
+    ReplyUnconfirmed,
     #[error("Saving drafts requires a server with ActiveSync 16.0 or 16.1.")]
     DraftVersion,
     #[error("Exchange did not confirm the save. Check Drafts before trying again.")]
@@ -316,6 +355,9 @@ impl UiText for MailError {
         match self {
             Self::FlagFailed => "mail.flagFailed",
             Self::Image => "mail.image",
+            Self::NotifyUnavailable => "mail.notifyUnavailable",
+            Self::Invitation => "mail.invitation",
+            Self::ReplyUnconfirmed => "mail.replyUnconfirmed",
             Self::DraftVersion => "mail.draftVersion",
             Self::DraftUnconfirmed => "mail.draftUnconfirmed",
             Self::DraftConflict => "mail.draftConflict",
@@ -346,6 +388,9 @@ impl MailError {
         vec![
             Self::FlagFailed,
             Self::Image,
+            Self::NotifyUnavailable,
+            Self::Invitation,
+            Self::ReplyUnconfirmed,
             Self::DraftVersion,
             Self::DraftUnconfirmed,
             Self::DraftConflict,

@@ -138,3 +138,19 @@ pub async fn mail_save_draft(
     })
     .await
 }
+
+#[tauri::command]
+pub async fn mail_respond(
+    calendar: State<'_, Arc<Calendar>>,
+    request: crate::domain::pages::mail::MeetingReply,
+) -> Result<(), UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || {
+        calendar.respond_to_invitation(
+            features::enabled().is_on(Feature::Mail),
+            request,
+            crate::infra::exchange::invitations::respond,
+        )
+    })
+    .await
+}

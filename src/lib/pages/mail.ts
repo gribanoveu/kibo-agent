@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 
 export type MailMessage = {
+  invitation?: Invitation;
   id: string;
   conversation?: string;
   sender: string;
@@ -149,3 +150,17 @@ export type MailHits = {
 
 export const mailSearch = (session: string, query: string, directory: boolean, offset = 0) =>
   invoke<MailHits>("mail_search", { request: { session, query, directory, offset } });
+
+export type Invitation = {
+  start: number;
+  end: number;
+  organizer: string;
+  location: string;
+  series: boolean;
+  allDay: boolean;
+  occurrence: boolean;
+  responseRequested: boolean;
+};
+export type Attendance = "accept" | "tentative" | "decline";
+export type MeetingReply = { session: string; id: string; attendance: Attendance; notify: boolean };
+export const mailRespond = (request: MeetingReply) => invoke<void>("mail_respond", { request });
