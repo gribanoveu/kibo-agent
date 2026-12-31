@@ -1,5 +1,6 @@
 //! Only text and display metadata reach the window. No Exchange cursor or credentials.
 pub mod outgoing;
+pub mod offline;
 use super::calendar::{Account, CalendarError};
 use crate::domain::ui::ui_text::UiText;
 use serde::Serialize;
@@ -26,6 +27,7 @@ pub enum ReadMode {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MailSettings {
+    pub offline: bool,
     pub background: bool,
     pub notifications: bool,
     pub read_mode: ReadMode,
@@ -129,6 +131,10 @@ pub struct MailFolder {
 
 #[derive(Default, Serialize)]
 pub struct Inbox {
+    #[serde(rename = "cachedAt", skip_serializing_if = "Option::is_none")]
+    pub cached_at: Option<i64>,
+    #[serde(rename = "cacheFailed")]
+    pub cache_failed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub html: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -146,7 +152,7 @@ pub struct Inbox {
 
 pub const MAX_ATTACHMENT: usize = 25 * 1024 * 1024;
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, serde::Deserialize)]
 pub struct Attachment {
     pub id: String,
     pub name: String,
@@ -195,7 +201,7 @@ impl Attachment {
 }
 
 // A Sync Change may contain only a read flag. Omitted fields keep their values.
-#[derive(Default, Serialize)]
+#[derive(Default, Clone, Serialize, serde::Deserialize)]
 pub struct Message {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,

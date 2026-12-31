@@ -18,7 +18,7 @@ export type MailMessage = {
   truncated: boolean;
 };
 
-export type InboxSnapshot = { session: string; folder: string; folders: MailFolder[]; messages: MailMessage[]; partial: boolean };
+export type InboxSnapshot = { cachedAt?: number; cacheFailed?: boolean; session: string; folder: string; folders: MailFolder[]; messages: MailMessage[]; partial: boolean };
 
 export type ReadMode = "manual" | "immediate" | "delayed";
 export type MailSignal = { changed: boolean; notify: boolean };
@@ -26,7 +26,7 @@ export const mailUnread = () => invoke<number | null>("mail_unread");
 export const onMailChanged = (changed: (signal: MailSignal) => void) =>
   listen<MailSignal>("mail:changed", (event) => changed(event.payload));
 
-export type MailSettings = { background: boolean; notifications: boolean; readMode: ReadMode; period: Period; signature: string };
+export type MailSettings = { offline: boolean; background: boolean; notifications: boolean; readMode: ReadMode; period: Period; signature: string };
 export const mailSettings = () => invoke<MailSettings | null>("mail_settings");
 export const saveMailSettings = (session: string, settings: MailSettings) =>
   invoke<void>("mail_settings_save", { session, settings });
@@ -52,6 +52,7 @@ export type MailBatch = Omit<InboxSnapshot, "messages"> & {
   image?: ImagePart;
 };
 
+export const mailCached = () => invoke<MailBatch | null>("mail_cached");
 export const mailInbox = (request: MailRequest) => invoke<MailBatch>("mail_inbox", { request });
 
 /** A Sync change can carry just one field, e.g. a read flag from the phone. */
@@ -64,6 +65,7 @@ export function mergeMail(previous: InboxSnapshot | undefined, batch: MailBatch)
     messages.set(patch.id, { ...base, ...patch });
   }
   return {
+    cachedAt: batch.cachedAt, cacheFailed: batch.cacheFailed,
     session: batch.session, folder: batch.folder, partial: batch.partial,
     folders: prior?.folders ?? batch.folders,
     messages: [...messages.values()].sort((a, b) => (b.received ?? 0) - (a.received ?? 0) || a.id.localeCompare(b.id)),

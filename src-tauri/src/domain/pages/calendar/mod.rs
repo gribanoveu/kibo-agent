@@ -273,6 +273,9 @@ impl Cache {
 pub type CalendarReader = Arc<dyn Fn(NaiveDate) -> Result<CalendarDay> + Send + Sync>;
 
 pub trait CalendarStore: Send + Sync {
+    fn load_mail(&self) -> Result<Option<super::mail::offline::OfflineInbox>>;
+    fn save_mail(&self, mail: &super::mail::offline::OfflineInbox) -> Result<()>;
+    fn clear_mail(&self) -> Result<()>;
     fn load(&self) -> Result<Option<Account>>;
     fn save(&self, account: &Account) -> Result<()>;
     fn clear(&self) -> Result<()>;

@@ -52,7 +52,7 @@ pub async fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -
     let dictation = app.state::<Arc<Dictation>>().inner().clone();
     #[cfg(target_os = "macos")]
     let tray_app = app.clone();
-    crate::commands::blocking(move || {
+    let applied = crate::commands::blocking(move || {
         if id == Feature::Mail.manifest().id {
             calendar.set_mail_enabled(on);
         }
@@ -76,9 +76,13 @@ pub async fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -
                 crate::tray::recording(&tray_app, false);
             }
         }
+        if !on && (id == Feature::Mail.manifest().id || id == Feature::MeetingNotes.manifest().id) {
+            calendar.clear_offline_mail()?;
+        }
         Ok::<_, UiError>(())
-    }).await?;
+    }).await;
     let _ = app.emit(FEATURES_EVENT, ());
+    applied?;
     Ok(features::list())
 }
 

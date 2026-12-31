@@ -29,6 +29,12 @@ pub async fn mail_settings_save(
 }
 
 #[tauri::command]
+pub async fn mail_cached(calendar: State<'_, Arc<Calendar>>) -> Result<Option<Inbox>, UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || calendar.mail_cached(features::enabled().is_on(Feature::Mail))).await
+}
+
+#[tauri::command]
 pub async fn mail_inbox(
     calendar: State<'_, Arc<Calendar>>,
     request: MailRequest,

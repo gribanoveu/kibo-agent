@@ -72,12 +72,12 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
         </button>
         <h2>{title}</h2>
         <button type="button" className="iconbtn mail-toggle-flag" title={flagAction} aria-label={flagAction}
-          aria-pressed={!!message.flagged} disabled={mail.compose.busy || !!mail.pending} onClick={() => mail.setFlag(!message.flagged)}>
+          aria-pressed={!!message.flagged} disabled={mail.cached || mail.compose.busy || !!mail.pending} onClick={() => mail.setFlag(!message.flagged)}>
           <Star size={15} />
         </button>
         <MoveActions mail={mail} />
         <button type="button" className="iconbtn" title={action} aria-label={action}
-          disabled={mail.compose.busy || !!mail.pending} onClick={() => mail.setRead(!message.read)}>
+          disabled={mail.cached || mail.compose.busy || !!mail.pending} onClick={() => mail.setRead(!message.read)}>
           {message.read ? <CircleDot size={16} /> : <CircleCheck size={16} />}
         </button>
       </div>
@@ -99,7 +99,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
         {(["reply", "replyAll", "forward"] as const).map((mode) =>
           <button type="button" className="btn btn-ghost" key={mode} disabled={disabled}
             onClick={() => void mail.compose.begin(mode, message)}>{t(`ui.mail.${mode}`)}</button>)}
-        <button type="button" className="btn btn-ghost" disabled={mail.compose.busy || !!mail.pending}
+        <button type="button" className="btn btn-ghost" disabled={mail.cached || mail.compose.busy || !!mail.pending}
           aria-pressed={!!mail.formatted} onClick={mail.toggleHtml}>
           {t(mail.pending === "html" ? "ui.mail.fetching" : mail.formatted ? "ui.mail.plain" : "ui.mail.html")}
         </button>
@@ -107,7 +107,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
       {!!files?.length && (
         <section className="mail-files" aria-label={t("ui.mail.attachments")}>
           {files.map((file) => (
-            <button type="button" className="mail-file" key={file.id} disabled={mail.compose.busy || !!mail.pending || file.oversized}
+            <button type="button" className="mail-file" key={file.id} disabled={mail.cached || mail.compose.busy || !!mail.pending || file.oversized}
               onClick={() => void mail.saveAttachment(file.id)} aria-label={t("ui.mail.save", { name: file.name })}
               title={file.oversized ? t("mail.tooLarge") : file.name}>
               <FileText size={16} />
@@ -121,7 +121,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
       )}
       {!mail.formatted && message.truncated && <div className="mail-truncated">
         <span>{t("ui.mail.truncated")}</span>
-        <button type="button" className="btn btn-ghost" disabled={mail.compose.busy || !!mail.pending} onClick={mail.full}>
+        <button type="button" className="btn btn-ghost" disabled={mail.cached || mail.compose.busy || !!mail.pending} onClick={mail.full}>
           {t(mail.pending === "body" ? "ui.mail.fetching" : "ui.mail.full")}
         </button>
       </div>}
@@ -166,12 +166,12 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
           {mail.query && <button type="button" className="iconbtn" aria-label={t("ui.mail.clear")} onClick={() => mail.setQuery("")}><X size={13} /></button>}
         </label>
         <Dropdown below right label={periods.find((p) => p.value === mail.period)?.label}
-          title={t("ui.mail.range")} options={periods} value={mail.period} locked={locked || !!checked}
+          title={t("ui.mail.range")} options={periods} value={mail.period} locked={mail.cached || locked || !!checked}
           onPick={(value) => mail.open(undefined, value as Period)} />
         <button type="button" className="iconbtn" title={t("ui.mail.refresh")} aria-label={t("ui.mail.refresh")}
           disabled={locked || !!checked} onClick={() => mail.open()}><RefreshCw size={15} /></button>
         <button type="button" className="iconbtn" title={t("ui.mail.settings")} aria-label={t("ui.mail.settings")}
-          disabled={!mail.canCompose || !!compose.draft} onClick={mail.settings.show}><Settings2 size={15} /></button>
+          disabled={!mail.canConfigure} onClick={mail.settings.show}><Settings2 size={15} /></button>
       </>}
     </div>
   );
@@ -187,6 +187,10 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
         <button type="button" className="btn btn-ghost" disabled={locked} onClick={() => mail.open(target.value)}>{t("ui.mail.openTarget")}</button>
         <button type="button" className="iconbtn" aria-label={t("ui.common.close")} onClick={mail.dismissMove}><X size={14} /></button>
       </div>}
+      {mail.cachedAt !== undefined && <p className="mail-note mail-cached" role={mail.unreachable ? "alert" : "status"}>
+        {t(mail.unreachable ? "ui.mail.offlineCopy" : "ui.mail.cached", { date: date.format(mail.cachedAt) })}
+      </p>}
+      {mail.cacheFailed && <p className="mail-error" role="alert">{t("ui.mail.cacheFailed")}</p>}
       {error && <p role="alert" className="mail-error">{error}</p>}
       {connected === null && !error && <p role="status" className="mail-note">{t("ui.mail.loading")}</p>}
       {connected === false && <PageEmpty icon={Inbox} action={
@@ -201,7 +205,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
             </> : <>
               <div className="mail-picker">
                 <Dropdown below label={<span>{active?.label ?? t("ui.mail.inbox")}</span>} title={t("ui.mail.folders")}
-                  options={folders} value={mail.folder ?? ""} locked={locked} onPick={(id) => mail.open(id)} />
+                  options={folders} value={mail.folder ?? ""} locked={mail.cached || locked} onPick={(id) => mail.open(id)} />
               </div>
               <button type="button" className="iconbtn" title={t("ui.mail.flaggedOnly")} aria-label={t("ui.mail.flaggedOnly")}
                 aria-pressed={mail.flaggedOnly} onClick={() => mail.setFlaggedOnly(!mail.flaggedOnly)}><Star size={14} /></button>
@@ -210,7 +214,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
               </button>
             </>}
             <button type="button" className="iconbtn" aria-label={t(checked ? "ui.mail.stopSelecting" : "ui.mail.select")}
-              title={t(checked ? "ui.mail.stopSelecting" : "ui.mail.select")} disabled={locked || (!checked && !mail.rows.length)}
+              title={t(checked ? "ui.mail.stopSelecting" : "ui.mail.select")} disabled={mail.cached || locked || (!checked && !mail.rows.length)}
               onClick={mail.selectMany}>{checked ? <X size={14} /> : <ListChecks size={15} />}</button>
           </div>
           {mail.inboxChanged && <button className="btn btn-ghost mail-refresh-inbox" type="button" disabled={locked || !!checked}

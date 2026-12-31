@@ -529,6 +529,7 @@ pub fn run() {
             commands::window::processes::processes_running,
             commands::window::processes::process_stop,
             commands::agents::agents::agents_list,
+            commands::pages::mail::mail_cached,
             commands::pages::mail::mail_inbox,
             commands::pages::mail::mail_save_attachment,
             commands::pages::mail::mail_unread,

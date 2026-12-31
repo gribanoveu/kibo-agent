@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mailHtml, type MailNode } from "../../lib/pages/mailHtml";
-import { mailThreads, folderOptions, mailInbox, mailSaveAttachment, onMailChanged, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
-import { errorText, t } from "../../lib/ui/i18n";
+import { mailThreads, folderOptions, mailCached, mailInbox, mailSaveAttachment, onMailChanged, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
+import { errorText, isUiError, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
 import { useMailCompose } from "./useMailCompose";
 import { useMailReadTimer, useMailSettings } from "./useMailSettings";
@@ -11,9 +11,13 @@ export function useMail(visible = true) {
   const [extended, setExtended] = useState(false);
   const [snapshot, setSnapshot] = useState<InboxSnapshot>();
   const settings = useMailSettings(snapshot?.session);
+  const cached = snapshot?.cachedAt !== undefined;
+  const offline = useRef(false);
+  offline.current = !!settings.value?.offline;
   const { connected } = settings;
   const initialPeriod = useRef<Period>("week");
   initialPeriod.current = settings.value?.period ?? "week";
+  const [unreachable, setUnreachable] = useState(false);
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState<MailRequest["kind"] | "attachment">();
   const [saving, setSaving] = useState<string>();
@@ -30,12 +34,19 @@ export function useMail(visible = true) {
   const compose = useMailCompose(connected ? snapshot?.session : undefined, settings.value?.signature);
   const generation = useRef(0);
 
-  const request = useCallback(async (action: MailRequest) => {
+  const request = useCallback(async (action: MailRequest, preview = false) => {
     const current = ++generation.current;
     setError(undefined);
+    setUnreachable(false);
     setPending(action.kind);
     if (action.kind === "move") setMoved(undefined);
     try {
+      if (preview) {
+        // A missing or unreadable local copy must never block a live refresh.
+        const copy = await mailCached().catch(() => null);
+        if (current !== generation.current) return;
+        if (copy && offline.current) setSnapshot(mergeMail(undefined, copy));
+      }
       const batch = await mailInbox(action);
       if (current !== generation.current) return;
       if (action.kind === "inline") {
@@ -77,6 +88,13 @@ export function useMail(visible = true) {
         (action.kind === "open" && !batch.messages.some((m) => m.id === id))) ? undefined : id);
     } catch (reason) {
       if (current !== generation.current) return;
+      if (isUiError(reason) && ["mail.access", "mail.detached", "mail.disabled", "mail.store"].includes(reason.code)) {
+        setChecked(undefined);
+        setSnapshot(undefined);
+        select(undefined);
+        setFormatted(undefined);
+      }
+      setUnreachable(isUiError(reason) && reason.code === "mail.network");
       setError(errorText(reason));
     } finally {
       if (current === generation.current) setPending(undefined);
@@ -84,7 +102,7 @@ export function useMail(visible = true) {
   }, []);
 
   useEffect(() => {
-    if (connected) void request({ kind: "open", folder: null, period: initialPeriod.current });
+    if (connected) void request({ kind: "open", folder: null, period: initialPeriod.current }, offline.current);
     else {
       setSnapshot(undefined);
       setExpanded(new Set());
@@ -112,6 +130,13 @@ export function useMail(visible = true) {
     return () => document.removeEventListener("keydown", close);
   }, [selected, checked]);
 
+  useEffect(() => {
+    if (cached && !settings.value?.offline) {
+      setSnapshot(undefined);
+      select(undefined);
+    }
+  }, [cached, settings.value?.offline]);
+
   const rows = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return snapshot?.messages.filter((message) =>
@@ -122,7 +147,7 @@ export function useMail(visible = true) {
 
   const current = connected ? rows.find((m) => m.id === selected) : undefined;
   const autoRead = useMailReadTimer(snapshot?.session, current?.id, settings.value?.readMode ?? "manual",
-    visible && !!current && !current.read && !pending && !compose.open && !compose.busy && !settings.draft, request);
+    visible && !cached && !!current && !current.read && !pending && !compose.open && !compose.busy && !settings.draft, request);
   // Automatic marking can remove a row under the unread filter. Keep the
   // reader open until the user finishes with that message.
   const reader = current ?? (connected && unread && selected && autoRead.marked === selected
@@ -173,7 +198,7 @@ export function useMail(visible = true) {
 
   function toggle(id: string) {
     if (!checked) {
-      if (selected !== id) autoRead.arm(rows.find((m) => m.id === id)?.read ? undefined : id);
+      if (!cached && selected !== id) autoRead.arm(rows.find((m) => m.id === id)?.read ? undefined : id);
       return select(id);
     }
     if (pending) return;
@@ -202,8 +227,8 @@ export function useMail(visible = true) {
     }
   }
 
-  function open(folder = snapshot?.folder ?? null, range = period) {
-    if (folder !== snapshot?.folder || range !== period) {
+  function open(folder = cached ? null : snapshot?.folder ?? null, range = period) {
+    if (!cached && (folder !== snapshot?.folder || range !== period)) {
       select(undefined);
       setQuery("");
       setUnread(false);
@@ -213,7 +238,9 @@ export function useMail(visible = true) {
   }
 
   return {
-    inboxChanged, settings, compose, canCompose: !!snapshot && !pending && !compose.busy && !checked,
+    cached, unreachable: cached && unreachable, cachedAt: snapshot?.cachedAt, cacheFailed: snapshot?.cacheFailed,
+    canConfigure: !!snapshot && !pending && !compose.busy && !checked && !compose.draft,
+    inboxChanged, settings, compose, canCompose: !!snapshot && !cached && !pending && !compose.busy && !checked,
     threads, expanded, toggleThread,
     formatted: formatted?.id === selected ? formatted : undefined,
     toggleHtml: () => {
@@ -227,7 +254,7 @@ export function useMail(visible = true) {
     dismissMove: () => setMoved(undefined),
     selectMany: () => { select(undefined); setChecked(checked ? undefined : []); },
     saveAttachment, saving, saved,
-    connected, pending, error: settings.loadError ?? error, query, setQuery: (value: string) => { setChecked(undefined); setQuery(value); },
+    connected, pending, error: settings.loadError ?? (cached && unreachable ? undefined : error), query, setQuery: (value: string) => { setChecked(undefined); setQuery(value); },
     unread, setUnread, flaggedOnly, setFlaggedOnly, period,
     rows, selected: reader, select,
     outgoing: [3, 5, 6].includes(snapshot?.folders.find((f) => f.id === snapshot.folder)?.kind ?? 0),

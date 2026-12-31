@@ -2,11 +2,13 @@ import { afterEach, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { InboxSnapshot, MailRequest, MailSettings } from "../lib/pages/mail";
 
-const defaults: MailSettings = { background: false, notifications: false, readMode: "manual", period: "week", signature: "" };
+const defaults: MailSettings = { offline: false, background: false, notifications: false, readMode: "manual", period: "week", signature: "" };
 let settings = defaults;
 let connected = false;
 let threaded = false;
 let reads = 0;
+let cacheReads = 0;
+let denied = false;
 const saved: unknown[] = [];
 const submissions: unknown[] = [];
 const requests: MailRequest[] = [];
@@ -35,6 +37,11 @@ const snapshot: InboxSnapshot = {
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest; settings: MailSettings }) => {
+    if (name === "mail_cached") {
+      cacheReads++;
+      return { cachedAt: 123000, session: "cached", folder: "in", partial: false, folders: [], removed: [],
+        messages: [{ id: "1", subject: "Cached agenda", sender: "Alex", text: "Offline body", read: false }] };
+    }
     if (name === "mail_unread") return badge;
     if (name === "mail_send") {
       submissions.push(args.request);
@@ -86,6 +93,7 @@ mock.module("@tauri-apps/api/core", () => ({
     if (req.folder === "sent") return { ...snapshot, session: "new", folder: "sent", removed: [], messages: [
       { id: "1", sender: "Me", recipient: '"Ann" <ann@example.org>', subject: "Sent item" },
     ] };
+    if (denied) throw { code: "mail.access" };
     if (fail) throw { code: "mail.network" };
     return { ...structuredClone(snapshot), session: reads === 1 ? "test" : `test-${reads}`, removed: [] };
   },
@@ -108,6 +116,8 @@ afterEach(() => {
   settings = defaults;
   threaded = false;
   reads = 0;
+  cacheReads = 0;
+  denied = false;
   saved.length = 0;
   submissions.length = 0;
   requests.length = 0;
@@ -551,4 +561,61 @@ test("an inbox update keeps additional pages even with fewer than 100 messages",
   fireEvent.click(await screen.findByText("Inbox changed. Refresh"));
   await waitFor(() => expect(screen.queryByText("Older")).toBeNull());
   expect(requests.map((request) => request.kind)).toEqual(["open", "more", "open"]);
+});
+
+test("offline inbox is opt-in and read-only until a successful refresh", async () => {
+  connected = true;
+  const page = render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  expect(cacheReads).toBe(0);
+  fireEvent.click(screen.getByLabelText("Mail settings"));
+  fireEvent.click(screen.getByLabelText("Read inbox offline"));
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(settings.offline).toBe(true));
+  page.unmount();
+
+  fail = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByRole("alert");
+  fireEvent.click(await screen.findByText("Cached agenda"));
+  expect(screen.getAllByText("Offline body")).toHaveLength(2);
+  expect(screen.getByText(/Inbox copy from/)).toBeTruthy();
+  for (const name of ["Mark as read", "New message", "Select messages", "Formatted view"]) {
+    expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+  }
+  expect(cacheReads).toBe(1);
+  fireEvent.click(screen.getByTitle("Refresh folder"));
+  await waitFor(() => expect(reads).toBe(3));
+  expect(screen.getAllByText("Offline body")).toHaveLength(2);
+  fail = false;
+  fireEvent.click(screen.getByTitle("Refresh folder"));
+  await waitFor(() => expect(screen.queryAllByText("Offline body")).toHaveLength(0));
+  expect(screen.queryByText(/Inbox copy from/)).toBeNull();
+  expect(screen.getAllByText("Planning").length).toBeGreaterThan(0);
+});
+
+test("access denial removes the offline preview", async () => {
+  connected = true;
+  settings = { ...defaults, offline: true };
+  denied = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByRole("alert");
+  expect(cacheReads).toBe(1);
+  expect(screen.queryAllByText("Cached agenda")).toHaveLength(0);
+});
+
+test("turning off local storage while offline removes the preview", async () => {
+  connected = true;
+  settings = { ...defaults, offline: true };
+  fail = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByRole("alert");
+  await screen.findByText("Cached agenda");
+  fireEvent.click(screen.getByLabelText("Mail settings"));
+  fireEvent.click(screen.getByLabelText("Read inbox offline"));
+  fail = false;
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(screen.queryAllByText("Cached agenda")).toHaveLength(0));
+  expect(settings.offline).toBe(false);
+  expect(reads).toBe(1);
 });

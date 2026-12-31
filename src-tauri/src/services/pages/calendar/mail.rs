@@ -22,6 +22,86 @@ impl State {
 }
 
 impl Calendar {
+    // Take this before the state lock. Disconnect and opt-out wait for a
+    // pending file write, while calendar scheduling can proceed independently.
+    pub(super) fn lock_offline(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.offline_io.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn clear_offline_mail(&self) -> Result<(), MailError> {
+        let _io = self.lock_offline();
+        self.lock().offline_session = None;
+        self.store.clear_mail()?;
+        Ok(())
+    }
+
+    pub fn mail_cached(&self, enabled: bool) -> Result<Option<Inbox>, MailError> {
+        if !enabled {
+            return Err(MailError::Disabled);
+        }
+        let _io = self.lock_offline();
+        let state = self.lock();
+        if revoked(state.issue) {
+            return Err(MailError::Access);
+        }
+        let (device, cache) = state.snapshot.as_ref().ok_or(MailError::Detached)?;
+        if !cache.mail.offline {
+            return Ok(None);
+        }
+        let device = device.clone();
+        drop(state);
+        let Some(mut copy) = self.store.load_mail()? else { return Ok(None) };
+        let before = copy.messages.len();
+        copy.prune(chrono::Utc::now().timestamp_millis());
+        if copy.device != device || copy.messages.is_empty() {
+            self.store.clear_mail()?;
+            return Ok(None);
+        }
+        if before != copy.messages.len() {
+            self.store.save_mail(&copy)?;
+        }
+        // Only settings can use this token. It never grants a server cursor.
+        let session = uuid::Uuid::new_v4().to_string();
+        let mut state = self.lock();
+        if revoked(state.issue) || state.snapshot.as_ref().is_none_or(|(id, _)| id != &device) {
+            return Err(MailError::Access);
+        }
+        state.offline_session = Some(session.clone());
+        Ok(Some(Inbox {
+            cached_at: Some(copy.saved),
+            session,
+            folder: copy.folder,
+            messages: copy.messages,
+            ..Default::default()
+        }))
+    }
+
+    fn update_offline(&self, device: &str, request: &MailRequest, batch: &Inbox) -> Result<(), MailError> {
+        use crate::domain::pages::mail::offline::OfflineInbox;
+        let now = chrono::Utc::now().timestamp_millis();
+        let copy = match request {
+            MailRequest::Open { .. } if batch.folders.iter().any(|f| f.kind == 2 && f.id == batch.folder) => {
+                OfflineInbox::capture(device, batch, now)
+            }
+            MailRequest::SetRead { .. } | MailRequest::SetFlag { .. } | MailRequest::Move { .. } => {
+                let Some(mut copy) = self.store.load_mail()? else { return Ok(()) };
+                if copy.device != device || copy.folder != batch.folder {
+                    return Ok(());
+                }
+                copy.prune(now);
+                copy.apply(batch);
+                copy
+            }
+            _ => return Ok(()),
+        };
+        if copy.messages.is_empty() {
+            self.store.clear_mail()?;
+        } else {
+            self.store.save_mail(&copy)?;
+        }
+        Ok(())
+    }
+
     pub fn mail_settings(&self, enabled: bool) -> Option<MailSettings> {
         if !enabled {
             return None;
@@ -42,8 +122,9 @@ impl Calendar {
             return Err(MailError::Disabled);
         }
         settings.validate()?;
+        let _io = self.lock_offline();
         let mut state = self.lock();
-        if state
+        if state.offline_session.as_deref() != Some(session) && state
             .mail_cursor
             .as_ref()
             .is_none_or(|cursor| cursor.session != session)
@@ -57,6 +138,9 @@ impl Calendar {
         let mut account = self.store.load()?.ok_or(MailError::Detached)?;
         if *device != account.device {
             return Err(MailError::Detached);
+        }
+        if !settings.offline && cache.mail.offline {
+            self.store.clear_mail()?;
         }
         let stop = !settings.background;
         account.cache.mail = settings;
@@ -74,6 +158,7 @@ impl Calendar {
     pub fn cancel_mail(&self) {
         let mut state = self.lock();
         state.cancel_mail();
+        state.offline_session = None;
         state.mail_cursor = None;
     }
 
@@ -190,12 +275,17 @@ impl Calendar {
             }
             Ok(batch)
         })();
+        let _io = self.lock_offline();
         let mut state = self.lock();
         if token.load(Ordering::Acquire) {
             return Err(MailError::Detached);
         }
         state.mail_request = None;
-        if revoked(state.issue) {
+        if revoked(state.issue) || matches!(result, Err(MailError::Access)) {
+            state.offline_session = None;
+            state.mail_cursor = None;
+            drop(state);
+            self.store.clear_mail()?;
             return Err(MailError::Access);
         }
         let mut batch = result?;
@@ -224,7 +314,14 @@ impl Calendar {
             state.watch.local_change(&cursor.folder, &batch);
             self.wake_inbox();
         }
+        state.offline_session = None;
+        let offline = state.snapshot.as_ref().is_some_and(|(_, c)| c.mail.offline);
         state.mail_cursor = Some(cursor);
+        drop(state);
+        if offline {
+            // A cache failure must not turn a confirmed move into a retry.
+            batch.cache_failed = self.update_offline(&device, &request, &batch).is_err();
+        }
         Ok(batch)
     }
 

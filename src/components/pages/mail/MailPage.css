@@ -176,3 +176,10 @@
 .mail-thread:hover { color: var(--text); background: var(--bg-hover); }
 .mail-actions [aria-pressed="true"] { color: var(--accent); }
 .mail-list .mail-refresh-inbox { color: var(--accent); font-size: var(--fs-sm); flex: none; white-space: normal; }
+.mail-cached {
+  margin: 0;
+  padding: 8px 18px;
+  background: var(--bg-field);
+  line-height: 1.45;
+}
+.mail-reader-head .iconbtn:disabled, .mail-write:disabled { opacity: 0.5; }

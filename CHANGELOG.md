@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-31 Read and search up to 100 recent Exchange inbox messages offline with optional encrypted local storage.
 - 2026-12-31 Check Exchange inbox in the background, see unread counts for the last seven days and opt into private new mail alerts.
 - 2026-12-30 Choose when Exchange marks mail as read, set a starting date range and add an editable signature per account.
 

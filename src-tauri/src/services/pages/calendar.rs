@@ -24,6 +24,7 @@ struct State {
     active: Option<Arc<AtomicBool>>,
     mail_request: Option<Arc<AtomicBool>>,
     watch: inbox::Watch,
+    offline_session: Option<String>,
     mail_cursor: Option<crate::domain::pages::mail::MailCursor>,
     issue: Option<Error>,
     next: i64,
@@ -82,6 +83,7 @@ pub struct Calendar {
     sink: CalendarSink,
     wake: SyncSender<()>,
     schedule_wake: std::sync::OnceLock<SyncSender<()>>,
+    offline_io: Mutex<()>,
     inbox_wake: std::sync::OnceLock<SyncSender<()>>,
     mail_enabled: AtomicBool,
 }
@@ -100,6 +102,7 @@ impl Calendar {
             sink,
             wake,
             schedule_wake: Default::default(),
+            offline_io: Mutex::default(),
             inbox_wake: Default::default(),
             mail_enabled: AtomicBool::new(false),
         });
@@ -410,7 +413,9 @@ impl Calendar {
     }
 
     pub fn disconnect(&self) -> Result<()> {
+        let _io = self.lock_offline();
         let mut state = self.lock();
+        self.store.clear_mail()?;
         self.store.clear()?;
         state.cancel();
         *state = State {
@@ -430,8 +435,19 @@ mod tests {
     use std::sync::{atomic::AtomicUsize, Barrier};
 
     #[derive(Default)]
-    pub(super) struct Memory(Mutex<Option<Vec<u8>>>);
+    pub(super) struct Memory(Mutex<Option<Vec<u8>>>, Mutex<Option<Vec<u8>>>);
     impl CalendarStore for Memory {
+        fn load_mail(&self) -> Result<Option<crate::domain::pages::mail::offline::OfflineInbox>> {
+            Ok(self.1.lock().unwrap().as_ref().map(|b| serde_json::from_slice(b).unwrap()))
+        }
+        fn save_mail(&self, mail: &crate::domain::pages::mail::offline::OfflineInbox) -> Result<()> {
+            *self.1.lock().unwrap() = Some(serde_json::to_vec(mail).unwrap());
+            Ok(())
+        }
+        fn clear_mail(&self) -> Result<()> {
+            *self.1.lock().unwrap() = None;
+            Ok(())
+        }
         fn load(&self) -> Result<Option<Account>> {
             Ok(self
                 .0
@@ -473,6 +489,65 @@ mod tests {
         c
     }
     use crate::domain::pages::mail::{Inbox, MailCursor, MailRequest, MailSource};
+    #[test]
+    fn offline_mail_is_bound_to_the_account_and_cleared_on_opt_out_and_disconnect() {
+        use crate::domain::pages::mail::{offline::OfflineInbox, Message, MailSettings, MailError};
+        let store = Arc::new(Memory::default());
+        let c = calendar(store.clone(), |a| { a.cache.mail.offline = true; Ok(()) });
+        c.connect(login(), true).unwrap();
+        let now = Utc::now().timestamp_millis();
+        let mut copy = OfflineInbox {
+            device: "other".into(), saved: now, folder: "in".into(),
+            messages: vec![Message { received: Some(now), ..Default::default() }],
+        };
+        store.save_mail(&copy).unwrap();
+        assert!(c.mail_cached(true).unwrap().is_none());
+        assert!(store.load_mail().unwrap().is_none());
+        copy.device = store.load().unwrap().unwrap().device.clone();
+        store.save_mail(&copy).unwrap();
+        assert!(matches!(c.mail_cached(false), Err(MailError::Disabled)));
+        let cached = c.mail_cached(true).unwrap().unwrap();
+        assert_eq!(cached.cached_at, Some(now));
+        assert!(c.lock().mail_cursor.is_none());
+        c.save_mail_settings(true, &cached.session, MailSettings::default()).unwrap();
+        assert!(store.load_mail().unwrap().is_none());
+        store.save_mail(&copy).unwrap();
+        assert!(c.mail_cached(true).unwrap().is_none());
+        c.disconnect().unwrap();
+        assert!(store.load_mail().unwrap().is_none());
+    }
+
+    #[test]
+    fn only_a_live_inbox_populates_the_preview_and_denial_clears_it() {
+        use crate::domain::pages::mail::{MailFolder, Message, MailError};
+        struct Live(bool);
+        impl MailSource for Live {
+            fn execute(&self, _: &Account, _: &AtomicBool, cursor: &mut MailCursor, _: &MailRequest) -> Result<Inbox> {
+                if !self.0 { return Err(Error::Auth); }
+                if cursor.folder.is_empty() { cursor.folder = "in".into(); }
+                Ok(Inbox {
+                    folders: vec![MailFolder { id: "in".into(), name: "Inbox".into(), kind: 2, parent: None }],
+                    messages: vec![Message {
+                        id: cursor.folder.clone(), received: Some(Utc::now().timestamp_millis()), ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+            }
+        }
+        let store = Arc::new(Memory::default());
+        let c = calendar(store.clone(), |a| { a.cache.mail.offline = true; Ok(()) });
+        c.connect(login(), true).unwrap();
+        let open = |folder, allowed| c.mail_inbox(&Live(allowed), true, MailRequest::Open {
+            folder, period: Default::default()
+        });
+        open(None, true).unwrap();
+        open(Some("sent".into()), true).unwrap();
+        let copy = c.mail_cached(true).unwrap().unwrap();
+        assert_eq!(copy.messages[0].id, "in");
+        assert!(matches!(open(None, false), Err(MailError::Access)));
+        assert!(store.load_mail().unwrap().is_none());
+    }
+
     struct MailReader;
     impl MailSource for MailReader {
         fn execute(&self, _: &Account, _: &AtomicBool, cursor: &mut MailCursor, request: &MailRequest) -> Result<Inbox> {

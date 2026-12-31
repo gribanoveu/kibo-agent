@@ -1,4 +1,5 @@
 use crate::domain::pages::calendar::{Account, CalendarError::Store, CalendarStore, Result};
+use crate::domain::pages::mail::offline::OfflineInbox;
 use crate::infra::{
     app_dir,
     speech::meeting_store,
@@ -20,7 +21,39 @@ fn path() -> Result<PathBuf> {
         .join("calendar.enc"))
 }
 
+fn mail_path() -> Result<PathBuf> {
+    Ok(path()?.with_file_name("inbox.enc"))
+}
+
 impl CalendarStore for EncryptedCalendar {
+    fn load_mail(&self) -> Result<Option<OfflineInbox>> {
+        let bytes = match std::fs::read(mail_path()?) {
+            Ok(data) => data,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(Store),
+        };
+        let key = master_key::resolve().map_err(|_| Store)?;
+        let plain =
+            secret_store::open(&key, SecretPurpose::ExchangeInbox, &bytes).map_err(|_| Store)?;
+        serde_json::from_slice(&plain).map(Some).map_err(|_| Store)
+    }
+
+    fn save_mail(&self, mail: &OfflineInbox) -> Result<()> {
+        let plain = Zeroizing::new(serde_json::to_vec(mail).map_err(|_| Store)?);
+        let key = master_key::resolve().map_err(|_| Store)?;
+        let sealed =
+            secret_store::seal(&key, SecretPurpose::ExchangeInbox, &plain).map_err(|_| Store)?;
+        app_dir::write_private(&mail_path()?, &sealed).map_err(|_| Store)
+    }
+
+    fn clear_mail(&self) -> Result<()> {
+        match std::fs::remove_file(mail_path()?) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(Store),
+        }
+    }
+
     fn load(&self) -> Result<Option<Account>> {
         let bytes = match std::fs::read(path()?) {
             Ok(data) => data,
@@ -82,6 +115,30 @@ mod tests {
                 &bytes
             )
             .is_err());
+            store
+                .save_mail(&OfflineInbox {
+                    device: "device".into(),
+                    folder: "in".into(),
+                    saved: 1,
+                    messages: vec![crate::domain::pages::mail::Message {
+                        text: Some("private-mail".into()),
+                        ..Default::default()
+                    }],
+                })
+                .unwrap();
+            let mail = std::fs::read(mail_path().unwrap()).unwrap();
+            assert!(!mail.windows(12).any(|s| s == b"private-mail"));
+            assert!(secret_store::open(&master_key::resolve().unwrap(), PURPOSE, &mail).is_err());
+            assert_eq!(
+                store.load_mail().unwrap().unwrap().messages[0]
+                    .text
+                    .as_deref(),
+                Some("private-mail")
+            );
+            std::fs::write(mail_path().unwrap(), b"broken").unwrap();
+            assert!(matches!(store.load_mail(), Err(Store)));
+            store.clear_mail().unwrap();
+            assert!(store.load_mail().unwrap().is_none());
             let loaded = store.load().unwrap().unwrap();
             assert_eq!(loaded.cache.cursor, "opaque-cursor");
             assert_eq!(loaded.credentials.password, "only-in-memory");

@@ -135,7 +135,7 @@ impl Feature {
                 id: "mail",
                 name: "Exchange Mail",
                 summary: "Read this week’s inbox using the Exchange account connected in Meetings.",
-                description: "Open Mail to read the last seven days of incoming messages as plain text. Kibo keeps them in memory while the page is open, leaves read status unchanged and gives the model no mail access.",
+                description: "Read and send Exchange mail. Optionally keep an encrypted offline copy of recent inbox messages. The model has no mail access.",
                 enabled_by_default: false,
                 always_on: false,
                 tools: &[],
