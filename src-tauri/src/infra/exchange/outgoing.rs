@@ -10,7 +10,7 @@ use crate::domain::pages::{
 use base64::Engine;
 use std::sync::atomic::AtomicBool;
 
-fn encoded_lines(out: &mut String, mut data: &str) {
+pub(super) fn encoded_lines(out: &mut String, mut data: &str) {
     while !data.is_empty() {
         let (line, rest) = data.split_at(data.len().min(76));
         out.push_str(line);
@@ -32,23 +32,9 @@ fn mime(draft: &Outgoing) -> Result<String, MailError> {
             out.push_str(&format!("{name}: {}\r\n", addresses.join(",\r\n ")));
         }
     }
-    out.push_str("Subject:");
-    // Fold RFC 2047 words only between UTF-8 characters.
-    let mut subject = draft.subject.as_str();
-    while !subject.is_empty() {
-        let mut end = subject.len().min(42);
-        while !subject.is_char_boundary(end) {
-            end -= 1;
-        }
-        let (word, rest) = subject.split_at(end);
-        out.push_str(&format!(" =?UTF-8?B?{}?=", STANDARD.encode(word)));
-        if !rest.is_empty() {
-            out.push_str("\r\n");
-        }
-        subject = rest;
-    }
-    out.push_str("\r\nMIME-Version: 1.0\r\n");
+    subject_header(&mut out, &draft.subject);
     let boundary = &draft.client_id;
+
     if !draft.files.is_empty() {
         out.push_str(&format!(
             "Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n--{boundary}\r\n"
@@ -86,6 +72,25 @@ fn mime(draft: &Outgoing) -> Result<String, MailError> {
     Ok(out)
 }
 
+
+pub(super) fn subject_header(out: &mut String, mut subject: &str) {
+    out.push_str("Subject:");
+    // Fold RFC 2047 words only between UTF-8 characters.
+    while !subject.is_empty() {
+        let mut end = subject.len().min(42);
+        while !subject.is_char_boundary(end) {
+            end -= 1;
+        }
+        let (word, rest) = subject.split_at(end);
+        out.push_str(&format!(" =?UTF-8?B?{}?=", STANDARD.encode(word)));
+        if !rest.is_empty() {
+            out.push_str("\r\n");
+        }
+        subject = rest;
+    }
+    out.push_str("\r\nMIME-Version: 1.0\r\n");
+}
+
 fn request(folder: &str, draft: &Outgoing) -> Result<(&'static str, Vec<u8>), MailError> {
     let (cmd, tag, source) = match &draft.source {
         None => ("SendMail", 0x45, None),
@@ -106,7 +111,11 @@ fn request(folder: &str, draft: &Outgoing) -> Result<(&'static str, Vec<u8>), Ma
         }
         b.push(1);
     }
-    let data = mime(draft)?;
+    append_mime(&mut b, &mime(draft)?);
+    Ok((cmd, b))
+}
+
+pub(super) fn append_mime(b: &mut Vec<u8>, data: &str) {
     b.extend([0x50, 0xc3]); // MIME, opaque with a WBXML mb_u_int32 length.
     for shift in [28, 21, 14, 7, 0] {
         let n = data.len() >> shift;
@@ -116,10 +125,9 @@ fn request(folder: &str, draft: &Outgoing) -> Result<(&'static str, Vec<u8>), Ma
     }
     b.extend(data.as_bytes());
     b.extend([1, 1]);
-    Ok((cmd, b))
 }
 
-fn confirm(response: &[u8], tag: u16) -> Result<(), MailError> {
+pub(super) fn confirm(response: &[u8], tag: u16) -> Result<(), MailError> {
     if response.is_empty() {
         return Ok(());
     }

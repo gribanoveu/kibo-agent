@@ -16,6 +16,7 @@ let customFolder: InboxSnapshot["folders"][number] | undefined;
 const saved: unknown[] = [];
 const submissions: unknown[] = [];
 const drafts: unknown[] = [];
+const meetings: unknown[] = [];
 const replies: unknown[] = [];
 const invite: Invitation = { start: 1800000000000, end: 1800003600000, organizer: "Alex <alex@org.com>",
   location: "Room 41", allDay: false, responseRequested: true, occurrence: false, series: false };
@@ -67,6 +68,10 @@ mock.module("@tauri-apps/api/core", () => ({
     if (name === "mail_autosave") {
       localDraft = structuredClone((args as unknown as { draft: LocalDraft | null }).draft);
       return;
+    }
+    if (name === "mail_create_meeting") {
+      meetings.push(args.request);
+      return fail ? "unconfirmed" : "personal";
     }
     if (name === "mail_respond") {
       replies.push(args.request);
@@ -198,6 +203,7 @@ afterEach(async () => {
   submissions.length = 0;
   drafts.length = 0;
   replies.length = 0;
+  meetings.length = 0;
   invitation = undefined;
   replyFailure = "";
   serverDraft = false;
@@ -1108,4 +1114,31 @@ test("a single occurrence cannot accidentally answer for the entire series", asy
   fireEvent.click(await screen.findByText("Planning"));
   expect(screen.getByText("Respond to this occurrence in your Exchange calendar.")).toBeTruthy();
   expect(screen.queryByText("Accept")).toBeNull();
+});
+
+test("meeting preview validates local dates and addresses and a partial send cannot repeat Add", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("New meeting"));
+  const fill = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  const review = () => fireEvent.click(screen.getByRole("button", { name: "Review meeting" }));
+  fill("Subject", "Planning session");
+  fill("Date (DD.MM.YYYY)", "31.02.2098");
+  fill("Start (HH:MM)", "23:45");
+  review();
+  expect(screen.getByRole("alert")).toBeTruthy();
+  fill("Date (DD.MM.YYYY)", "28.02.2098");
+  fill("Attendees", "Alex <alex@org.com>; ALEX@org.com");
+  review();
+  expect(screen.getByRole("alert")).toBeTruthy();
+  fill("Attendees", "Alex <alex@org.com>");
+  review();
+  expect(meetings).toHaveLength(0);
+  fail = true;
+  fireEvent.click(screen.getByText("Create and send invitations"));
+  await screen.findByText(/Meeting created. Exchange did not confirm/);
+  expect(screen.queryByText("Create and send invitations")).toBeNull();
+  expect(meetings).toEqual([{ session: "test", subject: "Planning session", attendees: ["alex@org.com"],
+    body: "", location: "", start: new Date(2098, 1, 28, 23, 45).getTime(), end: new Date(2098, 2, 1, 0, 15).getTime() }]);
 });

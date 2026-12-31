@@ -191,3 +191,16 @@ export type Invitation = {
 export type Attendance = "accept" | "tentative" | "decline";
 export type MeetingReply = { session: string; id: string; attendance: Attendance; notify: boolean };
 export const mailRespond = (request: MeetingReply) => invoke<void>("mail_respond", { request });
+
+export type NewMeeting = {
+  session: string;
+  subject: string;
+  location: string;
+  body: string;
+  start: number;
+  end: number;
+  attendees: string[];
+};
+export type MeetingDelivery = "personal" | "sent" | "unconfirmed";
+export const mailCreateMeeting = (request: NewMeeting) =>
+  invoke<MeetingDelivery>("mail_create_meeting", { request });

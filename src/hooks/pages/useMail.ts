@@ -6,6 +6,7 @@ import { matches } from "../../lib/shortcuts";
 import { useMailFolders } from "./useMailFolders";
 import { useMailboxSearch } from "./useMailSearch";
 import { useMeetingReply } from "./useMeetingReply";
+import { useMailMeeting } from "./useMailMeeting";
 import { pendingDraftWrites } from "./useMailAutosave";
 import { useMailCompose } from "./useMailCompose";
 import { useMailReadTimer, useMailSettings } from "./useMailSettings";
@@ -172,6 +173,7 @@ export function useMail(visible = true) {
     ) ?? [];
   }, [snapshot, query, unread, flaggedOnly, search.results]);
 
+  const planner = useMailMeeting(connected && !cached ? snapshot?.session : undefined);
   const folderEditor = useMailFolders(connected && !cached ? snapshot : undefined, (folder) => {
     // A confirmed hierarchy change ends the old session, even if opening the
     // destination fails. A subsequent refresh then starts at the inbox.
@@ -186,7 +188,7 @@ export function useMail(visible = true) {
   });
   const current = connected ? rows.find((m) => m.id === selected) : undefined;
   const autoRead = useMailReadTimer(snapshot?.session, current?.id, settings.value?.readMode ?? "manual",
-    visible && !cached && !search.active && !folderEditor.open && !!current && !current.read && !pending && !compose.open && !compose.busy && !settings.draft, request);
+    visible && !cached && !search.active && !folderEditor.open && !planner.open && !!current && !current.read && !pending && !compose.open && !compose.busy && !settings.draft, request);
   // Automatic marking can remove a row under the unread filter. Keep the
   // reader open until the user finishes with that message.
   const reader = current ?? (!search.active && connected && unread && selected && autoRead.marked === selected
@@ -209,7 +211,7 @@ export function useMail(visible = true) {
     .filter((f) => f.value !== snapshot?.folder && f.kind !== 6), [snapshot?.folder, snapshot?.folders]);
   const trash = destinations.find((f) => f.kind === 4);
   const target = destinations.find((f) => f.value === moved?.destination);
-  const locked = folderEditor.open || meeting.busy || !!pending || !!compose.draft || compose.busy;
+  const locked = planner.open || folderEditor.open || meeting.busy || !!pending || !!compose.draft || compose.busy;
   const drafts = snapshot?.folders.find((f) => f.kind === 3)?.id;
   const inDrafts = !!drafts && drafts === snapshot?.folder;
   useEffect(() => {
@@ -320,7 +322,7 @@ export function useMail(visible = true) {
   }
 
   return {
-    folderEditor, sourceFolder, openSource, canReply: !search.active || !!reader?.canReply,
+    planner, folderEditor, sourceFolder, openSource, canReply: !search.active || !!reader?.canReply,
     meeting, liveInbox, drafts, inDrafts: inDrafts && !search.active, search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
     cached, unreachable: cached && unreachable, cachedAt: snapshot?.cachedAt, cacheFailed: snapshot?.cacheFailed,
     canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.draft,

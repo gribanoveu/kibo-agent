@@ -10,6 +10,7 @@ import { Page, PageEmpty } from "../../ui/Page";
 import { recipients, type Person } from "../../../lib/pages/mailCompose";
 import { Recipients } from "./Recipients";
 import { MailFoldersDialog } from "./MailFoldersDialog";
+import { MailMeetingDialog } from "./MailMeetingDialog";
 import { MailSettingsDialog } from "./MailSettingsDialog";
 import { MailHtml } from "./MailHtml";
 import { MailInvitation } from "./MailInvitation";
@@ -175,6 +176,8 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
           disabled={!mail.canCompose} onClick={() => void compose.begin("compose")}>
           <PencilLine size={15} /><span>{composeLabel}</span>
         </button>
+        <button type="button" className="iconbtn" title={t("ui.mail.newMeeting")} aria-label={t("ui.mail.newMeeting")}
+          disabled={!mail.canCompose || locked || search.active} onClick={mail.planner.begin}><CalendarDays size={16} /></button>
         <label className="mail-search">
           <Search size={14} />
           <input disabled={changingSelection} value={mail.query} onChange={(e) => mail.setQuery(e.target.value)}
@@ -194,6 +197,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
   return (
     <Page title={t("ui.page.mail")} bar={bar}>
       {connected && <MailFoldersDialog folders={mail.folderEditor} />}
+      {connected && <MailMeetingDialog planner={mail.planner} />}
       {connected && mail.folderEditor.notice && <div className="mail-actions mail-note" role="status">
         {mail.folderEditor.notice}
         <button type="button" className="iconbtn" aria-label={t("ui.common.close")} onClick={mail.folderEditor.dismiss}><X size={14} /></button>

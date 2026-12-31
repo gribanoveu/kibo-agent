@@ -31,11 +31,7 @@ impl MailSource for ActiveSync {
                 ids, destination, ..
             } => move_items(&cursor.folder, destination, ids, send),
             MailRequest::Addresses { .. } => {
-                let mut b = HEADER.to_vec();
-                b.extend([0, 18, 0x45, 0x5d, 7, 1, 1]); // Settings/UserInformation/Get
-                let root = wbxml::decode(&send("Settings", &b)?)?;
-                let mut batch = Inbox::default();
-                collect_addresses(root.require(0x121d)?.require(0x1207)?, &mut batch.addresses);
+                let batch = Inbox { addresses: addresses(send)?, ..Default::default() };
                 Ok(batch)
             }
             MailRequest::SetMany { ids, change, .. } => changes(cursor, ids, *change, send),
@@ -102,9 +98,19 @@ fn move_items(
     Ok(batch)
 }
 
+pub(super) fn addresses(send: impl FnOnce(&str, &[u8]) -> Result<Vec<u8>>) -> Result<Vec<String>> {
+    let mut b = HEADER.to_vec();
+    b.extend([0, 18, 0x45, 0x5d, 7, 1, 1]); // Settings/UserInformation/Get
+    let root = wbxml::decode(&send("Settings", &b)?)?;
+    let mut addresses = Vec::new();
+    collect_addresses(root.require(0x121d)?.require(0x1207)?, &mut addresses);
+    Ok(addresses)
+}
+
 fn collect_addresses(node: &Node, addresses: &mut Vec<String>) {
     if matches!(node.tag, 0x121f | 0x1223) && node.text.contains('@') {
-        addresses.push(node.text.trim().to_owned());
+        let address = node.text.trim().to_owned();
+        if node.tag == 0x1223 { addresses.insert(0, address); } else { addresses.push(address); }
     }
     for child in &node.children {
         collect_addresses(child, addresses);

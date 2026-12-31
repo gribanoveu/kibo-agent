@@ -1,4 +1,5 @@
 //! Only text and display metadata reach the window. No Exchange cursor or credentials.
+pub mod meeting;
 pub mod folders;
 pub mod format;
 pub mod outgoing;
@@ -310,6 +311,14 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Check the subject, future start time, duration and unique attendee addresses.")]
+    MeetingInput,
+    #[error("Check your Exchange email address and remove your own addresses from attendees.")]
+    MeetingOrganizer,
+    #[error("Wait for the calendar to sync and try again.")]
+    MeetingBusy,
+    #[error("Creation was not confirmed. Check your calendar before trying again. Invitations were not sent.")]
+    MeetingUnconfirmed,
     #[error("Enter a different folder name of up to 255 characters.")]
     FolderName,
     #[error("A folder with this name already exists here.")]
@@ -390,6 +399,10 @@ impl From<CalendarError> for MailError {
 impl UiText for MailError {
     fn code(&self) -> &'static str {
         match self {
+            Self::MeetingInput => "mail.meetingInput",
+            Self::MeetingOrganizer => "mail.meetingOrganizer",
+            Self::MeetingBusy => "mail.meetingBusy",
+            Self::MeetingUnconfirmed => "mail.meetingUnconfirmed",
             Self::FolderName => "mail.folderName",
             Self::FolderExists => "mail.folderExists",
             Self::FolderChanged => "mail.folderChanged",
@@ -428,6 +441,10 @@ impl UiText for MailError {
 impl MailError {
     pub fn ui_samples() -> Vec<Self> {
         vec![
+            Self::MeetingInput,
+            Self::MeetingOrganizer,
+            Self::MeetingBusy,
+            Self::MeetingUnconfirmed,
             Self::FolderName,
             Self::FolderExists,
             Self::FolderChanged,

@@ -541,6 +541,7 @@ pub fn run() {
             commands::pages::mail::mail_preview,
             commands::pages::mail::mail_send,
             commands::pages::mail::mail_respond,
+            commands::pages::mail::mail_create_meeting,
             commands::pages::mail::mail_save_draft,
             commands::pages::board::board_list,
             commands::pages::board::board_change,

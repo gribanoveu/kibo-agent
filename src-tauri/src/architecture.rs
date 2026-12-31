@@ -217,6 +217,7 @@ const SLOW: &[&str] = &[
     "updates.check(", "updates.download(", "updates.install(",
     // The Kubernetes page reads and changes a cluster: every call is a network wait.
     "kube_page::",
+    "calendar.create_meeting(",
     "calendar.edit_mail_folder(", "calendar.save_recovery(", "calendar.mail_inbox(", "calendar.save_attachment(", "calendar.send_mail(", "calendar.save_mail_settings(",
     // The board is SQLite: its calls by name, the module being behind `State<Arc<Board>>`.
     "board.cards()", "board.change(",
