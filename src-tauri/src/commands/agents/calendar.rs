@@ -32,6 +32,10 @@ pub fn install<R: Runtime>(app: &tauri::App<R>) {
         }),
     );
     app.manage(calendar.clone());
+    let mail = app.handle().clone();
+    calendar.start_inbox(Arc::new(ActiveSync), Arc::new(move |signal| {
+        let _ = mail.emit_to("main", crate::commands::pages::mail::MAIL_EVENT, signal);
+    }));
     let app_handle = app.handle().clone();
     let event_sink = super::meeting::meeting_event_sink(&app_handle);
     let notes = app.state::<Arc<MeetingNotes>>().inner().clone();
@@ -67,7 +71,9 @@ pub fn install<R: Runtime>(app: &tauri::App<R>) {
         ),
     ));
     tauri::async_runtime::spawn_blocking(move || {
-        calendar.set_enabled(features::enabled().is_on(Feature::MeetingNotes))
+        let enabled = features::enabled();
+        calendar.set_mail_enabled(enabled.is_on(Feature::Mail));
+        calendar.set_enabled(enabled.is_on(Feature::MeetingNotes))
     });
 }
 

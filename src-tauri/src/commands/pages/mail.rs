@@ -88,3 +88,15 @@ pub async fn mail_send(
     })
     .await
 }
+
+pub const MAIL_EVENT: &str = "mail:changed";
+
+#[tauri::command]
+pub fn mail_unread(calendar: State<'_, Arc<Calendar>>) -> Option<usize> {
+    calendar.mail_unread()
+}
+
+#[test]
+fn mail_event_matches_the_window() {
+    assert_eq!(MAIL_EVENT, "mail:changed");
+}

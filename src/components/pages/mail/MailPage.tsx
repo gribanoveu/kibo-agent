@@ -213,6 +213,8 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
               title={t(checked ? "ui.mail.stopSelecting" : "ui.mail.select")} disabled={locked || (!checked && !mail.rows.length)}
               onClick={mail.selectMany}>{checked ? <X size={14} /> : <ListChecks size={15} />}</button>
           </div>
+          {mail.inboxChanged && <button className="btn btn-ghost mail-refresh-inbox" type="button" disabled={locked || !!checked}
+            onClick={() => mail.open()}><RefreshCw size={13} />{t("ui.mail.inboxChanged")}</button>}
           <div className="mail-rows" key={mail.folder + mail.period}>
             {pending === "open" && <p className="mail-note" role="status">{t("ui.mail.loading")}</p>}
             {!pending && !error && !mail.rows.length && <PageEmpty icon={Inbox}>

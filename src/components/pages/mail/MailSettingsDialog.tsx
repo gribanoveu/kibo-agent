@@ -2,6 +2,7 @@ import type { useMailSettings } from "../../../hooks/pages/useMailSettings";
 import type { Period, ReadMode } from "../../../lib/pages/mail";
 import { useT } from "../../../lib/ui/i18n";
 import { Dropdown } from "../../ui/Dropdown";
+import { Switch } from "../../ui/Switch";
 import { Modal } from "../../ui/Modal";
 import "./MailSettingsDialog.css";
 
@@ -30,6 +31,17 @@ export function MailSettingsDialog({ settings, periods }: {
         <Dropdown below right locked={saving} options={periods} value={draft.period} title={t("ui.mail.initialPeriod")}
           label={periods.find((p) => p.value === draft.period)?.label} onPick={(value) => edit({ ...draft, period: value as Period })} />
       </div>
+      <div className="mail-setting">
+        <span>{t("ui.mail.background")}</span>
+        <Switch label={t("ui.mail.background")} on={draft.background} disabled={saving}
+          onChange={(on) => edit({ ...draft, background: on, notifications: on && draft.notifications })} />
+      </div>
+      <div className="mail-setting">
+        <span>{t("ui.mail.notifications")}</span>
+        <Switch label={t("ui.mail.notifications")} on={draft.background && draft.notifications} disabled={saving || !draft.background}
+          onChange={(on) => edit({ ...draft, notifications: on })} />
+      </div>
+      <p>{t("ui.mail.backgroundHint")}</p>
       <label>{t("ui.mail.signature")}
         <textarea disabled={saving} value={draft.signature} rows={5} maxLength={2000}
           placeholder={t("ui.mail.signaturePlaceholder")} onChange={(e) => edit({ ...draft, signature: e.target.value })} />

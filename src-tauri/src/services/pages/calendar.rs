@@ -1,6 +1,7 @@
 //! Own the connection lifetime. Network work stages a private copy without
 //! holding the lock that serializes publication, disconnect and feature removal.
 mod mail;
+mod inbox;
 pub mod scheduler;
 use crate::domain::pages::calendar::{
     Account, Cache, CalendarDay, CalendarError as Error, CalendarSink, CalendarSource,
@@ -22,6 +23,7 @@ struct State {
     snapshot: Option<(String, Arc<Cache>)>,
     active: Option<Arc<AtomicBool>>,
     mail_request: Option<Arc<AtomicBool>>,
+    watch: inbox::Watch,
     mail_cursor: Option<crate::domain::pages::mail::MailCursor>,
     issue: Option<Error>,
     next: i64,
@@ -36,6 +38,7 @@ fn revoked(issue: Option<Error>) -> bool {
 
 impl State {
     fn cancel(&mut self) {
+        self.watch.stop();
         self.cancel_mail();
         if let Some(token) = self.active.take() {
             token.store(true, Ordering::Release);
@@ -79,6 +82,8 @@ pub struct Calendar {
     sink: CalendarSink,
     wake: SyncSender<()>,
     schedule_wake: std::sync::OnceLock<SyncSender<()>>,
+    inbox_wake: std::sync::OnceLock<SyncSender<()>>,
+    mail_enabled: AtomicBool,
 }
 
 impl Calendar {
@@ -95,6 +100,8 @@ impl Calendar {
             sink,
             wake,
             schedule_wake: Default::default(),
+            inbox_wake: Default::default(),
+            mail_enabled: AtomicBool::new(false),
         });
         Self::worker(&calendar, rx);
         calendar
@@ -111,6 +118,7 @@ impl Calendar {
     }
 
     fn changed(&self) {
+        self.wake_inbox();
         self.wake_scheduler();
         let _ = self.wake.try_send(());
         (self.sink)();
@@ -422,7 +430,7 @@ mod tests {
     use std::sync::{atomic::AtomicUsize, Barrier};
 
     #[derive(Default)]
-    struct Memory(Mutex<Option<Vec<u8>>>);
+    pub(super) struct Memory(Mutex<Option<Vec<u8>>>);
     impl CalendarStore for Memory {
         fn load(&self) -> Result<Option<Account>> {
             Ok(self
@@ -448,7 +456,7 @@ mod tests {
             (self.0)(a)
         }
     }
-    fn login() -> Login {
+    pub(super) fn login() -> Login {
         Login {
             server: "owa.example".into(),
             domain: "corp".into(),
@@ -456,7 +464,7 @@ mod tests {
             password: "test".into(),
         }
     }
-    fn calendar(
+    pub(super) fn calendar(
         store: Arc<Memory>,
         refresh: impl Fn(&mut Account) -> Result<()> + Send + Sync + 'static,
     ) -> Arc<Calendar> {
@@ -623,7 +631,7 @@ mod tests {
         c.connect(login(), true).unwrap();
         assert_eq!(c.mail_settings(true).unwrap().read_mode, ReadMode::Manual);
         let session = c.mail_inbox(&MailReader, true, MailRequest::Open { folder: None, period: Default::default() }).unwrap().session;
-        let settings = MailSettings { signature: "Regards".into(), period: Period::Month, read_mode: ReadMode::Delayed };
+        let settings = MailSettings { signature: "Regards".into(), period: Period::Month, read_mode: ReadMode::Delayed, ..Default::default() };
         assert!(c.save_mail_settings(false, &session, settings.clone()).is_err());
         assert!(c.save_mail_settings(true, "stale", settings.clone()).is_err());
         assert!(c.save_mail_settings(true, &session, MailSettings { signature: "x".repeat(2001), ..Default::default() }).is_err());

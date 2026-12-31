@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mailHtml, type MailNode } from "../../lib/pages/mailHtml";
-import { mailThreads, folderOptions, mailInbox, mailSaveAttachment, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
+import { mailThreads, folderOptions, mailInbox, mailSaveAttachment, onMailChanged, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
 import { errorText, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
 import { useMailCompose } from "./useMailCompose";
 import { useMailReadTimer, useMailSettings } from "./useMailSettings";
 
 export function useMail(visible = true) {
+  const [inboxChanged, setInboxChanged] = useState(false);
+  const [extended, setExtended] = useState(false);
   const [snapshot, setSnapshot] = useState<InboxSnapshot>();
   const settings = useMailSettings(snapshot?.session);
   const { connected } = settings;
@@ -55,7 +57,10 @@ export function useMail(visible = true) {
         setFormatted({ id: action.id, tree, images: new Map() });
       }
       setSnapshot((previous) => mergeMail(previous, batch));
+      if (action.kind === "more") setExtended(true);
       if (action.kind === "open") {
+        setExtended(false);
+        setInboxChanged(false);
         setChecked(undefined);
         setMoved(undefined);
         setExpanded(new Set());
@@ -138,6 +143,28 @@ export function useMail(visible = true) {
   const trash = destinations.find((f) => f.kind === 4);
   const target = destinations.find((f) => f.value === moved?.destination);
   const locked = !!pending || !!compose.draft || compose.busy;
+  const inbox = snapshot?.folders.find((f) => f.kind === 2)?.id;
+  const watching = !!settings.value?.background && !!inbox && inbox === snapshot?.folder;
+  useEffect(() => {
+    setInboxChanged(false);
+    if (!watching || !visible) return;
+    let live = true;
+    const subscription = onMailChanged(({ changed }) => {
+      if (live && changed) setInboxChanged(true);
+    });
+    return () => { live = false; void subscription.then((off) => off()); };
+  }, [watching, visible, snapshot?.session]);
+
+  // A fresh Open replaces the session. Never invalidate a draft, selection,
+  // search, or an extended history while the user is working with it.
+  useEffect(() => {
+    if (!inboxChanged || !watching || !visible || locked || checked || selected || settings.draft ||
+        query || unread || flaggedOnly || expanded.size || extended || error) return;
+    setInboxChanged(false);
+    void request({ kind: "open", folder: inbox, period });
+  }, [inboxChanged, watching, visible, locked, checked, selected, settings.draft, query, unread, flaggedOnly,
+      expanded, extended, error, inbox, period, request]);
+
   const ids = checked ?? (selected ? [selected] : []);
   function move(destination: string) {
     if (!snapshot || locked || !ids.length || !destinations.some((f) => f.value === destination)) return;
@@ -186,7 +213,7 @@ export function useMail(visible = true) {
   }
 
   return {
-    settings, compose, canCompose: !!snapshot && !pending && !compose.busy && !checked,
+    inboxChanged, settings, compose, canCompose: !!snapshot && !pending && !compose.busy && !checked,
     threads, expanded, toggleThread,
     formatted: formatted?.id === selected ? formatted : undefined,
     toggleHtml: () => {

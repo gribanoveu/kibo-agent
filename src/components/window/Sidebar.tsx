@@ -171,6 +171,7 @@ type Props = {
   onAddProject?: () => void;
   mode: AppMode;
   onMode: (mode: AppMode) => void;
+  mailUnread?: number | null;
   /** The pages to list under the modes — those of features that are off left out (`pagesShown`). */
   pages: readonly (typeof PAGES)[number][];
   /** The page open in place of the chat (pages.tsx); no mode is lit then. */
@@ -238,6 +239,7 @@ export function Sidebar({
   onAddProject,
   mode,
   onMode,
+  mailUnread: unread,
   pages,
   page,
   onPage,
@@ -470,13 +472,16 @@ export function Sidebar({
       aria-selected={page === id}
       aria-label={t(label)}
       className={`mode-opt${page === id ? " active" : ""}`}
-      title={t(title)}
+      title={id === "mail" && unread ? t("ui.mail.badge", { n: unread }) : t(title)}
       // The tour rings this row before it opens what is behind it.
       data-tour={id === "catalog" ? "catalog-tab" : undefined}
       onClick={() => onPage(id)}
     >
       <Icon size={15} />
       <span className="mode-label">{t(label)}</span>
+      {id === "mail" && !!unread && <span className="mail-badge" aria-label={t("ui.mail.badge", { n: unread })}>
+        {unread > 99 ? "99+" : unread}
+      </span>}
     </button>
   );
 

@@ -1,8 +1,8 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { InboxSnapshot, MailRequest, MailSettings } from "../lib/pages/mail";
 
-const defaults: MailSettings = { readMode: "manual", period: "week", signature: "" };
+const defaults: MailSettings = { background: false, notifications: false, readMode: "manual", period: "week", signature: "" };
 let settings = defaults;
 let connected = false;
 let threaded = false;
@@ -11,6 +11,14 @@ const saved: unknown[] = [];
 const submissions: unknown[] = [];
 const requests: MailRequest[] = [];
 let fail = false;
+let badge: number | null = null;
+type MailEvent = { payload: { changed: boolean; notify: boolean } };
+const mailListeners = new Set<(event: MailEvent) => void>();
+function signal(changed: boolean, notify = false) {
+  act(() => mailListeners.forEach((handler) => handler({ payload: { changed, notify } })));
+}
+const notifyInBackground = mock(async (_title: string, _body: string) => {});
+mock.module("../lib/window/attention", () => ({ notifyInBackground }));
 const listeners = new Set<() => void>();
 const snapshot: InboxSnapshot = {
   partial: true,
@@ -27,6 +35,7 @@ const snapshot: InboxSnapshot = {
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest; settings: MailSettings }) => {
+    if (name === "mail_unread") return badge;
     if (name === "mail_send") {
       submissions.push(args.request);
       if (fail) throw { code: "mail.unconfirmed" };
@@ -78,11 +87,15 @@ mock.module("@tauri-apps/api/core", () => ({
       { id: "1", sender: "Me", recipient: '"Ann" <ann@example.org>', subject: "Sent item" },
     ] };
     if (fail) throw { code: "mail.network" };
-    return { ...structuredClone(snapshot), removed: [] };
+    return { ...structuredClone(snapshot), session: reads === 1 ? "test" : `test-${reads}`, removed: [] };
   },
 }));
 mock.module("@tauri-apps/api/event", () => ({
   listen: async (name: string, handler: () => void) => {
+    if (name === "mail:changed") {
+      mailListeners.add(handler);
+      return () => mailListeners.delete(handler);
+    }
     expect(name).toBe("meeting-calendar:changed");
     listeners.add(handler);
     return () => listeners.delete(handler);
@@ -414,7 +427,7 @@ test("mail settings persist after save, apply the initial period on next open an
   fail = false;
   fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(settings).toEqual({ readMode: "delayed", period: "month", signature: "Regards,\nAlex" });
+  expect(settings).toEqual({ ...defaults, readMode: "delayed", period: "month", signature: "Regards,\nAlex" });
   expect(reads).toBe(1);
   fireEvent.click(screen.getByLabelText("New message"));
   expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("\n\nRegards,\nAlex");
@@ -489,4 +502,53 @@ test("three-second marking requires uninterrupted foreground viewing of the same
     window.clearTimeout = cancel;
     document.hasFocus = focus;
   }
+});
+
+test("background updates refresh an idle inbox and preserve the open reader", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("Mail settings"));
+  const alerts = screen.getByLabelText("System notifications") as HTMLButtonElement;
+  expect(alerts.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText("Check inbox in the background"));
+  fireEvent.click(alerts);
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(mailListeners.size).toBe(1));
+  expect(settings).toEqual({ ...defaults, background: true, notifications: true });
+  signal(true);
+  await waitFor(() => expect(reads).toBe(2));
+  fireEvent.click(await screen.findByText("Planning"));
+  signal(true);
+  await screen.findByText("Inbox changed. Refresh");
+  expect(screen.getAllByText("Planning")).toHaveLength(2);
+  expect(reads).toBe(2);
+});
+
+test("the badge re-reads on signals and only alerts for new mail", async () => {
+  const { useMailBadge } = await import("../hooks/pages/useMailBadge");
+  badge = 3;
+  const hook = renderHook((on: boolean) => useMailBadge(on), { initialProps: true });
+  await waitFor(() => expect(hook.result.current).toBe(3));
+  badge = 1;
+  signal(false);
+  await waitFor(() => expect(hook.result.current).toBe(1));
+  expect(notifyInBackground).not.toHaveBeenCalled();
+  signal(true, true);
+  expect(notifyInBackground.mock.calls).toEqual([["Mail", "New mail in your inbox"]]);
+  hook.rerender(false);
+  expect(hook.result.current).toBeNull();
+  expect(mailListeners.size).toBe(0);
+});
+
+test("an inbox update keeps additional pages even with fewer than 100 messages", async () => {
+  connected = true;
+  settings = { ...defaults, background: true };
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Load more"));
+  await screen.findByText("Older");
+  signal(true);
+  fireEvent.click(await screen.findByText("Inbox changed. Refresh"));
+  await waitFor(() => expect(screen.queryByText("Older")).toBeNull());
+  expect(requests.map((request) => request.kind)).toEqual(["open", "more", "open"]);
 });

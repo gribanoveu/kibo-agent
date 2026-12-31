@@ -531,6 +531,7 @@ pub fn run() {
             commands::agents::agents::agents_list,
             commands::pages::mail::mail_inbox,
             commands::pages::mail::mail_save_attachment,
+            commands::pages::mail::mail_unread,
             commands::pages::mail::mail_settings,
             commands::pages::mail::mail_settings_save,
             commands::pages::mail::mail_send,

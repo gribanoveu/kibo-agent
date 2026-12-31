@@ -175,3 +175,4 @@
 }
 .mail-thread:hover { color: var(--text); background: var(--bg-hover); }
 .mail-actions [aria-pressed="true"] { color: var(--accent); }
+.mail-list .mail-refresh-inbox { color: var(--accent); font-size: var(--fs-sm); flex: none; white-space: normal; }

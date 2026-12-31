@@ -170,7 +170,10 @@ fn change(
     })
 }
 
-fn request(folder: &str, key: &str, period: Period) -> Vec<u8> {
+fn request(cursor: &MailCursor) -> Vec<u8> {
+    let folder = &cursor.folder;
+    let key = cursor.key.as_str();
+    let period = cursor.period;
     let mut b = HEADER.to_vec();
     b.extend([0x45, 0x5c, 0x4f]);
     field(&mut b, 0x0b, key);
@@ -190,7 +193,7 @@ fn request(folder: &str, key: &str, period: Period) -> Vec<u8> {
         );
         b.extend([0, 17, 0x45]);
         field(&mut b, 6, "1"); // AirSyncBase plain text
-        field(&mut b, 7, "32768");
+        field(&mut b, 7, if cursor.metadata_only { "0" } else { "32768" });
         b.extend([1, 0, 0, 1]);
     }
     b.extend([1, 1, 1]);
@@ -364,7 +367,7 @@ pub(super) fn read(
     let pages = if cursor.key == "0" { 3 } else { 2 };
     for _ in 0..pages {
         let initial = cursor.key == "0";
-        let bytes = send("Sync", &request(&cursor.folder, &cursor.key, cursor.period))?;
+        let bytes = send("Sync", &request(cursor))?;
         if bytes.is_empty() && !initial {
             cursor.more = false;
             break;
@@ -390,7 +393,18 @@ pub(super) fn read(
                                 id: id.into(),
                                 ..Default::default()
                             });
-                            update(message, op.require(0x1d)?)?;
+                            let data = op.require(0x1d)?;
+                            if cursor.metadata_only {
+                                message.read = data.get(0x215).map(|n| n.text == "1");
+                                if let Some(date) = data.get(0x20f) {
+                                    message.received =
+                                        chrono::DateTime::parse_from_rfc3339(&date.text)
+                                            .ok()
+                                            .map(|d| d.timestamp_millis());
+                                }
+                            } else {
+                                update(message, data)?;
+                            }
                         }
                     }
                     9 | 0x21 => {
@@ -415,6 +429,26 @@ pub(super) fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn background_sync_does_not_request_body_text() {
+        let c = MailCursor {
+            key: "k".into(),
+            folder: "in".into(),
+            metadata_only: true,
+            ..Default::default()
+        };
+        let root = wbxml::decode(&request(&c)).unwrap();
+        let options = root
+            .require(28)
+            .unwrap()
+            .require(15)
+            .unwrap()
+            .require(23)
+            .unwrap();
+        assert_eq!(options.value(24), Ok("3"));
+        assert_eq!(options.require(0x1105).unwrap().value(0x1107), Ok("0"));
+    }
+
     #[test]
     fn move_only_removes_confirmed_source_ids() {
         let ids = ["a".to_string(), "b".to_string(), "c".to_string()];

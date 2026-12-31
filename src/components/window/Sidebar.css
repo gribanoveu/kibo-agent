@@ -989,3 +989,24 @@
   margin-bottom: 8px;
   padding: 4px 8px;
 }
+.sidebar-pages .mode-opt:has(.mail-badge) { position: relative; }
+.mail-badge {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.window.compact-sidebar .mail-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 0;
+  width: 7px;
+  height: 7px;
+  overflow: hidden;
+  color: transparent;
+  background: var(--accent);
+}

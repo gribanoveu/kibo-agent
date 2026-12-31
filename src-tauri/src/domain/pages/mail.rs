@@ -26,6 +26,8 @@ pub enum ReadMode {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MailSettings {
+    pub background: bool,
+    pub notifications: bool,
     pub read_mode: ReadMode,
     pub period: Period,
     pub signature: String,
@@ -87,6 +89,7 @@ pub enum MailRequest {
 // A window cannot supply a SyncKey or fetch an arbitrary item.
 #[derive(Clone, Default)]
 pub struct MailCursor {
+    pub metadata_only: bool,
     pub session: String,
     pub folder: String,
     pub period: Period,
@@ -336,3 +339,11 @@ impl MailError {
         ]
     }
 }
+
+#[derive(Clone, Copy, Default, Serialize)]
+pub struct MailSignal {
+    pub changed: bool,
+    pub notify: bool,
+}
+
+pub type MailSink = std::sync::Arc<dyn Fn(MailSignal) + Send + Sync>;

@@ -58,8 +58,10 @@ impl Calendar {
         if *device != account.device {
             return Err(MailError::Detached);
         }
+        let stop = !settings.background;
         account.cache.mail = settings;
         self.store.save(&account)?;
+        if stop { state.watch.stop(); }
         state.snapshot = Some((
             account.device.clone(),
             Arc::new(std::mem::take(&mut account.cache)),
@@ -218,6 +220,10 @@ impl Calendar {
         batch.session.clone_from(&cursor.session);
         batch.folder.clone_from(&cursor.folder);
         batch.partial = cursor.more;
+        if matches!(request, MailRequest::SetRead { .. } | MailRequest::Move { .. }) {
+            state.watch.local_change(&cursor.folder, &batch);
+            self.wake_inbox();
+        }
         state.mail_cursor = Some(cursor);
         Ok(batch)
     }

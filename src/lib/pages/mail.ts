@@ -1,4 +1,5 @@
 import type { ImagePart } from "../chat/images";
+import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 
 export type MailMessage = {
@@ -20,7 +21,12 @@ export type MailMessage = {
 export type InboxSnapshot = { session: string; folder: string; folders: MailFolder[]; messages: MailMessage[]; partial: boolean };
 
 export type ReadMode = "manual" | "immediate" | "delayed";
-export type MailSettings = { readMode: ReadMode; period: Period; signature: string };
+export type MailSignal = { changed: boolean; notify: boolean };
+export const mailUnread = () => invoke<number | null>("mail_unread");
+export const onMailChanged = (changed: (signal: MailSignal) => void) =>
+  listen<MailSignal>("mail:changed", (event) => changed(event.payload));
+
+export type MailSettings = { background: boolean; notifications: boolean; readMode: ReadMode; period: Period; signature: string };
 export const mailSettings = () => invoke<MailSettings | null>("mail_settings");
 export const saveMailSettings = (session: string, settings: MailSettings) =>
   invoke<void>("mail_settings_save", { session, settings });

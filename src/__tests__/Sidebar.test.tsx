@@ -632,12 +632,13 @@ describe("pages", () => {
 });
 
 describe("tool pages", () => {
-  const views = (pages: ReturnType<typeof pagesShown>, page: PageId | null = null, onPage: (p: PageId) => void = () => {}) =>
+  const views = (pages: ReturnType<typeof pagesShown>, page: PageId | null = null, onPage: (p: PageId) => void = () => {}, mailUnread?: number) =>
     render(
       <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={pages}
+        mailUnread={mailUnread}
         page={page}
         onPage={onPage}
         sections={[{ path: null, chats }]}
@@ -656,6 +657,13 @@ describe("tool pages", () => {
         onToggleTheme={() => {}}
       />,
     );
+  test("Mail abbreviates a large unread count and shows the exact count on hover", () => {
+    views(pagesShown((feature) => feature === "mail"), null, undefined, 132);
+    const tab = screen.getByRole("tab", { name: "Mail" });
+    expect(tab.textContent).toContain("99+");
+    expect(tab.title).toBe("Unread in the last 7 days — 132");
+  });
+
   const tools = () => pagesShown((feature) => feature === "http-client" || feature === "mongodb");
 
   /// One tool page on screen is a plain row — there is nothing to choose
