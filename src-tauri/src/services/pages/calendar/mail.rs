@@ -365,8 +365,17 @@ impl Calendar {
                     cursor.editable_drafts.remove(&message.id);
                 }
             }
-            if let Some(files) = &message.attachments {
-                cursor.attachments.insert(message.id.clone(), files.clone());
+            if let Some(files) = &mut message.attachments {
+                if matches!(request, MailRequest::Html { .. }) {
+                    // HTML is optional. Only its CID images need fresh handles.
+                    // Keep the Sync download handles even when the reader rejects HTML.
+                    files.retain(|file| file.content_id.is_some());
+                    let known = cursor.attachments.entry(message.id.clone()).or_default();
+                    known.retain(|file| file.content_id.is_none());
+                    known.extend(files.iter().cloned());
+                } else {
+                    cursor.attachments.insert(message.id.clone(), files.clone());
+                }
             }
         }
         batch.session.clone_from(&cursor.session);

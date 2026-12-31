@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-31 Keep the selected email’s plain text and attachments when a formatted response does not match it after a deletion.
 - 2026-12-31 Read more of each email with one compact toolbar, smaller attachments and less blank space in Outlook messages.
 - 2026-12-31 Separate quoted Outlook messages into collapsible sections in formatted and plain text mail.
 - 2026-12-31 See branches in Exchange conversations and jump from a reply to its parent message.

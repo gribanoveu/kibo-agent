@@ -9,6 +9,7 @@ let settingsUnavailable = false;
 let branched = false;
 let threaded = false;
 let htmlAvailable = false;
+let wrongHtml = false;
 let reads = 0;
 let cacheReads = 0;
 let denied = false;
@@ -127,9 +128,12 @@ mock.module("@tauri-apps/api/core", () => ({
     }
     if (req.kind === "html") {
       if (fail || !htmlAvailable) throw { code: "mail.html" };
+      if (req.id === "2" || wrongHtml) return { ...snapshot, session: req.session, removed: [],
+        messages: [{ id: req.id, subject: req.id === "2" ? "Invoice" : "Planning", attachments: [] }],
+        html: "<p>EUR</p>" };
       return { ...snapshot, removed: [], messages: [{ id: "1", attachments: [
         ...snapshot.messages[0].attachments!, { id: "picture", contentId: "pic@org", name: "photo.png" },
-      ] }], html: '<style>global</style><script>exec()</script><p id="bad" class="modal" style="color:red" onclick="x()">Hi <b>team</b></p>' +
+      ] }], html: '<style>global</style><script>exec()</script><p id="bad" class="modal" style="color:red" onclick="x()">&lt;img src=&quot;https://invalid.test&quot;&gt; Hi <b>team</b></p>' +
         '<iframe src="https://invalid.test"></iframe><a href="javascript:x()">link</a><svg><image href="https://invalid.test"/></svg>' +
         '<img src="https://invalid.test/tracker"><img src="data:image/svg+xml,bad"><img src="cid:pic%40org" alt="Photo" srcset="https://invalid.test">' +
         '<table><tr><td>Report</td></tr></table>' };
@@ -215,6 +219,7 @@ afterEach(async () => {
   branched = false;
   threaded = false;
   htmlAvailable = false;
+  wrongHtml = false;
   reads = 0;
   cacheReads = 0;
   denied = false;
@@ -575,6 +580,45 @@ test("forward starts empty, blocks invalid recipients, and preserves blind copie
     files: [{ name: "test.txt", data: "YWJj" }] });
 });
 
+test("after deleting the lower row a mismatched HTML body cannot replace the upper row or its attachments", async () => {
+  connected = true;
+  htmlAvailable = true;
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Invoice");
+  expect(document.querySelector(".mail-html")?.textContent).toBe("EUR");
+  fireEvent.click(screen.getByLabelText("Move to Deleted Items"));
+  await screen.findByText("Moved to Deleted Items — 1 of 1");
+  wrongHtml = true;
+  fireEvent.click(screen.getByText("Planning"));
+  const retry = await screen.findByRole("button", { name: "Formatted view" });
+  expect(requests.at(-1)).toEqual({ kind: "html", session: "test", id: "1" });
+  expect(screen.getByRole("complementary").getAttribute("aria-label")).toBe("Planning");
+  expect(document.querySelector(".mail-text")?.textContent).toBe(snapshot.messages[0].text);
+  expect(document.querySelector(".mail-html")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save notes.pdf" }));
+  await screen.findByText("Saved");
+  expect(saved).toEqual([{ session: "test", message: "1", attachment: "a1" }]);
+  expect(screen.queryByText("Invoice")).toBeNull();
+  wrongHtml = false;
+  fireEvent.click(retry);
+  await screen.findByText("Report");
+  expect(document.querySelector(".mail-html")?.textContent).not.toContain("EUR");
+});
+
+test("matching the message body tolerates HTML markup and link destinations, but not a quoted copy", async () => {
+  const { mailHtml, matchesPreview } = await import("../lib/pages/mailHtml");
+  const tree = mailHtml('<p>Добрый <b>день!</b></p><a href="https://example.org">Отчёт</a><p>Готов</p>')!;
+  expect(matchesPreview("Добрый день!\r\nОтчёт <https://example.org> Готов", tree)).toBe(true);
+  expect(matchesPreview("Добрый день! Отч", tree)).toBe(true);
+  expect(matchesPreview("Отчёт готов", tree)).toBe(false);
+  const { matchesMailFetch } = await import("../lib/pages/mail");
+  const row = snapshot.messages[0];
+  expect(matchesMailFetch(row, { id: row.id })).toBe(true);
+  expect(matchesMailFetch(row, { id: "2" })).toBe(false);
+  expect(matchesMailFetch(row, { id: row.id, subject: "Invoice" })).toBe(false);
+  expect(matchesMailFetch(row, { id: row.id, received: 456000 })).toBe(false);
+});
+
 test("trash moves on confirmation, keeps a rejected message, and offers a way back", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
@@ -896,10 +940,11 @@ test("three-second marking requires uninterrupted foreground viewing of the same
   try {
     const page = render(<MailPage openPage={() => {}} />);
     await openMessage("Planning");
-    expect(clock.size).toBe(1);
+    await waitFor(() => expect(clock.size).toBe(1));
     fireEvent.click(screen.getByText("Invoice"));
     expect(clock.size).toBe(0);
     await openMessage("Planning");
+    await waitFor(() => expect(clock.size).toBe(1));
     fireEvent.blur(window);
     expect(clock.size).toBe(0);
     fireEvent.focus(window);

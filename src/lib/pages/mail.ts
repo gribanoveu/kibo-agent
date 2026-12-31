@@ -96,6 +96,16 @@ export function senderParts(sender: string) {
   return parts ? { name: parts[1].trim(), address: parts[2] } : { name: sender, address: "" };
 }
 
+/** A separate Fetch must never overwrite the selected Sync row's headers or plain body. */
+export function matchesMailFetch(message: MailMessage, fetched: MailBatch["messages"][number]) {
+  const address = (sender: string) => senderParts(sender).address.toLowerCase();
+  return fetched.id === message.id &&
+    (fetched.received == null || message.received == null || fetched.received === message.received) &&
+    (!fetched.conversation || !message.conversation || fetched.conversation === message.conversation) &&
+    (fetched.subject === undefined || fetched.subject.trim() === message.subject.trim()) &&
+    (!fetched.sender || !message.sender || address(fetched.sender) === address(message.sender));
+}
+
 const order = [2, 5, 3, 6, 4, 12, 1];
 
 export function folderOptions(folders: MailFolder[]) {

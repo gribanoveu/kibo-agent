@@ -87,3 +87,25 @@ export function readerHtml(nodes: MailNode[]): MailNode[] {
   }
   return result;
 }
+
+// Sync and ItemOperations render links, inline images and spacing differently.
+// Compare the beginning, not a substring: another reply may quote the whole
+// selected message further down. A truncated Sync preview is still useful.
+function opening(text: string) {
+  return text.replace(/https?:\/\/[^\s<>]+|\[cid:[^\]\r\n]*\]/gi, "")
+    .normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").slice(0, 256);
+}
+
+export function matchesPreview(plain: string, tree: MailNode[]): boolean {
+  const expected = opening(plain);
+  if (!expected) return true;
+  const text: string[] = [];
+  function collect(nodes: MailNode[]) {
+    for (const node of nodes) {
+      if (typeof node === "string") text.push(node);
+      else if ("tag" in node) collect(node.children);
+    }
+  }
+  collect(tree);
+  return opening(text.join(" ")).startsWith(expected);
+}

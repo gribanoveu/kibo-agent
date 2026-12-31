@@ -671,6 +671,45 @@ mod tests {
     }
 
     #[test]
+    fn html_fetch_keeps_sync_download_handles_and_only_adds_inline_files() {
+        use crate::domain::pages::mail::{Attachment, Message};
+        struct Fetch;
+        impl MailSource for Fetch {
+            fn execute(&self, _: &Account, _: &AtomicBool, _: &mut MailCursor, _: &MailRequest) -> Result<Inbox> {
+                let mut image = Attachment::new("photo.png", "cid-ref", None);
+                image.content_id = Some("photo".into());
+                Ok(Inbox {
+                    html: Some("<p>Test</p>".into()),
+                    messages: vec![Message {
+                        id: "m".into(),
+                        attachments: Some(vec![Attachment::new("other.pdf", "other", None), image]),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+            }
+        }
+        let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
+        c.connect(login(), true).unwrap();
+        let mut cursor = MailCursor { session: "s".into(), ..Default::default() };
+        cursor.ids.insert("m".into());
+        let file = Attachment::new("notes.pdf", "original", None);
+        let id = file.id.clone();
+        cursor.attachments.insert("m".into(), vec![file]);
+        c.lock().mail_cursor = Some(cursor);
+        for _ in 0..2 {
+            let batch = c.mail_inbox(&Fetch, true, MailRequest::Html { session: "s".into(), id: "m".into() }).unwrap();
+            let files = batch.messages[0].attachments.as_ref().unwrap();
+            assert_eq!(files.len(), 1);
+            let state = c.lock();
+            let cursor = state.mail_cursor.as_ref().unwrap();
+            assert_eq!(cursor.attachments["m"].len(), 2);
+            assert_eq!(cursor.attachments["m"][0].id, id);
+            assert!(cursor.inline("m", &files[0].id).is_some());
+        }
+    }
+
+    #[test]
     fn inline_preview_sanitizes_bytes_before_ipc_and_checks_the_message() {
         use crate::domain::pages::mail::{Attachment, MailError};
         struct Inline(Vec<u8>);

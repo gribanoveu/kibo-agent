@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { mailHtml, type MailNode } from "../../lib/pages/mailHtml";
-import { mailThreads, folderOptions, mailCached, mailInbox, mailSaveAttachment, onMailChanged, mergeMail, type InboxSnapshot, type MailMessage, type MailRequest, type Period } from "../../lib/pages/mail";
+import { mailHtml, matchesPreview, type MailNode } from "../../lib/pages/mailHtml";
+import { matchesMailFetch, mailThreads, folderOptions, mailCached, mailInbox, mailSaveAttachment, onMailChanged, mergeMail, type InboxSnapshot, type MailAttachment, type MailMessage, type MailRequest, type Period } from "../../lib/pages/mail";
 import { errorText, isUiError, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
 import { useMailFolders } from "./useMailFolders";
@@ -29,7 +29,7 @@ export function useMail(visible = true) {
   const [saved, setSaved] = useState<string[]>([]);
   const [period, setPeriod] = useState<Period>("week");
   const [selected, select] = useState<string>();
-  const [formatted, setFormatted] = useState<{ id: string; tree: MailNode[]; images: Map<string, string> }>();
+  const [formatted, setFormatted] = useState<{ session: string; id: string; files?: MailAttachment[]; tree: MailNode[]; images: Map<string, string> }>();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [checked, setChecked] = useState<string[]>();
   const [moved, setMoved] = useState<{ destination: string; count: number; total: number }>();
@@ -41,7 +41,7 @@ export function useMail(visible = true) {
   const generation = useRef(0);
 
   const request = useCallback(async (action: MailRequest, options: {
-    preview?: boolean; locate?: MailMessage; automaticHtml?: boolean;
+    preview?: boolean; locate?: MailMessage; automaticHtml?: boolean; htmlFor?: { folder: string; message: MailMessage };
   } = {}) => {
     const { preview, locate, automaticHtml } = options;
     const current = ++generation.current;
@@ -67,7 +67,7 @@ export function useMail(visible = true) {
         if (!image || !["image/png", "image/jpeg"].includes(image.mediaType)) return setError(t("mail.image"));
         const src = "data:" + image.mediaType + ";base64," + image.data;
         setFormatted((view) => {
-          if (!view || view.id !== action.id) return view;
+          if (!view || view.session !== action.session || view.id !== action.id) return view;
           const images = new Map(view.images);
           if (images.size >= 6) images.delete(images.keys().next().value!);
           images.set(action.attachment, src);
@@ -76,12 +76,17 @@ export function useMail(visible = true) {
         return;
       }
       if (action.kind === "html") {
+        const target = options.htmlFor;
+        const fetched = batch.messages[0];
         const tree = batch.html && mailHtml(batch.html);
-        if (!tree) {
+        if (!tree || !target || batch.session !== action.session || batch.folder !== target.folder ||
+            batch.messages.length !== 1 || fetched.id !== action.id || !matchesMailFetch(target.message, fetched) ||
+            !matchesPreview(target.message.text, tree)) {
           if (!automaticHtml) setError(t("mail.html"));
           return;
         }
-        setFormatted({ id: action.id, tree, images: new Map() });
+        setFormatted({ session: action.session, id: action.id, tree, files: fetched.attachments, images: new Map() });
+        return;
       }
       setSnapshot((previous) => mergeMail(previous, batch));
       if (action.kind === "more") setExtended(true);
@@ -102,6 +107,7 @@ export function useMail(visible = true) {
         if (failed.length) setError(t("ui.mail.bulkFailed", { n: failed.length, total: action.ids.length }));
       }
       if (action.kind === "move") {
+        setFormatted((view) => view && batch.removed.includes(view.id) ? undefined : view);
         setMoved({ destination: action.destination, count: batch.removed.length, total: action.ids.length });
         setChecked((current) => current && current.length > batch.removed.length
           ? current.filter((id) => !batch.removed.includes(id)) : undefined);
@@ -205,8 +211,9 @@ export function useMail(visible = true) {
   const attempted = useRef<{ session: string; id: string } | undefined>(undefined);
   const session = snapshot?.session;
   const messageId = reader?.id;
+  const folder = snapshot?.folder;
   useEffect(() => {
-    if (!messageId || !session || search.active || cached) {
+    if (!reader || !messageId || !folder || !session || search.active || cached) {
       attempted.current = undefined;
       return;
     }
@@ -214,8 +221,8 @@ export function useMail(visible = true) {
     if (attempted.current?.session === session && attempted.current.id === messageId) return;
     attempted.current = { session, id: messageId };
     setFormatted(undefined);
-    void request({ kind: "html", session, id: messageId }, { automaticHtml: true });
-  }, [messageId, session, search.active, cached, visible, pending, compose.busy, compose.open, request]);
+    void request({ kind: "html", session, id: messageId }, { automaticHtml: true, htmlFor: { folder, message: reader } });
+  }, [reader, folder, messageId, session, search.active, cached, visible, pending, compose.busy, compose.open, request]);
 
   const inbox = snapshot?.folders.find((f) => f.kind === 2)?.id;
   const liveInbox = !!inbox && inbox === snapshot?.folder && !cached && !search.active;
@@ -351,6 +358,7 @@ export function useMail(visible = true) {
     void request({ kind: "open", folder, period: range });
   }
 
+  const activeHtml = formatted && formatted.session === session && formatted.id === reader?.id && !search.active ? formatted : undefined;
   return {
     planner, folderEditor, sourceFolder, openSource, canReply: !search.active || !!reader?.canReply,
     meeting, liveInbox, drafts, inDrafts: inDrafts && !search.active, search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
@@ -358,10 +366,11 @@ export function useMail(visible = true) {
     canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.draft,
     inboxChanged: inboxChanged && !search.active, settings, compose, canCompose: !search.busy && !!snapshot && !cached && !pending && !compose.busy && !checked,
     threads, expanded, toggleThread, parent, openParent,
-    formatted: formatted?.id === selected ? formatted : undefined,
+    formatted: activeHtml,
     toggleHtml: () => {
-      if (formatted?.id === selected) setFormatted(undefined);
-      else if (snapshot && selected && !pending) void request({ kind: "html", session: snapshot.session, id: selected });
+      if (activeHtml) setFormatted(undefined);
+      else if (snapshot && reader && !pending) void request({ kind: "html", session: snapshot.session, id: reader.id },
+        { htmlFor: { folder: snapshot.folder, message: reader } });
     },
     loadImage: (attachment: string) => {
       if (snapshot && selected && !pending) void request({ kind: "inline", session: snapshot.session, id: selected, attachment });

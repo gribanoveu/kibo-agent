@@ -164,7 +164,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
           {t(mail.pending === "body" ? "ui.mail.fetching" : "ui.mail.full")}
         </button>}
       </div>}
-      {mail.formatted ? <MailHtml separateQuotes tree={mail.formatted.tree} files={message.attachments} images={mail.formatted.images}
+      {mail.formatted ? <MailHtml separateQuotes tree={mail.formatted.tree} files={mail.formatted.files ?? message.attachments} images={mail.formatted.images}
         load={mail.loadImage} busy={mail.compose.busy || !!mail.pending} /> :
         <MailText text={message.text || t("ui.mail.noText")} />}
     </aside>

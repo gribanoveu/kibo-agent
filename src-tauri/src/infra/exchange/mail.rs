@@ -340,18 +340,26 @@ fn formatted(bytes: &[u8], folder: &str, id: &str) -> Result<Inbox> {
     if html.len() > 1_048_576 {
         return Err(BAD);
     }
-    let mut batch = Inbox {
-        html: Some(html.to_owned()),
+    // Keep the Fetch identity even when there are no attachments. The reader
+    // compares it with Sync before displaying HTML or applying the file list.
+    let mut fetched = Message {
+        id: id.into(),
         ..Default::default()
     };
-    if let Some(files) = props.get(0x110e) {
-        batch.messages.push(Message {
-            id: id.into(),
-            attachments: Some(super::attachment::list(files)),
+    update(&mut fetched, props)?;
+    Ok(Inbox {
+        html: Some(html.to_owned()),
+        messages: vec![Message {
+            id: fetched.id,
+            conversation: fetched.conversation,
+            sender: fetched.sender,
+            subject: fetched.subject,
+            received: fetched.received,
+            attachments: fetched.attachments,
             ..Default::default()
-        });
-    }
-    Ok(batch)
+        }],
+        ..Default::default()
+    })
 }
 
 fn full_message(bytes: &[u8], folder: &str, id: &str) -> Result<Message> {
@@ -732,7 +740,11 @@ mod tests {
         b.extend([0, 0]);
         field(&mut b, 18, "in");
         field(&mut b, 13, "m");
-        b.extend([0, 20, 0x4b, 0, 17, 0x4a]);
+        b.extend([0, 20, 0x4b, 0, 2]);
+        field(&mut b, 0x14, "Subject");
+        field(&mut b, 0x18, "Alex");
+        field(&mut b, 0x0f, "2026-12-31T12:00:00Z");
+        b.extend([0, 17, 0x4a]);
         field(&mut b, 6, "2");
         field(&mut b, 11, "<b>hi</b>");
         b.extend([1; 5]);
@@ -740,7 +752,15 @@ mod tests {
         assert!(full_message(&b, "in", "m").is_err());
         let result = formatted(&b, "in", "m").unwrap();
         assert_eq!(result.html.as_deref(), Some("<b>hi</b>"));
-        assert!(result.messages.is_empty());
+        assert!(formatted(&b, "other-folder", "m").is_err());
+        assert_eq!(result.messages.len(), 1);
+        let fetched = &result.messages[0];
+        assert_eq!(fetched.id, "m");
+        assert_eq!(fetched.subject.as_deref(), Some("Subject"));
+        assert_eq!(fetched.sender.as_deref(), Some("Alex"));
+        assert!(fetched.received.is_some());
+        assert!(fetched.text.is_none());
+        assert!(fetched.attachments.is_none());
     }
 
     #[test]
