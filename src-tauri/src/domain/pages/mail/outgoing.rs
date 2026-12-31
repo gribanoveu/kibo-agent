@@ -30,7 +30,7 @@ pub struct Outgoing {
 }
 
 // Display names are never interpreted as addresses or copied into MIME headers.
-fn valid_address(address: &str) -> bool {
+pub(super) fn valid_address(address: &str) -> bool {
     let Some((local, domain)) = address.split_once('@') else {
         return false;
     };

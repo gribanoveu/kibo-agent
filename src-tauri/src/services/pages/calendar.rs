@@ -22,6 +22,7 @@ struct State {
     synced: bool,
     snapshot: Option<(String, Arc<Cache>)>,
     active: Option<Arc<AtomicBool>>,
+    mail_search: Option<Arc<AtomicBool>>,
     mail_request: Option<Arc<AtomicBool>>,
     watch: inbox::Watch,
     offline_session: Option<String>,
@@ -546,6 +547,39 @@ mod tests {
         assert_eq!(copy.messages[0].id, "in");
         assert!(matches!(open(None, false), Err(MailError::Access)));
         assert!(store.load_mail().unwrap().is_none());
+    }
+
+    #[test]
+    fn search_requires_the_live_session_and_drops_late_results() {
+        use crate::domain::pages::mail::{search::{Hits, Search}, MailError};
+        let c = calendar(Arc::new(Memory::default()), |_| Ok(()));
+        c.connect(login(), true).unwrap();
+        let batch = c.mail_inbox(&MailReader, true, MailRequest::Open {
+            folder: None, period: Default::default()
+        }).unwrap();
+        let q = |query: &str| Search {
+            session: batch.session.clone(), query: query.into(), directory: true, offset: 0,
+        };
+        assert!(matches!(c.search_mail(false, q("abc"), |_,_,_| panic!()), Err(MailError::Disabled)));
+        for term in ["ab", "bad\0query", "  "] {
+            assert!(matches!(c.search_mail(true, q(term), |_,_,_| panic!()), Err(MailError::Search)));
+        }
+        let mut stale = q("abc");
+        stale.session = "old".into();
+        assert!(matches!(c.search_mail(true, stale, |_,_,_| panic!()), Err(MailError::Detached)));
+        let result = c.search_mail(true, q("abc"), |_,token,_| {
+            c.search_mail(true, q("abcd"), |_,_,_| Ok(Hits::default())).unwrap();
+            assert!(token.load(Ordering::Acquire));
+            Ok(Hits::default())
+        });
+        assert!(matches!(result,Err(MailError::Detached)));
+        assert!(c.lock().mail_cursor.as_ref().unwrap().ids.contains("known"));
+        let result = c.search_mail(true, q("abc"), |_,token,_| {
+            c.disconnect().unwrap();
+            assert!(token.load(Ordering::Acquire));
+            Ok(Hits::default())
+        });
+        assert!(matches!(result,Err(MailError::Detached)));
     }
 
     struct MailReader;

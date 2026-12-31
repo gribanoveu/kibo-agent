@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { mailInbox, mailSend, type MailMessage, type Outgoing } from "../../lib/pages/mail";
 import { addresses, fields, recipients, type Field, initialPeople, initialSubject, type Mode, type People, type Person } from "../../lib/pages/mailCompose";
+import { useMailDirectory } from "./useMailSearch";
 import { errorText, t } from "../../lib/ui/i18n";
 
 type Draft = {
@@ -34,6 +35,14 @@ export function useMailCompose(session?: string, signature = "") {
   const attempt = useRef<string>("");
   const generation = useRef(0);
   const locked = useRef(false);
+
+  const directory = useMailDirectory(open && !review ? session : undefined, draft?.input, draft?.people);
+
+  function choose(key: Field, person: Person) {
+    if (!draft || directory.field !== key) return;
+    update({ people: { ...draft.people, [key]: [...draft.people[key], person] },
+      input: { ...draft.input, [key]: "" } });
+  }
 
   function discard() {
     setDraft(undefined);
@@ -133,7 +142,7 @@ export function useMailCompose(session?: string, signature = "") {
     }
   }
 
-  return { draft, begin, busy, error, open, review, uncertain, sent, update, add, check, send, discard,
+  return { directory, choose, draft, begin, busy, error, open, review, uncertain, sent, update, add, check, send, discard,
     hide: () => { if (!locked.current) show(false); },
     edit: () => { setError(""); setReview(false); },
     dismiss: () => setSent(false),

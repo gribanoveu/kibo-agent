@@ -4,6 +4,7 @@ pub mod outgoing;
 pub mod attachment;
 mod items;
 mod mail;
+pub mod search;
 mod policy;
 mod store;
 mod timezone;

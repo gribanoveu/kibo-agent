@@ -3,6 +3,7 @@ import { mailHtml, type MailNode } from "../../lib/pages/mailHtml";
 import { mailThreads, folderOptions, mailCached, mailInbox, mailSaveAttachment, onMailChanged, mergeMail, type InboxSnapshot, type MailRequest, type Period } from "../../lib/pages/mail";
 import { errorText, isUiError, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
+import { useMailboxSearch } from "./useMailSearch";
 import { useMailCompose } from "./useMailCompose";
 import { useMailReadTimer, useMailSettings } from "./useMailSettings";
 
@@ -30,6 +31,7 @@ export function useMail(visible = true) {
   const [moved, setMoved] = useState<{ destination: string; count: number; total: number }>();
   const [query, setQuery] = useState("");
   const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const search = useMailboxSearch(connected && !cached ? snapshot?.session : undefined, query);
   const [unread, setUnread] = useState(false);
   const compose = useMailCompose(connected ? snapshot?.session : undefined, settings.value?.signature);
   const generation = useRef(0);
@@ -138,19 +140,20 @@ export function useMail(visible = true) {
   }, [cached, settings.value?.offline]);
 
   const rows = useMemo(() => {
+    if (search.results) return search.results;
     const term = query.trim().toLocaleLowerCase();
     return snapshot?.messages.filter((message) =>
       (!flaggedOnly || message.flagged) && (!unread || !message.read) && (!term || [message.sender, message.recipient ?? "", message.cc ?? "", message.subject, message.text]
         .some((value) => value.toLocaleLowerCase().includes(term))),
     ) ?? [];
-  }, [snapshot, query, unread, flaggedOnly]);
+  }, [snapshot, query, unread, flaggedOnly, search.results]);
 
   const current = connected ? rows.find((m) => m.id === selected) : undefined;
   const autoRead = useMailReadTimer(snapshot?.session, current?.id, settings.value?.readMode ?? "manual",
-    visible && !cached && !!current && !current.read && !pending && !compose.open && !compose.busy && !settings.draft, request);
+    visible && !cached && !search.active && !!current && !current.read && !pending && !compose.open && !compose.busy && !settings.draft, request);
   // Automatic marking can remove a row under the unread filter. Keep the
   // reader open until the user finishes with that message.
-  const reader = current ?? (connected && unread && selected && autoRead.marked === selected
+  const reader = current ?? (!search.active && connected && unread && selected && autoRead.marked === selected
     ? snapshot?.messages.find((m) => m.id === selected) : undefined);
 
   const threads = useMemo(() => mailThreads(rows, !checked), [rows, checked]);
@@ -192,13 +195,13 @@ export function useMail(visible = true) {
 
   const ids = checked ?? (selected ? [selected] : []);
   function move(destination: string) {
-    if (!snapshot || locked || !ids.length || !destinations.some((f) => f.value === destination)) return;
+    if (search.active || !snapshot || locked || !ids.length || !destinations.some((f) => f.value === destination)) return;
     void request({ kind: "move", session: snapshot.session, destination, ids });
   }
 
   function toggle(id: string) {
     if (!checked) {
-      if (!cached && selected !== id) autoRead.arm(rows.find((m) => m.id === id)?.read ? undefined : id);
+      if (!cached && !search.active && selected !== id) autoRead.arm(rows.find((m) => m.id === id)?.read ? undefined : id);
       return select(id);
     }
     if (pending) return;
@@ -227,6 +230,14 @@ export function useMail(visible = true) {
     }
   }
 
+  function searchAll() {
+    select(undefined);
+    setFormatted(undefined);
+    setError(undefined);
+    setMoved(undefined);
+    void search.run();
+  }
+
   function open(folder = cached ? null : snapshot?.folder ?? null, range = period) {
     if (!cached && (folder !== snapshot?.folder || range !== period)) {
       select(undefined);
@@ -238,9 +249,10 @@ export function useMail(visible = true) {
   }
 
   return {
+    search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
     cached, unreachable: cached && unreachable, cachedAt: snapshot?.cachedAt, cacheFailed: snapshot?.cacheFailed,
-    canConfigure: !!snapshot && !pending && !compose.busy && !checked && !compose.draft,
-    inboxChanged, settings, compose, canCompose: !!snapshot && !cached && !pending && !compose.busy && !checked,
+    canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.draft,
+    inboxChanged: inboxChanged && !search.active, settings, compose, canCompose: !search.active && !!snapshot && !cached && !pending && !compose.busy && !checked,
     threads, expanded, toggleThread,
     formatted: formatted?.id === selected ? formatted : undefined,
     toggleHtml: () => {
@@ -254,12 +266,17 @@ export function useMail(visible = true) {
     dismissMove: () => setMoved(undefined),
     selectMany: () => { select(undefined); setChecked(checked ? undefined : []); },
     saveAttachment, saving, saved,
-    connected, pending, error: settings.loadError ?? (cached && unreachable ? undefined : error), query, setQuery: (value: string) => { setChecked(undefined); setQuery(value); },
+    connected, pending, error: search.error ?? settings.loadError ?? (cached && unreachable ? undefined : error),
+    query, setQuery: (value: string) => {
+      if (search.active && value.trim() !== query.trim()) select(undefined);
+      setChecked(undefined);
+      setQuery(value);
+    },
     unread, setUnread, flaggedOnly, setFlaggedOnly, period,
     rows, selected: reader, select,
-    outgoing: [3, 5, 6].includes(snapshot?.folders.find((f) => f.id === snapshot.folder)?.kind ?? 0),
-    folders: snapshot?.folders ?? [], folder: snapshot?.folder, partial: snapshot?.partial, empty: !snapshot?.messages.length,
-    open, more: () => snapshot && request({ kind: "more", session: snapshot.session }),
+    outgoing: !search.active && [3, 5, 6].includes(snapshot?.folders.find((f) => f.id === snapshot.folder)?.kind ?? 0),
+    folders: snapshot?.folders ?? [], folder: snapshot?.folder, partial: search.active ? search.more : snapshot?.partial, empty: !search.active && !snapshot?.messages.length,
+    open, more: () => search.active ? search.loadMore() : snapshot && request({ kind: "more", session: snapshot.session }),
     setFlag: (flagged: boolean) => {
       if (snapshot && selected && !pending) void request({ kind: "setFlag", session: snapshot.session, id: selected, flagged });
     },

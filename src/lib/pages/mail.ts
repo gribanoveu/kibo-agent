@@ -55,14 +55,17 @@ export type MailBatch = Omit<InboxSnapshot, "messages"> & {
 export const mailCached = () => invoke<MailBatch | null>("mail_cached");
 export const mailInbox = (request: MailRequest) => invoke<MailBatch>("mail_inbox", { request });
 
+export function normalizeMail(patch: MailBatch["messages"][number], prior?: MailMessage): MailMessage {
+  return { sender: "", subject: "", text: "", read: false, received: null, truncated: false, ...prior, ...patch };
+}
+
 /** A Sync change can carry just one field, e.g. a read flag from the phone. */
 export function mergeMail(previous: InboxSnapshot | undefined, batch: MailBatch): InboxSnapshot {
   const prior = previous?.session === batch.session ? previous : undefined;
   const messages = new Map(prior?.messages.map((m) => [m.id, m]));
   for (const id of batch.removed) messages.delete(id);
   for (const patch of batch.messages) {
-    const base = messages.get(patch.id) ?? { sender: "", subject: "", text: "", read: false, received: null, truncated: false };
-    messages.set(patch.id, { ...base, ...patch });
+    messages.set(patch.id, normalizeMail(patch, messages.get(patch.id)));
   }
   return {
     cachedAt: batch.cachedAt, cacheFailed: batch.cacheFailed,
@@ -133,3 +136,12 @@ export function mailThreads(rows: MailMessage[], group: boolean) {
   }
   return Array.from(threads, ([key, messages]) => ({ key, messages }));
 }
+
+export type MailHits = {
+  messages: MailBatch["messages"];
+  contacts: import("./mailCompose").Person[];
+  next: number | null;
+};
+
+export const mailSearch = (session: string, query: string, directory: boolean, offset = 0) =>
+  invoke<MailHits>("mail_search", { request: { session, query, directory, offset } });

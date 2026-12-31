@@ -19,3 +19,28 @@
 .mail-compose textarea { resize: vertical; min-height: 10em; }
 .mail-compose textarea, .mail-review-body { line-height: 1.55; }
 .mail-review-body { white-space: pre-wrap; user-select: text; margin-bottom: 14px; }
+.mail-directory {
+  max-height: 12em;
+  overflow-y: auto;
+  background: var(--bg-field);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  font-size: var(--fs-sm);
+}
+.mail-directory button {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  width: 100%;
+  text-align: left;
+  color: var(--text);
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+}
+.mail-directory button:hover, .mail-directory button:focus-visible { background: var(--bg-hover); }
+.mail-directory bdi + bdi { color: var(--text-dim); }
+.mail-directory p { margin: 4px 10px; }

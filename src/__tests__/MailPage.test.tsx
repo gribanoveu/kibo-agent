@@ -9,6 +9,8 @@ let threaded = false;
 let reads = 0;
 let cacheReads = 0;
 let denied = false;
+type SearchRequest = { session: string; query: string; directory: boolean; offset: number };
+const searches: SearchRequest[] = [];
 const saved: unknown[] = [];
 const submissions: unknown[] = [];
 const requests: MailRequest[] = [];
@@ -37,6 +39,15 @@ const snapshot: InboxSnapshot = {
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest; settings: MailSettings }) => {
+    if (name === "mail_search") {
+      const search = args.request as unknown as SearchRequest;
+      searches.push(search);
+      if (fail) throw { code: "mail.search" };
+      return search.directory
+        ? { contacts: [{ name: "Петров Иван", address: "ivan@example.org" }], messages: [], next: null }
+        : { contacts: [], messages: [{ id: "hit" + search.offset, subject: search.offset ? "Earlier" : "Archive",
+            text: "Server result", sender: "Alex", read: false, truncated: true }], next: search.offset ? null : 1 };
+    }
     if (name === "mail_cached") {
       cacheReads++;
       return { cachedAt: 123000, session: "cached", folder: "in", partial: false, folders: [], removed: [],
@@ -119,6 +130,7 @@ afterEach(() => {
   cacheReads = 0;
   denied = false;
   saved.length = 0;
+  searches.length = 0;
   submissions.length = 0;
   requests.length = 0;
   fail = false;
@@ -618,4 +630,84 @@ test("turning off local storage while offline removes the preview", async () => 
   await waitFor(() => expect(screen.queryAllByText("Cached agenda")).toHaveLength(0));
   expect(settings.offline).toBe(false);
   expect(reads).toBe(1);
+});
+
+test("server search is explicit, pages separately and leaves the folder intact", async () => {
+  connected = true;
+  settings = { ...defaults, readMode: "immediate" };
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  const input = screen.getByLabelText("Search loaded messages");
+  fireEvent.change(input, { target: { value: "Plan" } });
+  expect(searches).toHaveLength(0);
+  fireEvent.click(screen.getByText("Search all Exchange folders"));
+  fireEvent.click(await screen.findByText("Archive"));
+  expect(searches[0]).toEqual({ session: "test", query: "Plan", directory: false, offset: 0 });
+  expect(screen.queryByLabelText("Mark as read")).toBeNull();
+  expect(screen.queryByText("Reply all")).toBeNull();
+  fireEvent.click(screen.getByText("Load more"));
+  await screen.findByText("Earlier");
+  expect(searches[1].offset).toBe(1);
+  expect(screen.queryByText("Load more")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Back to loaded messages"));
+  expect(screen.getByText("Planning")).toBeTruthy();
+  expect(screen.queryByText("Invoice")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Clear search"));
+  expect(screen.getByText("Invoice")).toBeTruthy();
+  expect(requests.map((r) => r.kind)).toEqual(["open"]);
+});
+
+test("directory suggestions add only the chosen address and exclude it from other fields", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("New message"));
+  const to = screen.getByRole("textbox", { name: "To" });
+  fireEvent.focus(to);
+  fireEvent.change(to, { target: { value: "Пе" } });
+  expect(screen.queryByLabelText("Exchange directory")).toBeNull();
+  fireEvent.change(to, { target: { value: "Пет" } });
+  fireEvent.click(await screen.findByText("Петров Иван"));
+  expect(searches[0]).toEqual({ session: "test", query: "Пет", directory: true, offset: 0 });
+  expect(screen.getByTitle("ivan@example.org").textContent).toBe("Петров Иван");
+  const cc = screen.getByRole("textbox", { name: "Cc" });
+  fireEvent.focus(cc);
+  fireEvent.change(cc, { target: { value: "Иван" } });
+  await screen.findByText("No matches in the directory");
+  fireEvent.change(cc, { target: { value: "" } });
+  fireEvent.click(screen.getByText("Review message"));
+  expect(submissions).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("Message sent");
+  expect(submissions[0]).toMatchObject({ to: ["ivan@example.org"], cc: [], bcc: [] });
+});
+
+test("failed server search leaves the local filter and folder usable", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fail = true;
+  fireEvent.change(screen.getByLabelText("Search loaded messages"), { target: { value: "Plan" } });
+  fireEvent.click(screen.getByText("Search all Exchange folders"));
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByLabelText("Back to loaded messages"));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("Planning")).toBeTruthy();
+  expect(reads).toBe(1);
+});
+
+test("directory failure leaves manual Bcc entry usable", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("New message"));
+  const bcc = screen.getByRole("textbox", { name: "Bcc" });
+  fireEvent.focus(bcc);
+  fail = true;
+  fireEvent.change(bcc, { target: { value: "manual@example.org" } });
+  await screen.findByText("Directory unavailable. Enter the address manually.");
+  expect((bcc as HTMLInputElement).value).toBe("manual@example.org");
+  fireEvent.click(screen.getByText("Review message"));
+  expect(screen.getByText("manual@example.org")).toBeTruthy();
+  expect(submissions).toHaveLength(0);
 });

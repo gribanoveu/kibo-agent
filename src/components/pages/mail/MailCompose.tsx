@@ -14,7 +14,7 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
   const positionBody = useCallback((field: HTMLTextAreaElement | null) => {
     if (field) field.setSelectionRange(0, 0);
   }, []);
-  const { draft, review, busy, update } = compose;
+  const { draft, review, busy, update, directory } = compose;
   if (!draft) return null;
   const footer = <>
     {(!review || compose.uncertain) && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.discard}>{t("ui.mail.discard")}</button>}
@@ -29,11 +29,13 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
       {review && <p>{t("ui.mail.recipientsTotal", { n: fields.reduce((n, key) => n + draft.people[key].length, 0) })}</p>}
       {draft.unknownSelf && <p>{t("ui.mail.unknownSelf")}</p>}
       {draft.mode === "forward" && <p>{t("ui.mail.forwardNote")}</p>}
-      {fields.map((key) => <div className="mail-field" key={key}>
+      {fields.map((key) => <div className="mail-field" key={key}
+        onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) directory.focus(undefined); }}>
         <Recipients field={key} people={draft.people[key]} review={review}
           remove={review ? undefined : (p) => update({ people: { ...draft.people, [key]: draft.people[key].filter((person) => person !== p) } })} />
         {!review && <div className="mail-address">
-          <input value={draft.input[key]} aria-label={t(`ui.mail.${key}`)} placeholder={draft.people[key].length ? t("ui.mail.addMore") : t(`ui.mail.${key}`)}
+          <input value={draft.input[key]} aria-label={t(`ui.mail.${key}`)} placeholder={draft.people[key].length ? t("ui.mail.addMore") : t(`ui.mail.${key}`) + " · " + t("ui.mail.nameOrAddress")}
+            onFocus={() => directory.focus(key)}
             onPaste={(e) => {
               const value = e.clipboardData.getData("text/plain");
               if (!draft.input[key] && /[,;\n\r]/.test(value)) {
@@ -44,6 +46,14 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
             onChange={(e) => update({ input: { ...draft.input, [key]: e.target.value } })} />
           <button type="button" className="iconbtn" disabled={!draft.input[key].trim()} onClick={() => compose.add(key)}
             aria-label={t("ui.mail.addPerson", { field: t(`ui.mail.${key}`) })}><Plus size={14} /></button>
+        </div>}
+        {directory.field === key && <div className="mail-directory" role="group" aria-label={t("ui.mail.directory")}>
+          {directory.contacts.map((person) => <button type="button" key={person.address}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => compose.choose(key, person)}>
+            <bdi>{person.name}</bdi>{person.name !== person.address && <bdi>{person.address}</bdi>}
+          </button>)}
+          {!directory.contacts.length && <p role="status">{t(directory.busy ? "ui.mail.directoryBusy"
+            : directory.failed ? "ui.mail.directoryError" : "ui.mail.directoryEmpty")}</p>}
         </div>}
       </div>)}
       {review ? <><h3>{draft.subject || t("ui.mail.noSubject")}</h3><div className="mail-review-body">{draft.body}</div></>

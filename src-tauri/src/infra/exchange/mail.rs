@@ -200,7 +200,7 @@ fn request(cursor: &MailCursor) -> Vec<u8> {
     b
 }
 
-fn update(message: &mut Message, data: &Node) -> Result<()> {
+pub(super) fn update(message: &mut Message, data: &Node) -> Result<()> {
     if let Ok(conversation) = data.value(0x1609) {
         message.conversation = Some(conversation.to_owned());
     }

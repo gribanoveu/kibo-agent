@@ -106,3 +106,19 @@ pub fn mail_unread(calendar: State<'_, Arc<Calendar>>) -> Option<usize> {
 fn mail_event_matches_the_window() {
     assert_eq!(MAIL_EVENT, "mail:changed");
 }
+
+#[tauri::command]
+pub async fn mail_search(
+    calendar: State<'_, Arc<Calendar>>,
+    request: crate::domain::pages::mail::search::Search,
+) -> Result<crate::domain::pages::mail::search::Hits, UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || {
+        calendar.search_mail(
+            features::enabled().is_on(Feature::Mail),
+            request,
+            crate::infra::exchange::search::execute,
+        )
+    })
+    .await
+}

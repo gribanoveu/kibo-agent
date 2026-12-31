@@ -1,6 +1,7 @@
 //! Only text and display metadata reach the window. No Exchange cursor or credentials.
 pub mod outgoing;
 pub mod offline;
+pub mod search;
 use super::calendar::{Account, CalendarError};
 use crate::domain::ui::ui_text::UiText;
 use serde::Serialize;
@@ -242,6 +243,8 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Exchange search is unavailable. Check your query and try again.")]
+    Search,
     #[error("Use a signature of up to 2000 characters without null bytes.")]
     Signature,
     #[error("Formatted mail is unavailable. The plain text is still available.")]
@@ -300,6 +303,7 @@ impl UiText for MailError {
         match self {
             Self::FlagFailed => "mail.flagFailed",
             Self::Image => "mail.image",
+            Self::Search => "mail.search",
             Self::Signature => "mail.signature",
             Self::Html => "mail.html",
             Self::MoveFailed => "mail.moveFailed",
@@ -326,6 +330,7 @@ impl MailError {
         vec![
             Self::FlagFailed,
             Self::Image,
+            Self::Search,
             Self::Signature,
             Self::Html,
             Self::MoveFailed,

@@ -15,6 +15,9 @@ use std::sync::{
 
 impl State {
     pub(super) fn cancel_mail(&mut self) {
+        if let Some(token) = self.mail_search.take() {
+            token.store(true, Ordering::Release);
+        }
         if let Some(token) = self.mail_request.take() {
             token.store(true, Ordering::Release);
         }
@@ -456,6 +459,57 @@ impl Calendar {
             {
                 state.mail_request = None;
             }
+        }
+        result
+    }
+}
+
+use crate::domain::pages::mail::search::{Hits, Search};
+
+impl Calendar {
+    pub fn search_mail(
+        &self,
+        enabled: bool,
+        request: Search,
+        search: impl FnOnce(&Account, &AtomicBool, &Search) -> crate::domain::pages::calendar::Result<Hits>,
+    ) -> Result<Hits, MailError> {
+        if !enabled {
+            return Err(MailError::Disabled);
+        }
+        request.validate()?;
+        let token = Arc::new(AtomicBool::new(false));
+        let device = {
+            let mut state = self.lock();
+            if revoked(state.issue) {
+                return Err(MailError::Access);
+            }
+            if state.mail_cursor.as_ref().is_none_or(|c| c.session != request.session) {
+                return Err(MailError::Detached);
+            }
+            let device = state.snapshot.as_ref().ok_or(MailError::Detached)?.0.clone();
+            // A newer query supersedes the last one, never an in-flight send or move.
+            if let Some(previous) = state.mail_search.replace(token.clone()) {
+                previous.store(true, Ordering::Release);
+            }
+            device
+        };
+        let result = (|| {
+            let account = self.store.load()?.ok_or(MailError::Detached)?;
+            if token.load(Ordering::Acquire) || account.device != device {
+                return Err(MailError::Detached);
+            }
+            search(&account, &token, &request).map_err(|e| match MailError::from(e) {
+                MailError::Protocol => MailError::Search,
+                error => error,
+            })
+        })();
+        let mut state = self.lock();
+        if token.load(Ordering::Acquire) {
+            return Err(MailError::Detached);
+        }
+        state.mail_search = None;
+        if revoked(state.issue) {
+            return Err(MailError::Access);
         }
         result
     }
