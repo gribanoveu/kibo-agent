@@ -1,19 +1,18 @@
-import { useCallback, useRef } from "react";
+import { useRef } from "react";
 import type { useMailCompose } from "../../../hooks/pages/useMailCompose";
 import { fields } from "../../../lib/pages/mailCompose";
 import { attachmentSize } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
 import { FilePen, Plus, Send, X } from "../../icons";
 import { Modal } from "../../ui/Modal";
+import { MailHtml } from "./MailHtml";
+import { MailBodyEditor } from "./MailBodyEditor";
 import { Recipients } from "./Recipients";
 import "./MailCompose.css";
 
 export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCompose> }) {
   const t = useT();
   const files = useRef<HTMLInputElement>(null);
-  const positionBody = useCallback((field: HTMLTextAreaElement | null) => {
-    if (field) field.setSelectionRange(0, 0);
-  }, []);
   const { draft, review, busy, update, directory } = compose;
   if (!draft) return null;
   const footer = <>
@@ -23,14 +22,14 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
     {compose.canSave && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.saveDraft}>
       <FilePen size={14} />{t(busy ? "ui.mail.savingDraft" : compose.restored && draft.serverId ? "ui.mail.saveCopy" : "ui.mail.saveDraft")}
     </button>}
-    <button key={review ? "send" : "review"} className="btn btn-primary" type="button" disabled={busy} onClick={review ? compose.send : compose.check}>
+    <button key={review ? "send" : "review"} className="btn btn-primary" type="button" disabled={busy || compose.waitingPreview} onClick={review ? compose.send : compose.check}>
       <Send size={14} />{t(!review ? "ui.mail.review" : busy ? "ui.mail.sending" : compose.uncertain ? "ui.mail.retry" : "ui.mail.send")}
     </button>
   </>;
   return <Modal wide open={compose.open} title={t(review ? "ui.mail.review" : draft.serverId ? "ui.mail.editDraft" : `ui.mail.${draft.mode}`)}
     onClose={compose.hide} footer={footer}>
     <div className="mail-compose text-scale" inert={busy}>
-      {draft.serverId && <p>{t(compose.restored ? "ui.mail.restoredCopy" : "ui.mail.savedCopyHint")}</p>}
+      {draft.serverId && !draft.markdown && <p>{t(compose.restored ? "ui.mail.restoredCopy" : "ui.mail.savedCopyHint")}</p>}
       {review && <p>{t("ui.mail.recipientsTotal", { n: fields.reduce((n, key) => n + draft.people[key].length, 0) })}</p>}
       {draft.unknownSelf && <p>{t("ui.mail.unknownSelf")}</p>}
       {draft.mode === "forward" && <p>{t("ui.mail.forwardNote")}</p>}
@@ -61,12 +60,16 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
             : directory.failed ? "ui.mail.directoryError" : "ui.mail.directoryEmpty")}</p>}
         </div>}
       </div>)}
-      {review ? <><h3>{draft.subject || t("ui.mail.noSubject")}</h3><div className="mail-review-body">{draft.body}</div></>
+      {review ? <>
+        <h3>{draft.subject || t("ui.mail.noSubject")}</h3>
+        {compose.preview ? <MailHtml tree={compose.preview} /> : compose.waitingPreview && !compose.error
+          ? <p role="status">{t("ui.mail.previewBusy")}</p>
+          : <div className="mail-review-body">{draft.body}</div>}
+      </>
         : <>
           <input aria-label={t("ui.mail.subject")} placeholder={t("ui.mail.subject")} value={draft.subject}
             onChange={(e) => update({ subject: e.target.value })} />
-          <textarea ref={positionBody} aria-label={t("ui.mail.body")} placeholder={t("ui.mail.body")} value={draft.body}
-            onChange={(e) => update({ body: e.target.value })} />
+          <MailBodyEditor body={draft.body} markdown={!!draft.markdown} update={update} />
         </>}
       {draft.files.map((file, i) => <div className="mail-address" key={i}>
         <span>{file.name}</span><small>{attachmentSize(file.size, locale())}</small>

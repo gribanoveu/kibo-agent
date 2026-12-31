@@ -48,6 +48,8 @@ impl ServerDraft {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Outgoing {
+    #[serde(default)]
+    pub markdown: bool,
     pub session: String,
     pub client_id: String,
     pub source: Option<Source>,

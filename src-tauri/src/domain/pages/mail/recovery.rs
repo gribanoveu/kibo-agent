@@ -31,6 +31,8 @@ pub struct Fields<T> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Editor {
+    #[serde(default)]
+    markdown: bool,
     mode: Mode,
     pub source: Option<Source>,
     people: Fields<Vec<Person>>,

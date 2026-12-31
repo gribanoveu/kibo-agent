@@ -119,6 +119,7 @@ export function attachmentSize(bytes: number, language: string) {
 }
 
 export type Outgoing = {
+  markdown?: boolean;
   session: string;
   clientId: string;
   source: { reply: string } | { forward: string } | null;
@@ -130,7 +131,7 @@ export type Outgoing = {
   files: { name: string; data: string }[];
 };
 
-export type LocalDraft = Pick<Outgoing, "source" | "subject" | "body" | "files"> & {
+export type LocalDraft = Pick<Outgoing, "markdown" | "source" | "subject" | "body" | "files"> & {
   mode: import("./mailCompose").Mode;
   people: import("./mailCompose").People;
   input: Record<import("./mailCompose").Field, string>;
@@ -143,8 +144,9 @@ export type LocalDraft = Pick<Outgoing, "source" | "subject" | "body" | "files">
 export const mailAutosave = (session: string, draft: LocalDraft | null) =>
   invoke<void>("mail_autosave", { session, draft });
 
-export type ServerDraft = Omit<Outgoing, "source" | "files"> & { id: string | null };
+export type ServerDraft = Omit<Outgoing, "source" | "files" | "markdown"> & { id: string | null };
 export const mailSaveDraft = (request: ServerDraft) => invoke<void>("mail_save_draft", { request });
+export const mailPreview = (body: string) => invoke<string>("mail_preview", { body });
 export const mailSend = (request: Outgoing) => invoke<void>("mail_send", { request });
 
 /** Group only messages Exchange identified, keeping the newest visible row first. */

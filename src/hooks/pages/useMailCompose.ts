@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { mailInbox, mailSaveDraft, mailSend, type MailMessage, type LocalDraft } from "../../lib/pages/mail";
+import { mailHtml, type MailNode } from "../../lib/pages/mailHtml";
+import { mailInbox, mailPreview, mailSaveDraft, mailSend, type MailMessage, type LocalDraft } from "../../lib/pages/mail";
 import { addresses, fields, recipients, type Field, initialPeople, initialSubject, type Mode, type Person } from "../../lib/pages/mailCompose";
 import { useMailDirectory } from "./useMailSearch";
 import { errorText, t } from "../../lib/ui/i18n";
@@ -12,6 +13,9 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
   const [draft, setDraft] = useState<Draft>();
   const [open, show] = useState(false);
   const [review, setReview] = useState(false);
+  const [preview, setPreview] = useState<MailNode[]>();
+  const previewBody = review && draft?.markdown ? draft.body : undefined;
+  const waitingPreview = previewBody !== undefined && !preview;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [savedDraft, setSavedDraft] = useState(false);
@@ -23,6 +27,21 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
   const locked = useRef(false);
 
   const directory = useMailDirectory(open && !review ? session : undefined, draft?.input, draft?.people);
+
+  useEffect(() => {
+    setPreview(undefined);
+    if (previewBody === undefined) return;
+    let active = true;
+    void mailPreview(previewBody).then((html) => {
+      if (!active) return;
+      const tree = previewBody.trim() ? mailHtml(html) : [];
+      if (tree) setPreview(tree);
+      else setError(t("mail.formatting"));
+    }).catch((reason) => {
+      if (active) setError(errorText(reason));
+    });
+    return () => { active = false; };
+  }, [previewBody]);
 
   function choose(key: Field, person: Person) {
     if (!draft || directory.field !== key) return;
@@ -132,7 +151,7 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
     return people;
   }
 
-  const canSave = draft?.mode === "compose" && !draft.files.length && !review;
+  const canSave = draft?.mode === "compose" && !draft.markdown && !draft.files.length && !review;
   async function saveDraft() {
     if (!canSave || !draft || !session || locked.current) return;
     const lists = addresses(collect(draft), true);
@@ -177,7 +196,7 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
   }
 
   async function send() {
-    if (!draft || !session || locked.current || !review) return;
+    if (!draft || !session || locked.current || !review || waitingPreview) return;
     const lists = addresses(draft.people);
     if (!lists) return;
     const current = generation.current;
@@ -190,7 +209,7 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
       if (current !== generation.current) return;
       await autosave.write(draft, attempt.current);
       if (current !== generation.current) return;
-      await mailSend({ session, ...lists, source: draft.source, clientId: attempt.current, files,
+      await mailSend({ session, ...lists, markdown: draft.markdown, source: draft.source, clientId: attempt.current, files,
         subject: draft.subject, body: draft.body });
       await autosave.write(null);
       if (current !== generation.current) return;
@@ -212,7 +231,7 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
     }
   }
 
-  return { restored, restoreFailed, autosave: autosave.status, resume, saveDraft, savedDraft, canSave, directory, choose, draft, begin, busy, error, open, review, uncertain, sent, update, add, check, send, discard,
+  return { preview, waitingPreview, restored, restoreFailed, autosave: autosave.status, resume, saveDraft, savedDraft, canSave, directory, choose, draft, begin, busy, error, open, review, uncertain, sent, update, add, check, send, discard,
     hide: () => {
       if (!locked.current) {
         void autosave.flush();

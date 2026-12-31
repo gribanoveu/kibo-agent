@@ -19,6 +19,12 @@ fn encoded_lines(out: &mut String, mut data: &str) {
     }
 }
 
+fn text_part(out: &mut String, subtype: &str, body: &str) {
+    out.push_str(&format!("Content-Type: text/{subtype}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"));
+    let text = body.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n");
+    encoded_lines(out, &STANDARD.encode(text));
+}
+
 fn mime(draft: &Outgoing) -> Result<String, MailError> {
     let mut out = String::new();
     for (name, addresses) in [("To", &draft.to), ("Cc", &draft.cc), ("Bcc", &draft.bcc)] {
@@ -48,15 +54,17 @@ fn mime(draft: &Outgoing) -> Result<String, MailError> {
             "Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n--{boundary}\r\n"
         ));
     }
-    out.push_str(
-        "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n",
-    );
-    let text = draft
-        .body
-        .replace("\r\n", "\n")
-        .replace('\r', "\n")
-        .replace('\n', "\r\n");
-    encoded_lines(&mut out, &STANDARD.encode(text));
+    if draft.markdown {
+        let mail = crate::domain::pages::mail::format::render(&draft.body)?;
+        let alternative = format!("body-{boundary}");
+        out.push_str(&format!("Content-Type: multipart/alternative; boundary=\"{alternative}\"\r\n\r\n--{alternative}\r\n"));
+        text_part(&mut out, "plain", &mail.plain);
+        out.push_str(&format!("--{alternative}\r\n"));
+        text_part(&mut out, "html", &mail.html);
+        out.push_str(&format!("--{alternative}--\r\n"));
+    } else {
+        text_part(&mut out, "plain", &draft.body);
+    }
     let mut total = 0;
     for file in &draft.files {
         total += STANDARD
@@ -180,6 +188,15 @@ mod tests {
             ));
             assert!(data.text.contains("\r\nAP8=\r\n"));
         }
+        assert!(!mime(&d).unwrap().contains("multipart/alternative"));
+        d.markdown = true;
+        d.body = "**Да**".into();
+        let data = mime(&d).unwrap();
+        assert!(data.contains("multipart/mixed"));
+        assert!(data.contains("multipart/alternative"));
+        assert!(data.contains(&STANDARD.encode("<p><strong>Да</strong></p>")));
+        assert!(data.contains(&STANDARD.encode("Да\r\n\r\n")));
+        assert!(data.contains(&format!("--body-{}--\r\n--{}\r\nContent-Type: application", d.client_id, d.client_id)));
         d.long_id = Some("search-token".into());
         let (_, bytes) = request("folder", &d).unwrap();
         let root = wbxml::decode(&bytes).unwrap();

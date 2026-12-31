@@ -1,4 +1,5 @@
 //! Only text and display metadata reach the window. No Exchange cursor or credentials.
+pub mod format;
 pub mod outgoing;
 pub mod recovery;
 pub mod offline;
@@ -306,6 +307,8 @@ pub trait MailSource {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MailError {
+    #[error("Check the Markdown. Only HTTP and HTTPS links are supported. Attach images as files.")]
+    Formatting,
     #[error("Exchange cannot notify the organizer through ActiveSync 16. You can update only your calendar instead.")]
     NotifyUnavailable,
     #[error("The invitation is no longer available. Refresh your inbox.")]
@@ -376,6 +379,7 @@ impl From<CalendarError> for MailError {
 impl UiText for MailError {
     fn code(&self) -> &'static str {
         match self {
+            Self::Formatting => "mail.formatting",
             Self::FlagFailed => "mail.flagFailed",
             Self::Image => "mail.image",
             Self::NotifyUnavailable => "mail.notifyUnavailable",
@@ -409,6 +413,7 @@ impl UiText for MailError {
 impl MailError {
     pub fn ui_samples() -> Vec<Self> {
         vec![
+            Self::Formatting,
             Self::FlagFailed,
             Self::Image,
             Self::NotifyUnavailable,

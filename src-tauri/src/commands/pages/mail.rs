@@ -90,6 +90,11 @@ pub async fn mail_save_attachment<R: tauri::Runtime>(
 }
 
 #[tauri::command]
+pub async fn mail_preview(body: String) -> Result<String, UiError> {
+    blocking(move || crate::domain::pages::mail::format::render(&body).map(|mail| mail.html)).await
+}
+
+#[tauri::command]
 pub async fn mail_send(
     calendar: State<'_, Arc<Calendar>>,
     request: crate::domain::pages::mail::outgoing::Outgoing,

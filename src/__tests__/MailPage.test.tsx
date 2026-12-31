@@ -47,6 +47,11 @@ const snapshot: InboxSnapshot = {
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest; settings: MailSettings }) => {
+    if (name === "mail_preview") {
+      const { body } = args as unknown as { body: string };
+      if (body !== "**Plan**") throw { code: "mail.formatting" };
+      return "<p><strong>Plan</strong></p>";
+    }
     if (name === "mail_autosave") {
       localDraft = structuredClone((args as unknown as { draft: LocalDraft | null }).draft);
       return;
@@ -318,6 +323,56 @@ test("reply all uses Reply-To, removes own addresses and duplicates, retries wit
   expect(submissions).toHaveLength(2);
   expect(submissions[0]).toMatchObject({ to: ["reply@org.com", "ivan@org.com"], cc: ["ann@org.com"], subject: "Re: Planning" });
   expect(submissions[1]).toEqual(submissions[0]);
+});
+
+test("list formatting stops at the last selected line and converts or clears prefixes", async () => {
+  const { formatSelection } = await import("../lib/pages/mailFormat");
+  const body = "А\nБ\nВ";
+  const numbered = formatSelection(body, 0, 4, "numbers");
+  expect(numbered.body).toBe("1. А\n2. Б\nВ");
+  const bullets = formatSelection(numbered.body, 0, numbered.end, "bullets");
+  expect(bullets.body).toBe("- А\n- Б\nВ");
+  expect(formatSelection(bullets.body, 0, bullets.end, "bullets").body).toBe(body);
+  const link = formatSelection("Пример", 0, 6, "insertLink");
+  expect(link.body.slice(link.start, link.end)).toBe("https://");
+  const italic = formatSelection("Пример", 0, 6, "italic");
+  expect(formatSelection(italic.body, italic.start, italic.end, "italic").body).toBe("Пример");
+});
+
+test("formatting selected text survives autosave and sends only after reviewing the rendered body", async () => {
+  connected = true;
+  const page = render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fireEvent.click(screen.getByText("Reply"));
+  const body = screen.getByLabelText("Message") as HTMLTextAreaElement;
+  fireEvent.change(body, { target: { value: "Plan" } });
+  body.setSelectionRange(0, 4);
+  fireEvent.click(screen.getByLabelText("Bold"));
+  expect(body.value).toBe("**Plan**");
+  fireEvent.click(screen.getByLabelText("Close"));
+  await waitFor(() => expect(localDraft?.markdown).toBe(true));
+  page.unmount();
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Continue writing"));
+  fireEvent.click(screen.getByText("Review message"));
+  expect((await screen.findByText("Plan")).tagName).toBe("STRONG");
+  expect(submissions).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("Message sent");
+  expect(submissions[0]).toMatchObject({ body: "**Plan**", markdown: true, source: { reply: "1" } });
+});
+
+test("a rejected link blocks sending until the user edits the draft", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  fireEvent.click(await screen.findByText("Planning"));
+  fireEvent.click(screen.getByText("Reply"));
+  fireEvent.click(screen.getByLabelText("Insert link"));
+  expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("[Link text](https://)");
+  fireEvent.click(screen.getByText("Review message"));
+  await screen.findByRole("alert");
+  expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(submissions).toHaveLength(0);
 });
 
 test("autosave restores an unfinished reply and attachments without sending, then clears on discard", async () => {

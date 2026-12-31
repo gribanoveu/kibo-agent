@@ -8,9 +8,9 @@ import "./MailHtml.css";
 export function MailHtml({ tree, files, images, load, busy }: {
   tree: MailNode[];
   files?: MailAttachment[];
-  images: Map<string, string>;
-  load: (id: string) => void;
-  busy: boolean;
+  images?: Map<string, string>;
+  load?: (id: string) => void;
+  busy?: boolean;
 }) {
   const t = useT();
   const inline = useMemo(() => new Map(files?.filter((f) => f.contentId).map((f) => [f.contentId, f])), [files]);
@@ -18,8 +18,8 @@ export function MailHtml({ tree, files, images, load, busy }: {
     if (typeof node === "string") return node;
     if ("tag" in node) return createElement(node.tag, { key }, ...node.children.map(render));
     const file = node.cid && inline.get(node.cid);
-    if (!file) return <span key={key} className="mail-image-alt">{node.alt}</span>;
-    const src = images.get(file.id);
+    if (!file || !load) return <span key={key} className="mail-image-alt">{node.alt}</span>;
+    const src = images?.get(file.id);
     return src ? <img key={key} src={src} alt={node.alt || file.name} /> :
       <button key={key} type="button" className="btn btn-ghost" disabled={busy} onClick={() => load(file.id)}>
         <Image size={14} />{t("ui.mail.showImage", { name: node.alt || file.name })}
