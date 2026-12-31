@@ -97,6 +97,8 @@ export const LABELS: Record<string, MessageKey> = {
   deepseekFetch: "ui.tool.deepseekFetch",
   board: "ui.tool.board",
   calendarDay: "ui.tool.calendarDay",
+  mailInbox: "ui.tool.mailInbox",
+  mailRead: "ui.tool.mailRead",
   mongo: "ui.tool.mongo",
   kafka: "ui.tool.kafka",
   kafkaProduce: "ui.tool.kafkaProduce",
@@ -314,6 +316,10 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         detail: page.url === undefined ? "" : `${str(page.title) ?? ""}\n${str(page.url) ?? ""}\n\n${str(page.content) ?? ""}`,
       };
     }
+
+    case "mailInbox":
+    case "mailRead":
+      return { name, arg: "", detail: "" };
 
     case "calendarDay":
       return { name, arg: str(args.date) ?? "", detail: "" };

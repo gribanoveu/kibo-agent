@@ -186,6 +186,7 @@ where
     let board: Arc<dyn crate::domain::pages::board::TaskBoard> = app.state::<Arc<crate::infra::stores::board_store::Board>>().inner().clone();
     let embeddings = app.state::<Arc<crate::services::index::workspace_index::WorkspaceIndex>>().embeddings();
     let calendar = crate::commands::chat::chat::calendar_of(&app);
+    let mail = crate::commands::chat::chat::mail_of(&app);
     let mongo = crate::commands::chat::chat::mongo_servers_of(&app);
     let kafka = crate::commands::chat::chat::kafka_servers_of(&app);
     let kafka_waits = crate::commands::chat::chat::kafka_waits_of(&app);
@@ -194,7 +195,7 @@ where
     tauri::async_runtime::spawn_blocking(move || {
         let _running = running;
         let cancelled = || session.cancel.load(Ordering::SeqCst);
-        let chat = ChatTurnInput { chat_id, turn_id, role, kube, clusters, board, calendar, mongo, kafka, kafka_waits, http, embeddings, approval, events: &events, cancelled: &cancelled };
+        let chat = ChatTurnInput { chat_id, turn_id, role, kube, clusters, board, calendar, mail, mongo, kafka, kafka_waits, http, embeddings, approval, events: &events, cancelled: &cancelled };
         let outcome = turn_setup::run_in_chat(chat, run).map_err(UiError::from)?;
         session.paused.store(matches!(&outcome, ChatStreamOutcome::PendingApproval(_)), Ordering::SeqCst);
         Ok(outcome)

@@ -127,6 +127,8 @@ pub enum ToolName {
     /// the Board page (`domain::pages::board`).
     Board,
     CalendarDay,
+    MailInbox,
+    MailRead,
     /// The MongoDB connections the user opened to the agent, read: their
     /// collections, documents, counts, aggregations, indexes (`docs/44-mongodb.md`, M-8).
     Mongo,
@@ -225,7 +227,7 @@ impl ToolName {
         ToolName::DeepseekSearch,
         ToolName::DeepseekFetch,
         ToolName::Board,
-        ToolName::CalendarDay,
+        ToolName::CalendarDay, ToolName::MailInbox, ToolName::MailRead,
         ToolName::Mongo,
         ToolName::Kafka,
         ToolName::KafkaProduce,
@@ -293,6 +295,8 @@ impl ToolName {
             ToolName::DeepseekFetch => "deepseekFetch",
             ToolName::Board => "board",
             ToolName::CalendarDay => "calendarDay",
+            ToolName::MailInbox => "mailInbox",
+            ToolName::MailRead => "mailRead",
             ToolName::Mongo => "mongo",
             ToolName::Kafka => "kafka",
             ToolName::KafkaProduce => "kafkaProduce",
@@ -465,6 +469,8 @@ impl ToolName {
             | ToolName::DeepseekFetch
             | ToolName::Board
             | ToolName::CalendarDay
+            | ToolName::MailInbox
+            | ToolName::MailRead
             // Reads; a pipeline that would write is refused before the server.
             | ToolName::Mongo
             // Reads; a consumer without a group leaves nothing in the cluster.
@@ -544,6 +550,8 @@ impl ToolName {
             | ToolName::Remember
             | ToolName::Board
             | ToolName::CalendarDay
+            | ToolName::MailInbox
+            | ToolName::MailRead
             | ToolName::Present
             // A write to the server, after its own read of the branch.
             | ToolName::PullRequestCreate
@@ -601,6 +609,8 @@ impl ToolName {
             | ToolName::ToolSearch
             | ToolName::Board
             | ToolName::CalendarDay
+            | ToolName::MailInbox
+            | ToolName::MailRead
             | ToolName::Mongo
             // Read, and nothing committed: a read leaves no trace.
             | ToolName::Kafka
@@ -688,6 +698,8 @@ impl ToolName {
             // A small file in the app directory, read and written.
             | ToolName::Board
             | ToolName::CalendarDay
+            | ToolName::MailInbox
+            | ToolName::MailRead
             // A copy of a folder of a few pages.
             | ToolName::Present => 1,
             // A gitignore-aware walk plus a regex over many files.

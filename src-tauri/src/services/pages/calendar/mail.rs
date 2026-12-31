@@ -170,6 +170,7 @@ impl Calendar {
         account.cache.mail = settings;
         self.store.save(&account)?;
         if stop { state.watch.stop(); }
+        if !account.cache.mail.model_access { state.revoke_mail_grant(); }
         state.snapshot = Some((
             account.device.clone(),
             Arc::new(std::mem::take(&mut account.cache)),

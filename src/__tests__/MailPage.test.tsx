@@ -2,7 +2,7 @@ import { afterEach, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { FolderEdit, Invitation, InboxSnapshot, LocalDraft, MailRequest, MailSettings } from "../lib/pages/mail";
 
-const defaults: MailSettings = { offline: false, background: false, notifications: false, readMode: "manual", period: "week", signature: "" };
+const defaults: MailSettings = { modelAccess: false, offline: false, background: false, notifications: false, readMode: "manual", period: "week", signature: "" };
 let settings = defaults;
 let connected = false;
 let threaded = false;
@@ -687,6 +687,29 @@ test("empty, active-only and over-complex formatted bodies fall back to text", a
   expect(mailHtml("<div>".repeat(100) + "deep")).toBeNull();
   expect(mailHtml("x".repeat(1_048_577))).toBeNull();
   expect(mailHtml('<a href="https://example.org">Read</a>')).toEqual(["Read", " (https://example.org)"]);
+});
+
+test("reading inbox mail with the model is opt-in and requires saving", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  const open = () => fireEvent.click(screen.getByLabelText("Mail settings"));
+  const grant = () => screen.getByLabelText("Allow the model to read the inbox");
+  open();
+  expect(grant().getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(grant());
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(settings.modelAccess).toBe(false);
+  open();
+  fireEvent.click(grant());
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(settings).toEqual({ ...defaults, modelAccess: true }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  open();
+  expect(grant().getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(grant());
+  fireEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(settings).toEqual(defaults));
 });
 
 test("mail settings persist after save, apply the initial period on next open and sign drafts once", async () => {

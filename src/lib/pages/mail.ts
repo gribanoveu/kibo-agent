@@ -31,7 +31,7 @@ export const mailUnread = () => invoke<number | null>("mail_unread");
 export const onMailChanged = (changed: (signal: MailSignal) => void) =>
   listen<MailSignal>("mail:changed", (event) => changed(event.payload));
 
-export type MailSettings = { offline: boolean; background: boolean; notifications: boolean; readMode: ReadMode; period: Period; signature: string };
+export type MailSettings = { modelAccess: boolean; offline: boolean; background: boolean; notifications: boolean; readMode: ReadMode; period: Period; signature: string };
 export const mailSettings = () => invoke<MailSettings | null>("mail_settings");
 export const saveMailSettings = (session: string, settings: MailSettings) =>
   invoke<void>("mail_settings_save", { session, settings });

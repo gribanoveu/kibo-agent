@@ -48,6 +48,12 @@ export function MailSettingsDialog({ settings, periods }: {
           onChange={(offline) => edit({ ...draft, offline })} />
       </div>
       <p>{t("ui.mail.offlineHint")}</p>
+      <div className="mail-setting">
+        <span>{t("ui.mail.modelAccess")}</span>
+        <Switch label={t("ui.mail.modelAccess")} on={draft.modelAccess} disabled={saving}
+          onChange={(modelAccess) => edit({ ...draft, modelAccess })} />
+      </div>
+      <p>{t("ui.mail.modelHint")}</p>
       <label>{t("ui.mail.signature")}
         <textarea disabled={saving} value={draft.signature} rows={5} maxLength={2000}
           placeholder={t("ui.mail.signaturePlaceholder")} onChange={(e) => edit({ ...draft, signature: e.target.value })} />

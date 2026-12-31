@@ -4,6 +4,7 @@ mod folders;
 mod create;
 mod mail;
 mod inbox;
+mod model_mail;
 pub mod scheduler;
 use crate::domain::pages::calendar::{
     Account, Cache, CalendarDay, CalendarError as Error, CalendarSink, CalendarSource,
@@ -25,6 +26,7 @@ struct State {
     refresh_after_sync: bool,
     snapshot: Option<(String, Arc<Cache>)>,
     active: Option<Arc<AtomicBool>>,
+    mail_grant: Arc<AtomicBool>,
     mail_search: Option<Arc<AtomicBool>>,
     mail_request: Option<Arc<AtomicBool>>,
     watch: inbox::Watch,
@@ -43,6 +45,7 @@ fn revoked(issue: Option<Error>) -> bool {
 
 impl State {
     fn cancel(&mut self) {
+        self.revoke_mail_grant();
         self.watch.stop();
         self.cancel_mail();
         if let Some(token) = self.active.take() {

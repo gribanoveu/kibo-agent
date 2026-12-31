@@ -32,6 +32,7 @@ pub enum ReadMode {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MailSettings {
+    pub model_access: bool,
     pub offline: bool,
     pub background: bool,
     pub notifications: bool,
@@ -298,6 +299,24 @@ pub struct Message {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<Attachment>>,
 }
+
+/// One bounded inbox snapshot per turn, without server identifiers or attachments.
+pub struct ModelInbox {
+    pub messages: Vec<ModelMessage>,
+    pub partial: bool,
+}
+pub struct ModelMessage {
+    pub id: String,
+    pub sender: String,
+    pub subject: String,
+    pub received: i64,
+    pub read: Option<bool>,
+    pub text: String,
+    pub truncated: bool,
+}
+pub type ModelMailReader = std::sync::Arc<
+    dyn Fn() -> Result<std::sync::Arc<ModelInbox>, MailError> + Send + Sync,
+>;
 
 pub trait MailSource {
     fn execute(

@@ -25,6 +25,7 @@ use crate::domain::chat::tools::{
 
 pub mod board;
 pub mod calendar_day;
+mod mail;
 pub mod present;
 pub mod deepseek;
 pub mod delete;
@@ -133,6 +134,8 @@ const DEFINITIONS: &[ToolDefinitionRow] = &[
     (ToolName::DeepseekFetch, deepseek::fetch_definition),
     (ToolName::Board, board::definition),
     (ToolName::CalendarDay, calendar_day::definition),
+    (ToolName::MailInbox, mail::inbox_definition),
+    (ToolName::MailRead, mail::read_definition),
     (ToolName::Mongo, mongo::definition),
     (ToolName::Kafka, kafka::definition),
     (ToolName::KafkaProduce, kafka_produce::definition),
@@ -260,6 +263,8 @@ pub fn dispatch(
         ToolCall::WebFetch(args) => web_fetch::web_fetch(args, deps),
         ToolCall::DeepseekSearch(args) => deepseek::deepseek_search(args, deps),
         ToolCall::DeepseekFetch(args) => deepseek::deepseek_fetch(args, deps),
+        ToolCall::MailInbox(args) => mail::inbox(args, deps),
+        ToolCall::MailRead(args) => mail::read(args, deps),
         ToolCall::CalendarDay(args) => calendar_day::read(args, deps),
         ToolCall::Board(args) => board::board(args, deps),
         ToolCall::Mongo(args) => mongo::mongo(args, deps),
@@ -670,6 +675,8 @@ mod definition_tests {
                     query: Some("release".into()),
                 })],
             ),
+            ToolName::MailInbox => ("{}", vec![ToolCall::MailInbox(crate::domain::chat::tools::MailInboxArgs { query: Some("project".into()), unread_only: Some(true) })]),
+            ToolName::MailRead => (r#"{"id":"one"}"#, vec![ToolCall::MailRead(crate::domain::chat::tools::MailReadArgs { id: "two".into() })]),
             ToolName::CalendarDay => (
                 r#"{"date":"2026-12-30"}"#,
                 vec![ToolCall::CalendarDay(crate::domain::chat::tools::CalendarDayArgs {

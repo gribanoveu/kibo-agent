@@ -145,7 +145,9 @@ impl Calendar {
         self.mail_enabled.store(enabled, Ordering::Release);
         if !enabled {
             self.cancel_mail();
-            self.lock().watch.stop();
+            let mut state = self.lock();
+            state.revoke_mail_grant();
+            state.watch.stop();
         }
         self.wake_inbox();
     }

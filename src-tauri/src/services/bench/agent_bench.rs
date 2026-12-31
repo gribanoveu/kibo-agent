@@ -585,6 +585,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         questions: None,
         board: None,
         calendar: None,
+        mail: None,
         mongo: None,
         kafka: None,
         http: None,

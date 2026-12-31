@@ -243,7 +243,7 @@ fn drive(
         Some(history) => {
             let mut messages = history.to_vec();
             messages.push(LlmMessage::user(prompt::explore_fork_brief(brief)));
-            (kit.caller_mode.unwrap_or(mode), kit.web.as_ref(), &kit.mcp, kit.features.clone(), messages)
+            (kit.caller_mode.unwrap_or(mode), kit.web.as_ref(), &kit.mcp, kit.features.clone().with_mail_access(false), messages)
         }
         // A helper reads; no feature of the user's is for it. Several run side
         // by side, and each searching the web would multiply the queries — and
@@ -287,6 +287,7 @@ fn drive(
         questions: None,
         board: None,
         calendar: None,
+        mail: None,
         // A fork reads the databases the calling turn may; a helper has no feature on, and is not offered it.
         mongo: kit.mongo.clone(),
         kafka: kit.kafka.clone(),

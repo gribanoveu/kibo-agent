@@ -412,6 +412,7 @@ impl Harness {
             questions: self.questions.clone(),
             board: None,
             calendar: None,
+            mail: None,
             mongo: None,
             kafka: None,
             http: self.http.clone(),

@@ -135,7 +135,7 @@ impl Feature {
                 id: "mail",
                 name: "Exchange Mail",
                 summary: "Read this week’s inbox using the Exchange account connected in Meetings.",
-                description: "Read and send Exchange mail. Optionally keep an encrypted offline copy of recent inbox messages. The model has no mail access.",
+                description: "Read and send Exchange mail. Optionally keep an encrypted offline copy of recent inbox messages. In Mail settings you can allow the model to read recent inbox messages.",
                 enabled_by_default: false,
                 always_on: false,
                 tools: &[],
@@ -294,6 +294,7 @@ impl Feature {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Features {
     calendar_access: bool,
+    mail_access: bool,
     on: Vec<Feature>,
     /// On, but with their tools kept from the model.
     tools_off: Vec<Feature>,
@@ -320,7 +321,7 @@ impl Features {
                 })
             })
             .collect();
-        Self { calendar_access: false, on, tools_off: Vec::new() }
+        Self { mail_access: false, calendar_access: false, on, tools_off: Vec::new() }
     }
 
     /// Keeps the tools of the features in `kept`, by id, from the model; each
@@ -347,16 +348,21 @@ impl Features {
 
     #[cfg(test)]
     pub(crate) fn only(feature: Feature) -> Self {
-        Self { calendar_access: false, on: vec![feature], tools_off: Vec::new() }
+        Self { mail_access: false, calendar_access: false, on: vec![feature], tools_off: Vec::new() }
     }
 
     pub fn all() -> Self {
-        Self { calendar_access: true, on: Feature::ALL.to_vec(), tools_off: Vec::new() }
+        Self { mail_access: true, calendar_access: true, on: Feature::ALL.to_vec(), tools_off: Vec::new() }
     }
 
     /// Per connection, controlled in recording settings outside the Catalog.
     pub fn with_calendar_access(mut self, allowed: bool) -> Self {
         self.calendar_access = allowed;
+        self
+    }
+
+    pub fn with_mail_access(mut self, allowed: bool) -> Self {
+        self.mail_access = allowed;
         self
     }
 
@@ -367,6 +373,9 @@ impl Features {
     /// Whether `tool` may be offered: always, unless a feature owns it that is
     /// off or has its tools kept from the model.
     pub fn offers(&self, tool: ToolName) -> bool {
+        if matches!(tool, ToolName::MailInbox | ToolName::MailRead) {
+            return self.mail_access && self.is_on(Feature::Mail) && !self.tools_off.contains(&Feature::Mail);
+        }
         if tool == ToolName::CalendarDay { return self.calendar_access; }
         Feature::owning(tool).is_none_or(|f| self.is_on(f) && !self.tools_off.contains(&f))
     }
@@ -470,7 +479,7 @@ mod tests {
         let off = Features::default();
         let on = Features::all();
         for &tool in ToolName::ALL {
-            let owned = Feature::owning(tool).is_some() || tool == ToolName::CalendarDay;
+            let owned = Feature::owning(tool).is_some() || matches!(tool, ToolName::CalendarDay | ToolName::MailInbox | ToolName::MailRead);
             assert_eq!(off.offers(tool), !owned, "{tool:?}");
             assert!(on.offers(tool), "{tool:?}");
         }
