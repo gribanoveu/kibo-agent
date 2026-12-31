@@ -12,7 +12,30 @@ const discard = new Set([
   "form", "button", "input", "select", "textarea", "audio", "video", "canvas", "applet",
 ]);
 
-export type MailNode = string | { tag: string; children: MailNode[] } | { cid: string; alt: string };
+export type MailNode = string | { tag: string; children: MailNode[]; attrs?: Record<string, string> } | { cid: string; alt: string };
+
+// Layout email is built from nested tables: their size, spans and alignment come
+// from presentational attributes rather than CSS. Keep those, each checked
+// against what it may hold — no styles, ids or handlers reach React.
+const presentational: Record<string, string[]> = {
+  table: ["width", "align", "bgcolor", "cellpadding", "cellspacing"],
+  tr: ["align", "valign", "bgcolor"],
+  td: ["width", "height", "colspan", "rowspan", "align", "valign", "bgcolor"],
+  th: ["width", "height", "colspan", "rowspan", "align", "valign", "bgcolor"],
+  p: ["align"],
+  div: ["align"],
+};
+const values: Record<string, RegExp> = {
+  width: /^\d{1,4}(?:%|px)?$/,
+  height: /^\d{1,4}(?:px)?$/,
+  colspan: /^\d{1,3}$/,
+  rowspan: /^\d{1,3}$/,
+  align: /^(left|right|center|justify)$/,
+  valign: /^(top|middle|bottom|baseline)$/,
+  bgcolor: /^#[0-9a-f]{3,8}$/i,
+  cellpadding: /^\d{1,2}$/,
+  cellspacing: /^\d{1,2}$/,
+};
 
 export function mailHtml(html: string): MailNode[] | null {
   if (html.length > 1_048_576) return null;
@@ -35,7 +58,14 @@ export function mailHtml(html: string): MailNode[] | null {
         continue;
       }
       const children = convert(node.childNodes, depth + 1);
-      if (elements.has(node.tagName)) result.push({ tag: node.tagName, children });
+      if (elements.has(node.tagName)) {
+        const attrs: Record<string, string> = {};
+        for (const name of presentational[node.tagName] ?? []) {
+          const value = attr(name);
+          if (values[name].test(value)) attrs[name] = value;
+        }
+        result.push(Object.keys(attrs).length ? { tag: node.tagName, children, attrs } : { tag: node.tagName, children });
+      }
       else {
         result.push(...children);
         // Keep the actual destination copyable without creating a live link.
@@ -74,7 +104,7 @@ export function readerHtml(nodes: MailNode[]): MailNode[] {
       if (node.tag === "p" || node.tag === "div" || node.tag === "blockquote") {
         const children = readerHtml(node.children);
         if (!children.length) continue;
-        result.push({ tag: node.tag, children });
+        result.push(node.attrs ? { tag: node.tag, children, attrs: node.attrs } : { tag: node.tag, children });
         breaks = 0;
         content = false;
         continue;
@@ -96,16 +126,24 @@ function opening(text: string) {
     .normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").slice(0, 256);
 }
 
-export function matchesPreview(plain: string, tree: MailNode[]): boolean {
-  const expected = opening(plain);
-  if (!expected) return true;
+/** How the tree's text opens by the same measure as {@link matchesPreview} — for a log. */
+export function bodyOpening(tree: MailNode[]) {
   const text: string[] = [];
   function collect(nodes: MailNode[]) {
     for (const node of nodes) {
       if (typeof node === "string") text.push(node);
       else if ("tag" in node) collect(node.children);
+      // The plain part names an image by its alt ("[Corporate Wowtax]"): count it
+      // where the image stands, or the two openings never meet.
+      else text.push(node.alt);
     }
   }
   collect(tree);
-  return opening(text.join(" ")).startsWith(expected);
+  return opening(text.join(" "));
+}
+
+export function matchesPreview(plain: string, tree: MailNode[]): boolean {
+  const expected = opening(plain);
+  if (!expected) return true;
+  return bodyOpening(tree).startsWith(expected);
 }

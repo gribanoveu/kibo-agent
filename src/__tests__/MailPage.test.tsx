@@ -580,6 +580,13 @@ test("forward starts empty, blocks invalid recipients, and preserves blind copie
     files: [{ name: "test.txt", data: "YWJj" }] });
 });
 
+test("the plain part naming an image by its alt still matches the html", async () => {
+  const { mailHtml, matchesPreview } = await import("../lib/pages/mailHtml");
+  const tree = mailHtml('<img src="cid:logo" alt="Corporate Wowtax"><p>feat(WOWTAX-8554): add tests</p>')!;
+  expect(matchesPreview("        [Corporate Wowtax]\r\nfeat(WOWTAX-8554): add tests", tree)).toBe(true);
+  expect(matchesPreview("Other project\r\nfeat(WOWTAX-8554): add tests", tree)).toBe(false);
+});
+
 test("after deleting the lower row a mismatched HTML body cannot replace the upper row or its attachments", async () => {
   connected = true;
   htmlAvailable = true;
@@ -845,6 +852,25 @@ test("empty, active-only and over-complex formatted bodies fall back to text", a
   expect(mailHtml("<div>".repeat(100) + "deep")).toBeNull();
   expect(mailHtml("x".repeat(1_048_577))).toBeNull();
   expect(mailHtml('<a href="https://example.org">Read</a>')).toEqual(["Read", " (https://example.org)"]);
+});
+
+test("table layout attributes survive while styles and unknown values are dropped", async () => {
+  const { mailHtml } = await import("../lib/pages/mailHtml");
+  const { MailHtml } = await import("../components/pages/mail/MailHtml");
+  const tree = mailHtml('<table width="600" cellpadding="0" cellspacing="0" bgcolor="url(x)" style="width:600px">'
+    + '<tr><td width="40" colspan="2" valign="middle" onclick="x()">Corporate</td></tr></table>')!;
+  const { container } = render(<MailHtml tree={tree} />);
+  const table = container.querySelector("table")!;
+  expect(table.getAttribute("width")).toBe("600");
+  expect(table.getAttribute("cellpadding")).toBe("0");
+  expect(table.getAttribute("cellspacing")).toBe("0");
+  expect(table.getAttribute("bgcolor")).toBeNull();
+  expect(table.getAttribute("style")).toBeNull();
+  const cell = container.querySelector("td")!;
+  expect(cell.getAttribute("width")).toBe("40");
+  expect(cell.getAttribute("colspan")).toBe("2");
+  expect(cell.getAttribute("valign")).toBe("middle");
+  expect(cell.getAttribute("onclick")).toBeNull();
 });
 
 test("reading inbox mail with the model is opt-in and requires saving", async () => {

@@ -96,7 +96,7 @@ export function htmlSections(tree: MailNode[]): MailNode[][] {
       } else {
         split(node.children).forEach((children, i) => {
           if (i) parts.push([]);
-          if (children.length) parts[parts.length - 1].push({ tag: node.tag, children });
+          if (children.length) parts[parts.length - 1].push(node.attrs ? { tag: node.tag, children, attrs: node.attrs } : { tag: node.tag, children });
         });
       }
     }

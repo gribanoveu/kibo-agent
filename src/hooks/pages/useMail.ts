@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { mailHtml, matchesPreview, type MailNode } from "../../lib/pages/mailHtml";
+import { mailHtml, bodyOpening, matchesPreview, type MailNode } from "../../lib/pages/mailHtml";
+import { reportFrontendError } from "../../lib/window/frontendLog";
 import { matchesMailFetch, mailThreads, folderOptions, mailCached, mailInbox, mailSaveAttachment, onMailChanged, mergeMail, type InboxSnapshot, type MailAttachment, type MailMessage, type MailRequest, type Period } from "../../lib/pages/mail";
 import { errorText, isUiError, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
@@ -82,6 +83,17 @@ export function useMail(visible = true) {
         if (!tree || !target || batch.session !== action.session || batch.folder !== target.folder ||
             batch.messages.length !== 1 || fetched.id !== action.id || !matchesMailFetch(target.message, fetched) ||
             !matchesPreview(target.message.text, tree)) {
+          // A refused HTML body looks like any other unformatted mail in the window:
+          // keep why it was refused in `~/.kibo/logs.db` to read afterwards.
+          void reportFrontendError({ kind: "error", message: "mail-html-rejected " + JSON.stringify({
+            tree: !!tree, target: !!target, session: batch.session === action.session,
+            folder: `${batch.folder} / ${target?.folder}`, count: batch.messages.length,
+            id: `${fetched?.id} / ${action.id}`,
+            fetch: !!target && !!fetched && matchesMailFetch(target.message, fetched),
+            preview: !!tree && !!target && matchesPreview(target?.message.text ?? "", tree),
+            plain: (target?.message.text ?? "").slice(0, 160),
+            html: tree ? bodyOpening(tree).slice(0, 160) : null,
+          }) });
           if (!automaticHtml) setError(t("mail.html"));
           return;
         }

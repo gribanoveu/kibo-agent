@@ -1,10 +1,12 @@
-.mail-html { margin-top: 20px; font-size: var(--fs-md); line-height: 1.6; overflow-x: auto; overflow-wrap: anywhere; }
+.mail-html { margin-top: 20px; font-size: var(--fs-md); line-height: 1.6; overflow-x: auto; overflow-wrap: break-word; }
 .mail-html :is(h1,h2,h3,h4,h5,h6) { font-size: var(--fs-lg); margin: 1em 0 0.4em; }
 .mail-html p { margin: 0.5em 0; }
 .mail-html :is(ul,ol) { padding-inline-start: 1.6em; }
 .mail-html blockquote { margin: 0.6em 0; padding-inline-start: 1em; border-inline-start: 2px solid var(--border); color: var(--text-dim); }
+/* Email builds its layout from tables whose cells carry no borders of their own.
+   Only a table with header cells reads as data, and gets the frame. */
 .mail-html table { border-collapse: collapse; max-width: 100%; }
-.mail-html :is(td,th) { border: 1px solid var(--border); padding: 5px 9px; vertical-align: top; }
+.mail-html table:has(th) :is(td,th) { border: 1px solid var(--border); padding: 5px 9px; }
 .mail-html th { background: var(--bg-panel-soft); }
 .mail-html pre { white-space: pre-wrap; }
 .mail-html img { max-width: 100%; height: auto; }
