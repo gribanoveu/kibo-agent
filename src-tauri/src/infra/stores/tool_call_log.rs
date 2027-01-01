@@ -146,7 +146,7 @@ pub fn append(entry: &ToolCallLogEntry) {
 /// count are not what the switch is for.
 ///
 /// `agent_prompt`: the system prompt variant of the Agent turn the call was
-/// made in — `None` for a Chat-mode or Analyst turn, whose prompt is not the
+/// made in — `None` for a Chat-mode turn, whose prompt is not the
 /// Agent's. When given, the call and its failure are counted under the
 /// variant too.
 pub fn recorder(agent_prompt: Option<crate::domain::ui::settings::AgentPrompt>) -> impl Fn(&ToolCallLogEntry) {
@@ -481,8 +481,8 @@ mod tests {
     }
 
     /// An Agent turn's calls and failed calls are counted under the system
-    /// prompt variant it ran with; a turn with no Agent prompt — Chat mode,
-    /// Analyst — is not.
+    /// prompt variant it ran with; a turn with no Agent prompt — Chat mode —
+    /// is not.
     #[test]
     fn a_calls_variant_counts_the_turns_prompt() {
         with_app_dir("log-prompt-variant", || {

@@ -333,8 +333,6 @@ pub struct AppSettings {
     pub http_scripts_on: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     pub tool_log: ToolLogSettings,
     pub approval: ApprovalMemory,
-    /// The mode picked in the composer's panel, for every folder.
-    pub conversation_mode: crate::domain::chat::conversation_mode::PickedMode,
     /// Chat mode's Kubernetes role: which kubeconfig files it knows of.
     pub kube: KubeSettings,
     /// Which search a chat's `webSearch` asks. `None` in every file written
@@ -399,7 +397,7 @@ impl AppSettings {
 pub enum WebSearchPlace {
     /// Chat mode, with no folder.
     Chat,
-    /// A folder, in any mode: the tools only read, so Analyst has them too.
+    /// A folder, in any mode: the tools only read, so a review has them too.
     Agent,
 }
 
@@ -558,6 +556,9 @@ impl KubeSettings {
 
 /// Where the composer's Ask/Auto is remembered. Auto is what a chat or a
 /// folder runs in unless it was left in Ask: a new chat starts in Auto.
+/// `ask_unless_auto` turns that around — everything asks unless it was let
+/// run in Auto — for the settings of someone whose conversations were left
+/// in the retired Analyst mode, which changed nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ApprovalMemory {
@@ -566,6 +567,13 @@ pub struct ApprovalMemory {
     pub ask_chats: Vec<String>,
     /// Folders every chat of which asks, by the path the chats are saved under.
     pub ask_folders: Vec<String>,
+    /// Ask is what everything runs in unless it was let into Auto (see
+    /// `auto_chats` and `auto_folders`).
+    pub ask_unless_auto: bool,
+    /// Chats let run in Auto while `ask_unless_auto` is on, by id.
+    pub auto_chats: Vec<String>,
+    /// Folders let run in Auto while `ask_unless_auto` is on.
+    pub auto_folders: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -579,26 +587,37 @@ pub enum RememberScope {
 }
 
 impl ApprovalMemory {
-    /// Whether `chat` in `folder` runs in Auto: everything not left in Ask.
-    /// A chat not saved yet has no id, and starts in Auto too.
+    /// Whether `chat` in `folder` runs in Auto: everything not left in Ask,
+    /// or — while `ask_unless_auto` is on — only what was let into Auto.
+    /// A chat not saved yet has no id, and starts in Auto unless everything asks.
     pub fn is_auto(&self, chat: Option<&str>, folder: &str) -> bool {
+        if self.ask_unless_auto {
+            return match self.remember {
+                RememberScope::Chat => chat.is_some_and(|id| self.auto_chats.iter().any(|c| c == id)),
+                RememberScope::Repository => self.auto_folders.iter().any(|f| f == folder),
+            };
+        }
         match self.remember {
             RememberScope::Chat => !chat.is_some_and(|id| self.ask_chats.iter().any(|c| c == id)),
             RememberScope::Repository => !self.ask_folders.iter().any(|f| f == folder),
         }
     }
 
-    /// Records the choice where the scope keeps it: Ask is written down, Auto
-    /// leaves no trace. `false` when there is nowhere yet — a chat with no id
-    /// — so the caller can record it once there is.
+    /// Records the choice where the scope keeps it: the default of the memory
+    /// leaves no trace and its other side is written down. `false` when there
+    /// is nowhere yet — a chat with no id — so the caller can record it once
+    /// there is.
     pub fn set_auto(&mut self, chat: Option<&str>, folder: &str, auto: bool) -> bool {
-        let (list, key) = match (self.remember, chat) {
-            (RememberScope::Chat, Some(id)) => (&mut self.ask_chats, id),
-            (RememberScope::Chat, None) => return false,
-            (RememberScope::Repository, _) => (&mut self.ask_folders, folder),
+        let (list, key, written) = match (self.ask_unless_auto, self.remember, chat) {
+            (true, RememberScope::Chat, Some(id)) => (&mut self.auto_chats, id, auto),
+            (true, RememberScope::Chat, None) => return false,
+            (true, RememberScope::Repository, _) => (&mut self.auto_folders, folder, auto),
+            (false, RememberScope::Chat, Some(id)) => (&mut self.ask_chats, id, !auto),
+            (false, RememberScope::Chat, None) => return false,
+            (false, RememberScope::Repository, _) => (&mut self.ask_folders, folder, !auto),
         };
         list.retain(|k| k != key);
-        if !auto {
+        if written {
             list.push(key.to_string());
         }
         true
@@ -962,6 +981,30 @@ mod tests {
         assert!(memory.ask_folders.is_empty(), "back to Auto leaves no trace");
         memory.remember = RememberScope::Chat;
         assert!(!memory.is_auto(Some("c1"), "/repo"), "each scope keeps its own list");
+    }
+
+    /// A memory turned around by the retired Analyst mode: everything asks
+    /// until it is let into Auto, and that choice is the one written down.
+    #[test]
+    fn an_ask_unless_auto_memory_asks_by_default_and_records_auto() {
+        let mut memory = ApprovalMemory { ask_unless_auto: true, ..Default::default() };
+        assert!(!memory.is_auto(Some("c1"), "/repo"));
+        assert!(!memory.is_auto(None, "/repo"), "a new chat asks too");
+
+        assert!(memory.set_auto(Some("c1"), "/repo", true));
+        assert_eq!(memory.auto_chats, ["c1"]);
+        assert!(memory.ask_chats.is_empty(), "the other list is not touched");
+        assert!(memory.is_auto(Some("c1"), "/repo"));
+        assert!(!memory.is_auto(Some("c2"), "/repo"), "another chat still asks");
+
+        assert!(memory.set_auto(Some("c1"), "/repo", false));
+        assert!(memory.auto_chats.is_empty(), "back to Ask leaves no trace");
+        assert!(!memory.is_auto(Some("c1"), "/repo"));
+
+        memory.remember = RememberScope::Repository;
+        assert!(memory.set_auto(None, "/repo", true));
+        assert!(memory.is_auto(Some("c9"), "/repo") && memory.is_auto(None, "/repo"));
+        assert!(!memory.is_auto(Some("c9"), "/other"), "another folder still asks");
     }
 
     #[test]

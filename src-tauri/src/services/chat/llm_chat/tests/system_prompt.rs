@@ -174,21 +174,22 @@ fn the_shell_reaches_the_prompt_as_described() {
 /// Half the gate: a tool the mode does not offer is not in the request.
 #[test]
 fn a_narrower_mode_advertises_fewer_tools() {
-    let mut analyst = harness("mode-advertised", vec![text("here is how it works")]);
-    analyst.mode = ConversationMode::Analyst;
+    let mut review = harness("mode-advertised", vec![text("no findings")]);
+    review.mode = ConversationMode::Review;
 
-    analyst
-        .run(|turn| stream(turn, vec![LlmMessage::user("how does it work?")], vec![]))
+    review
+        .run(|turn| stream(turn, vec![LlmMessage::user("review the change")], vec![]))
         .expect("finishes");
 
-    let advertised: Vec<String> = analyst.provider.requests()[0]
+    let advertised: Vec<String> = review.provider.requests()[0]
         .tools
         .iter()
         .map(|t| t.name.clone())
         .collect();
     assert!(advertised.contains(&"readFile".to_string()));
+    assert!(advertised.contains(&"reportFinding".to_string()));
     assert!(!advertised.contains(&"writeFile".to_string()));
-    assert!(!advertised.contains(&"runCommand".to_string()));
+    assert!(!advertised.contains(&"toolSearch".to_string()), "a review offers no MCP tools to find");
 }
 
 /// The other half, and the one that matters: a model that used `writeFile`
@@ -197,7 +198,7 @@ fn a_narrower_mode_advertises_fewer_tools() {
 /// the model as a result it can act on rather than ending the turn.
 #[test]
 fn a_tool_the_mode_does_not_offer_is_refused_even_when_asked_for() {
-    let mut analyst = harness(
+    let mut review = harness(
         "mode-refused",
         vec![
             asks(vec![wants(
@@ -208,10 +209,10 @@ fn a_tool_the_mode_does_not_offer_is_refused_even_when_asked_for() {
             text("right — here is what I would change"),
         ],
     );
-    analyst.mode = ConversationMode::Analyst;
-    std::fs::write(analyst.root.join("a.rs"), "old").unwrap();
+    review.mode = ConversationMode::Review;
+    std::fs::write(review.root.join("a.rs"), "old").unwrap();
 
-    let outcome = analyst
+    let outcome = review
         .run(|turn| stream(turn, vec![LlmMessage::user("fix it")], vec![]))
         .expect("finishes rather than failing");
 
@@ -220,12 +221,12 @@ fn a_tool_the_mode_does_not_offer_is_refused_even_when_asked_for() {
     };
     assert_eq!(done.result.text, "right — here is what I would change");
     assert_eq!(
-        std::fs::read_to_string(analyst.root.join("a.rs")).unwrap(),
+        std::fs::read_to_string(review.root.join("a.rs")).unwrap(),
         "old",
         "the file was written in a mode that cannot write"
     );
 
-    let told = told_errors(&analyst);
+    let told = told_errors(&review);
     assert!(
         told.iter().any(|r| r.contains("not available in this conversation mode")),
         "the model was not told why: {told:?}"

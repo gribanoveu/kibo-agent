@@ -2,10 +2,9 @@ import { afterAll, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { t } from "../lib/ui/i18n";
 
-// Who the model is in Chat mode: small chips under the empty card, each its
-// own press. One role per chat — what was said was said to it — so once the
-// chat has started only its own chip is left, not a press, on the strip
-// beside the model where the role's menu was.
+// Who the model is in Chat mode: the same menu the agent picks its folder with,
+// at the left of the card's top row. One role per chat — what was said was said
+// to it — so once the chat has started its role is shown and locked.
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: () => Promise.resolve(null),
@@ -69,73 +68,43 @@ const screenWith = (started: boolean, picked: string[] = []) => {
   return picked;
 };
 
-const chips = () => [...document.querySelectorAll(".plain-role")];
+const trigger = () => document.querySelector(".plain-tab .chip") as HTMLButtonElement;
 
-describe("the role chips under Chat mode's card", () => {
-  test("every role is its own press before the first message, and the current one is marked", () => {
+describe("the role menu in Chat mode's card", () => {
+  test("picks the role before the first message, and says what each is for", () => {
     const picked = screenWith(false);
-    expect(chips().map((c) => c.textContent)).toEqual(["Assistant", "Kubernetes", "Prototype"]);
-    expect(chips().map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-    expect(screen.getByRole("radiogroup", { name: "Role" })).toBeTruthy();
+    expect(trigger().textContent).toBe("Assistant");
+    expect(trigger().getAttribute("title")).toBe(t("ui.role.assistant.detail"));
+
+    fireEvent.click(trigger());
+    const list = screen.getByRole("listbox", { name: "Role" });
+    expect([...list.querySelectorAll(".dropdown-item-label")].map((el) => el.textContent)).toEqual(["Assistant", "Kubernetes", "Prototype"]);
     // Each says what the role is for: the catalog's line by the role's id, the
     // backend's own words only for a role this build has no text for.
-    expect(chips()[1].getAttribute("title")).toBe(t("ui.role.kubernetes.detail"));
+    expect(list.querySelector(".dropdown-item .hint")?.textContent).toBe(t("ui.role.assistant.detail"));
 
-    fireEvent.click(chips()[2]);
+    fireEvent.click(screen.getByRole("option", { name: /Prototype/ }));
     expect(picked).toEqual(["prototype"]);
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
-  test("a chat under way keeps its own role: one chip, marked, and not a press", () => {
+  test("a chat under way keeps its own role: one name, and the menu does not open", () => {
     const picked = screenWith(true);
-    expect(chips().map((c) => c.textContent)).toEqual(["Assistant"]);
-    expect(chips()[0].getAttribute("aria-disabled")).toBe("true");
-    expect(chips()[0].getAttribute("title")).toContain("start a new chat");
-    fireEvent.click(chips()[0]);
+    expect(trigger().textContent).toBe("Assistant");
+    expect(trigger().getAttribute("aria-disabled")).toBe("true");
+    expect(trigger().getAttribute("title")).toContain("start a new chat");
+    fireEvent.click(trigger());
+    expect(screen.queryByRole("listbox")).toBeNull();
     expect(picked).toEqual([]);
   });
 
-  /// Under the card, not on the strip inside it: the strip is what the message
-  /// goes out with, the chips are who it goes to.
-  test("the row sits under the card, outside the strip", () => {
+  /// Where the folder stands in the agent's box: inside the card's top row,
+  /// first before the model — not a row of chips under the card.
+  test("stands in the card's top row, with no chips under the card", () => {
     screenWith(false);
-    const wrap = document.querySelector(".plain-composer-wrap")!;
-    const row = wrap.querySelector(".plain-roles")!;
-    expect(row.parentElement).toBe(wrap);
-    expect(wrap.querySelector(".plain-tab")!.contains(row)).toBe(false);
-    expect([...wrap.children].indexOf(row)).toBeGreaterThan([...wrap.children].indexOf(wrap.querySelector(".plain-tab")!));
-  });
-
-  /// A chat under way: its one chip is on the strip beside the model, where
-  /// the role's menu was — not a row under the card.
-  test("a chat under way keeps its chip on the strip, first before the model", () => {
-    screenWith(true);
-    const wrap = document.querySelector(".plain-composer-wrap")!;
-    const tab = wrap.querySelector(".plain-tab")!;
-    const row = tab.querySelector(".plain-roles")!;
-    expect(row).toBeTruthy();
-    expect(tab.firstElementChild).toBe(row);
-    expect(wrap.querySelectorAll(".plain-roles").length).toBe(1);
-  });
-
-  /// A radio group is one tab stop and answers the arrows: the choice moves,
-  /// and the focus with it — wrapping at either end.
-  test("the arrows move the choice round the group, which is one tab stop", () => {
-    const picked = screenWith(false);
-    expect(chips().map((c) => c.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
-
-    fireEvent.keyDown(chips()[0], { code: "ArrowRight", key: "ArrowRight" });
-    expect(picked).toEqual(["kubernetes"]);
-    fireEvent.keyDown(chips()[0], { code: "ArrowLeft", key: "ArrowLeft" });
-    expect(picked).toEqual(["kubernetes", "prototype"]);
-    // Up and down belong to the / menu, not to this row: they are left alone.
-    fireEvent.keyDown(chips()[0], { code: "ArrowDown", key: "ArrowDown" });
-    fireEvent.keyDown(chips()[0], { code: "KeyA", key: "a" });
-    expect(picked).toHaveLength(2);
-  });
-
-  test("a chat under way answers no arrow: its role is fixed", () => {
-    const picked = screenWith(true);
-    fireEvent.keyDown(chips()[0], { code: "ArrowRight", key: "ArrowRight" });
-    expect(picked).toEqual([]);
+    const tab = document.querySelector(".plain-composer > .plain-tab")!;
+    expect(tab.firstElementChild?.className).toBe("dropdown-wrap");
+    expect(document.querySelector(".plain-roles")).toBeNull();
+    expect(document.querySelectorAll(".plain-role").length).toBe(0);
   });
 });

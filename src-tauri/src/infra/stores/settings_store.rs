@@ -39,7 +39,17 @@ pub fn load() -> Result<AppSettings, SettingsError> {
     // defaults: the next save would then write those defaults over whatever
     // the user actually had, turning one bad character into a lost
     // configuration.
-    serde_json::from_str(&text).map_err(SettingsError::Parse)
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(SettingsError::Parse)?;
+    // The Analyst conversation was read-only, and nothing reads its setting
+    // any more: whoever had left it on now runs as the Agent, which writes.
+    // Their turns ask before a change until they pick Auto for a chat or a
+    // folder themselves — the setting is gone from the file from the next save.
+    let was_analyst = value.get("conversationMode").and_then(serde_json::Value::as_str) == Some("analyst");
+    let mut settings: AppSettings = serde_json::from_value(value).map_err(SettingsError::Parse)?;
+    if was_analyst {
+        settings.approval.ask_unless_auto = true;
+    }
+    Ok(settings)
 }
 
 /// Writes the settings whole — for tests that set the scene. The app changes
@@ -112,8 +122,8 @@ mod tests {
                 remember: crate::domain::ui::settings::RememberScope::Repository,
                 ask_chats: vec!["c1".to_string()],
                 ask_folders: vec!["/repo".to_string()],
+                ..Default::default()
             },
-            conversation_mode: crate::domain::chat::conversation_mode::PickedMode::Analyst,
             kube: crate::domain::ui::settings::KubeSettings {
                 configs: vec![crate::domain::ui::settings::Kubeconfig {
                     name: "prod".to_string(),
@@ -211,6 +221,30 @@ mod tests {
             .unwrap();
 
             assert!(load().unwrap().llm.debug_logging);
+        });
+    }
+
+    /// The Analyst conversation wrote nothing and said so in `conversationMode`.
+    /// Nothing reads that field now, so its turns ask before a change until the
+    /// user lets a chat or a folder run in Auto.
+    #[test]
+    fn an_analyst_file_asks_before_changes_and_an_agent_one_does_not() {
+        with_app_dir("settings-was-analyst", || {
+            app_dir::ensure().unwrap();
+            fs::write(path().unwrap(), r#"{"conversationMode":"analyst"}"#).unwrap();
+            let migrated = load().unwrap();
+            assert!(migrated.approval.ask_unless_auto);
+            assert!(!migrated.approval.is_auto(Some("c1"), "/repo"), "the repo's chats ask");
+            assert!(!migrated.approval.is_auto(None, "/repo"), "and a new one too");
+
+            // Written down once, and the old field is gone with the save.
+            update(|s| s.skills.disabled.push("release".into())).unwrap();
+            let text = fs::read_to_string(path().unwrap()).unwrap();
+            assert!(!text.contains("conversationMode"), "the retired field is not written back");
+            assert!(load().unwrap().approval.ask_unless_auto, "and asking stays asking");
+
+            fs::write(path().unwrap(), r#"{"conversationMode":"agent"}"#).unwrap();
+            assert!(!load().unwrap().approval.ask_unless_auto, "an Agent file starts in Auto as before");
         });
     }
 }

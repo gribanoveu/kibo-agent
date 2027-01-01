@@ -114,8 +114,6 @@ function box({ imagesEnabled = true, running = false, draftKey = "draft", blocke
       onStop={() => {}}
       running={running}
       blocked={folding}
-      conversation="agent"
-      onConversation={() => {}}
       approvalMode="ask"
       onApprovalMode={() => {}} folderOpen
       models={{ choices: [], current: null }}

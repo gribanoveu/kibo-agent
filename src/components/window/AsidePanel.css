@@ -32,7 +32,17 @@
   flex: 1;
   min-height: 0;
   animation: aside-in 0.18s ease-out;
-  background: var(--bg-box);
+  /* The chat's own surface, as the rail beside it has. */
+  background: var(--bg-panel);
+  /* The hairline under the title bar, as the rail beside it has. */
+  border-top: var(--gutter) solid var(--border-soft);
+}
+/* Beside the rail, which has no hairline of its own, the line between the pane
+   and it is the pane's — for the panes of their own; Overview is the chat's
+   surface and keeps no line there. In the IDE layout the pane stands on the
+   left, and the handle beside it already draws that line. */
+.window:not(.ide) .aside-right:not(.aside-overview) {
+  border-right: var(--gutter) solid var(--border-soft);
 }
 /* As tall as it was dragged — but never the whole chat, which stays
    readable. */

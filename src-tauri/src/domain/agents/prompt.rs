@@ -169,15 +169,6 @@ When the user asks for a plan rather than the work — \"make a plan\", \"how wo
 The project instructions (AGENTS.md, CLAUDE.md and the like) say what stays true. Edit them when the user asks, or when a command, convention or layer they describe changes — never to record progress or the state of the work: that goes in the plan, the checklist or the project's own docs.
 
 When the work leaves one next step the user is likely to want and has not asked for, put it to them. A review or a commit goes through `offer`, as a button after your answer — a review the user presses runs a helper on the change, and its findings come back to you to fix or dismiss. Offer a review once, at the end of a task whose change is not trivial — several files, logic, concurrency, security, error handling — and not for typos, docs or renames; a commit when the task is done and checked. Do not ask about what you offered. Any other step the user is likely to want — the next part of a larger task, a choice between two ways on — goes through `offer` too, kind message: its text is the exact message they send by pressing it (\"Start OF-1 and stop for review\"), a phrase or two, at most two per turn, and only for a real choice — a ready plan is kind plan, not message. Leave it out when the reply already settles the request, and never offer \"Anything else?\".",
-        // Written for the reader it has: someone who asks what the system does
-        // and cannot check an answer by reading the code themselves.
-        ConversationMode::Analyst => "## This conversation: Analyst
-
-You are talking to a systems analyst, not a developer. They ask what the system does; the code is your evidence, not your subject. Answer in terms of behaviour, business rules, integrations, contracts and data flows: what happens, when, to which data, and who is on the other side. Leave implementation detail out unless it is the answer.
-
-Answer as directly as the question deserves — one line if one line is the answer. Read what you need to be sure, and stop there. Give the file and line each claim rests on, as evidence. Keep what the code confirms apart from what you infer, say which is which, and say so when the code cannot settle a question.
-
-You cannot change the repository or run anything here, so do not offer to, and do not suggest edits. If the answer turns out to need real work, say what the work is and leave the decision to the user.",
         // After alibaba/open-code-review's reviewer and MiniMax Code's:
         // evidence over recall.
         ConversationMode::Review => "## This conversation: Review
@@ -986,24 +977,6 @@ mod tests {
         assert!(mode_instructions(ConversationMode::Agent).contains("`writePlan`"));
     }
 
-    /// The narrower mode has to say plainly that it cannot act. An agent that
-    /// promises an edit it has no tool for is the failure it exists to prevent.
-    #[test]
-    fn the_read_only_mode_says_it_cannot_act() {
-        assert!(mode_instructions(ConversationMode::Analyst).contains("do not offer to"));
-        assert!(!mode_instructions(ConversationMode::Agent).contains("do not offer to"));
-    }
-
-    /// What makes it Analyst and not a shorter Agent: who is asking, and what
-    /// an answer has to show.
-    #[test]
-    fn analyst_answers_a_systems_analyst_with_evidence() {
-        let text = mode_instructions(ConversationMode::Analyst);
-        for said in ["systems analyst, not a developer", "business rules", "file and line", "what the code confirms apart from what you infer"] {
-            assert!(text.contains(said), "{said}");
-        }
-    }
-
     /// The mode reaches the model at all. Each paragraph has to be its own
     /// text, or two of the modes are a label on the same behaviour.
     #[test]
@@ -1026,12 +999,12 @@ mod tests {
     fn command_experiment_only_adds_system_guidance_to_agent() {
         let workspace = PathBuf::from("/tmp/p");
         let agent = ctx(&workspace);
-        let analyst = TurnContext { mode: ConversationMode::Analyst, ..agent };
+        let other_mode = TurnContext { mode: ConversationMode::Review, ..agent };
         let original = system_messages(&agent);
-        let other = system_messages(&analyst);
+        let other = system_messages(&other_mode);
         BENCH_COMMAND_HINT.set(Some("direct builds"));
         let guided = system_messages(&agent);
-        let unchanged = system_messages(&analyst);
+        let unchanged = system_messages(&other_mode);
         BENCH_COMMAND_HINT.set(None);
         assert_eq!(guided.len(), original.len() + 1);
         assert_eq!(guided.iter().filter(|m| m.content.as_deref() == Some("direct builds")).count(), 1);
@@ -1043,12 +1016,12 @@ mod tests {
         let workspace = PathBuf::from("/tmp/p");
         let rules = [RuleFile::new("AGENTS.md", "Use Bun.")];
         let agent = TurnContext { rules: &rules, ..ctx(&workspace) };
-        let analyst = TurnContext { mode: ConversationMode::Analyst, ..agent };
+        let other_mode = TurnContext { mode: ConversationMode::Review, ..agent };
         let original = system_messages(&agent);
-        let other = system_messages(&analyst);
+        let other = system_messages(&other_mode);
         BENCH_PROMPT.set(BenchPrompt::ProgressOnly);
         let short = system_messages(&agent);
-        let unchanged = system_messages(&analyst);
+        let unchanged = system_messages(&other_mode);
         BENCH_PROMPT.set(BenchPrompt::Default);
         assert_eq!(short[0].content.as_deref(), Some(progress_only()));
         assert!(progress_only().ends_with("When a call fails, report the failure."));
@@ -1071,7 +1044,7 @@ mod tests {
         assert!(VARIANT_2_INSTRUCTIONS.contains(crate::domain::chat::compaction::SUMMARY_PREFIX), "the compaction summary is explained");
         assert!(!VARIANT_2_INSTRUCTIONS.contains("editFile"), "the file wrapper is fileEdit");
         assert_eq!(texts(&selected[1..]), texts(&baseline[2..]));
-        assert_eq!(texts(&system_messages(&TurnContext { agent_prompt: AgentPrompt::Variant2, ..analyst })), texts(&other));
+        assert_eq!(texts(&system_messages(&TurnContext { agent_prompt: AgentPrompt::Variant2, ..other_mode })), texts(&other));
         BENCH_PROMPT.set(BenchPrompt::Agent(AgentPrompt::Variant1));
         assert_eq!(texts(&system_messages(&variant_2)), texts(&baseline));
         BENCH_PROMPT.set(BenchPrompt::Agent(AgentPrompt::Variant2));
@@ -1091,21 +1064,21 @@ mod tests {
             .find(|text| text.starts_with("## Language")).unwrap();
         assert!(language.contains("Write everything you say in Russian"));
         assert!(!language.contains("Think in English"));
-        assert_eq!(texts(&system_messages(&analyst)), texts(&other));
+        assert_eq!(texts(&system_messages(&other_mode)), texts(&other));
         BENCH_TOOLS.set(ToolProfile::Default);
     }
 
     #[test]
     fn the_chosen_mode_reaches_the_messages() {
         let workspace = PathBuf::from("/tmp/p");
-        let analyst = system_messages(&TurnContext {
-            mode: ConversationMode::Analyst,
+        let review = system_messages(&TurnContext {
+            mode: ConversationMode::Review,
             ..ctx(&workspace)
         });
 
         assert_eq!(
-            analyst[1].content.as_deref(),
-            Some(mode_instructions(ConversationMode::Analyst))
+            review[1].content.as_deref(),
+            Some(mode_instructions(ConversationMode::Review))
         );
     }
 

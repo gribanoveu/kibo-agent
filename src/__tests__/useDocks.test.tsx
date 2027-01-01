@@ -28,6 +28,7 @@ type Over = Partial<{
   page: { dock: boolean } | null;
   viewerOpen: boolean;
   terminalPaste: { command: string } | null;
+  newChat: boolean;
 }>;
 
 /** The hook as App drives it: the IDE flag is real stored state, the viewer's calls are counted. */
@@ -52,6 +53,7 @@ function setup(over: Over = {}) {
             calls.swap++;
           },
           terminalPaste: o.terminalPaste ?? null,
+          newChat: o.newChat ?? false,
         }),
       };
     },
@@ -180,7 +182,7 @@ describe("the window's layout", () => {
     const { result, rerender } = setup();
     act(() => result.current.layout.openTab("plan"));
     expect(result.current.layout.planSheet).toBe(true);
-    expect(result.current.layout.dockShown).toBe(false);
+    expect(result.current.layout.dockShown).toBe(true);
     width = 300;
     rerender({});
     act(() => result.current.layout.openTab("plan"));
@@ -206,6 +208,47 @@ describe("the window's layout", () => {
     const agentPage = setup({ page: { dock: false } });
     act(() => agentPage.result.current.layout.openTab("plan"));
     expect(agentPage.result.current.layout.planSheet).toBe(false);
+  });
+
+  /// A chat with no messages has no Overview: it does not show, and asking for
+  /// it leaves the column as it was. Once the chat starts, Overview is what the
+  /// column opens on.
+  test("a chat before its first message has no Overview; once started it is the default", () => {
+    const { result, rerender } = setup({ newChat: true });
+    expect(result.current.layout.tab).toBe("overview");
+    expect(result.current.layout.topHidden).toBe(true);
+    expect(result.current.layout.shown("overview")).toBe(false);
+    act(() => result.current.layout.openTab("overview"));
+    expect(result.current.layout.topHidden).toBe(true);
+    // Another pane of the column still opens: it is Overview that is not for a new chat.
+    act(() => result.current.layout.openTab("changes"));
+    expect(result.current.layout.shown("changes")).toBe(true);
+
+    rerender({ newChat: false });
+    expect(result.current.layout.shown("changes")).toBe(true);
+    act(() => result.current.layout.setDocks({ top: "overview", topHidden: false, bottom: null }));
+    expect(result.current.layout.shown("overview")).toBe(true);
+  });
+
+  /// Opening something else on a new chat leaves Overview hidden by rule,
+  /// not by the user's hand: its hidden state is not kept, and the first
+  /// message opens on it.
+  test("a pane opened on a new chat does not close Overview for good", () => {
+    const { result, rerender } = setup({ newChat: true });
+    act(() => result.current.layout.openTab("terminal"));
+    expect(result.current.layout.bottomShown).toBe("terminal");
+    rerender({ newChat: false });
+    expect(result.current.layout.shown("overview")).toBe(true);
+  });
+
+  /// The old keys hold what the previous defaults wrote when the app mounted:
+  /// the new default stands over them, not under them.
+  test("the new default reaches a profile that stored the old one", () => {
+    localStorage.setItem("atlas-aside-hidden", "true");
+    localStorage.setItem("atlas-aside-tab", JSON.stringify("changes"));
+    const { result } = setup();
+    expect(result.current.layout.tab).toBe("overview");
+    expect(result.current.layout.shown("overview")).toBe(true);
   });
 
   test("a command asked for the shell opens the terminal; none asked leaves it closed", () => {

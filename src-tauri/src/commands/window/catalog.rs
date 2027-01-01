@@ -24,7 +24,7 @@ pub async fn catalog_list() -> Result<Vec<SourceView>, UiError> {
 /// server with its `${NAME}`s filled from `secrets`, and the config files it
 /// reads written into the app directory, when it lists any. Its files come
 /// over the network, so off the IPC loop. A server added starts with the next
-/// Agent or Analyst turn.
+/// Agent turn.
 #[tauri::command]
 pub async fn catalog_install(source: String, kind: ItemKind, id: String, secrets: BTreeMap<String, String>) -> Result<(), UiError> {
     blocking(move || catalog::install(&source, kind, &id, &secrets)).await
@@ -51,7 +51,7 @@ pub async fn catalog_update_preview(source: String, kind: ItemKind, id: String) 
 /// Writes the catalog's new version over what `source` installed; a server
 /// keeps its secrets unless `secrets` gives them again, and gets the file it
 /// reads in the app directory when one is missing. A server changed stops, to
-/// start again as it now is with the next Agent or Analyst turn.
+/// start again as it now is with the next Agent turn.
 #[tauri::command]
 pub async fn catalog_update(
     source: String,

@@ -1,7 +1,8 @@
 import { t, useT, type PluralBase } from "../../../lib/ui/i18n";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronRight, GitBranch, Plug, Telescope, TerminalSquare } from "../../icons";
-import { ContextDetails } from "../../chat/ContextMeter";
+import { ContextBar, ContextDetails, contextPercent } from "../../chat/ContextMeter";
+import { compactTokens } from "../../../lib/usage";
 import { type AgentInfo, briefTitle } from "../../../lib/agents/agents";
 import type { ChatUsage, ContextUsage } from "../../../lib/chat/chat";
 import type { AgentFocus } from "../../../lib/chat/describeTool";
@@ -83,11 +84,44 @@ export function OverviewPanel({
   const busyProcesses = processes.filter((process) => process.state.state === "running");
   const busyAgents = agents.filter((agent) => agent.state.state === "running");
   const ended = processes.length - busyProcesses.length + agents.length - busyAgents.length;
+  // The context card has two states: folded — the bar, the total and the two
+  // summary rows — and full, with the parts the window is spent on and the
+  // helpers' share. Folded is where it stands until asked.
+  const [ctxOpen, setCtxOpen] = useState(false);
+  const percent = contextPercent(context);
   return (
     <div className="overview">
       {(context || contextPending) && (
         <section className="overview-card overview-ctx" aria-busy={!context}>
-          <ContextDetails context={context} cache={usage} spent={spent} subagents={subagents} onOpenPane={onOpenPanel} />
+          <button
+            type="button"
+            className="overview-head overview-link overview-ctx-row"
+            aria-expanded={ctxOpen}
+            onClick={() => setCtxOpen((open) => !open)}
+          >
+            <span className="overview-ctx-title">{t("ui.ctx.window")}</span>
+            <span className="overview-ctx-used">{context ? compactTokens(context.total) : <span className="ctx-skeleton" />}</span>
+            <ContextBar context={context} split={false} />
+            <ChevronRight size={13} className="overview-chev" />
+          </button>
+          {ctxOpen && context && (
+            <p className="overview-ctx-fill">
+              {percent !== null && context.limit
+                ? t("ui.ctx.fill", { percent, used: compactTokens(context.total), limit: compactTokens(context.limit) })
+                : t("ui.ctx.unknown_limit", { total: compactTokens(context.total) })}
+            </p>
+          )}
+          <ContextDetails
+            context={context}
+            cache={usage}
+            spent={spent}
+            subagents={ctxOpen ? subagents : undefined}
+            onOpenPane={onOpenPanel}
+            head={false}
+            parts={ctxOpen}
+            bar={false}
+            total={false}
+          />
         </section>
       )}
 
@@ -149,7 +183,10 @@ export function OverviewPanel({
       </section>
 
       <section className="overview-card">
-        <h3 className="overview-head">{t("ui.overview.changes")}</h3>
+        <button type="button" className="overview-head overview-link" onClick={() => onOpenPanel("changes")}>
+          {t("ui.overview.changes")}
+          <ChevronRight size={13} className="overview-chev" />
+        </button>
         {!changes ? (
           <p className="overview-empty">{t("ui.overview.not_repo")}</p>
         ) : (

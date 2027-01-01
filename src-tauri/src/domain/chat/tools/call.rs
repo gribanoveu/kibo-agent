@@ -151,7 +151,7 @@ impl ToolCall {
     /// the call rather than a lookup on the name.
     pub fn is_risky(&self) -> bool {
         match self {
-            // The tool stays mutating — Analyst does not offer it —
+            // The tool stays mutating — a helper does not offer it —
             // but a line that only reads needs no card.
             ToolCall::RunCommand(request) => command_risk::classify(&request.command) != CommandRisk::ReadOnly,
             // So is `httpSend`: a read asks nobody, in any mode. With no method

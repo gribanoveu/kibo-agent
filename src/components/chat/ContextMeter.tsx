@@ -51,13 +51,43 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
 // filling against a guess.
 const shareOf = (context: ContextUsage) => (context.limit ? Math.min(1, context.total / context.limit) : null);
 
+/** How full the window is, in whole per cent; `null` while unread or with no limit to fill. */
+export const contextPercent = (context: ContextUsage | null) => {
+  const share = context && shareOf(context);
+  return share == null ? null : Math.round(share * 100);
+};
+
+/** The window's bar: the five parts, each as wide as its share of the limit — an
+    empty track while the estimate is read, and with no limit to fill. `split`
+    off fills it in one colour instead, as a short bar beside a count: the parts
+    are read in the rows, not in a sliver this size. */
+export function ContextBar({ context, split = true }: { context: ContextUsage | null; split?: boolean }) {
+  const limit = context?.limit ?? 0;
+  return (
+    <div className="ctx-bar" aria-hidden="true">
+      {limit > 0
+        ? split
+          ? PARTS.map(({ key }) => (
+              <span
+                key={key}
+                className={`ctx-part--${key}`}
+                style={{ width: `${((context?.[key] ?? 0) / limit) * 100}%` }}
+              />
+            ))
+          : <span className="ctx-fill" style={{ width: `${((context?.total ?? 0) / limit) * 100}%` }} />
+        : null}
+    </div>
+  );
+}
+
 /** What the tokens are spent on: the Overview pane's, and the ring's panel in brief (`rows` off —
     one bar and the total, `docs/88-go-allowance.md`). `cache` adds the last request's cache
     hit as a row; `children` go under the rows. `spent` adds what the whole session has cost,
     every model call of it; `subagents` the share of it the chat's subagents spent, under it.
     `onOpenPane` makes a part's row a link to the pane it is made in. A `null` context is one
     still being read: the same rows with placeholders where the numbers go, so nothing moves
-    when they arrive. */
+    when they arrive. `head` off leaves the title to the caller; `parts` off keeps only the
+    summary rows — the cache hit and the session's total — as the Overview's folded card shows. */
 export function ContextDetails({
   context,
   cache,
@@ -65,6 +95,10 @@ export function ContextDetails({
   subagents,
   onOpenPane,
   rows = true,
+  head = true,
+  parts = true,
+  bar = true,
+  total = true,
   children,
 }: {
   context: ContextUsage | null;
@@ -74,65 +108,64 @@ export function ContextDetails({
   onOpenPane?: (pane: AsideTab) => void;
   /** The part-by-part rows under the window — the ring's panel leaves them out. */
   rows?: boolean;
+  /** The "Context window" line over the bar — off where the caller draws its own. */
+  head?: boolean;
+  /** The five parts the window is spent on; off, only the summary rows are drawn. */
+  parts?: boolean;
+  /** The bar over the total — off where the caller draws it in a row of its own. */
+  bar?: boolean;
+  /** The line under the bar, "N of M tokens" — off where the row above already
+      says the numbers. */
+  total?: boolean;
   children?: ReactNode;
 }) {
   useT();
-  const share = context && shareOf(context);
-  const percent = share == null ? null : Math.round(share * 100);
+  const percent = contextPercent(context);
   const reading = <span className="ctx-skeleton" />;
   return (
     <>
-      <div className="ctx-head">
-        <span>{t("ui.ctx.window")}</span>
-        {percent !== null && <span className="ctx-percent">{percent}%</span>}
-      </div>
+      {head && (
+        <div className="ctx-head">
+          <span>{t("ui.ctx.window")}</span>
+          {percent !== null && <span className="ctx-percent">{percent}%</span>}
+        </div>
+      )}
 
-      {!context ? (
-        <>
-          <div className="ctx-bar" aria-hidden="true" />
+      {bar && <ContextBar context={context} />}
+      {total &&
+        (!context ? (
           <p className="ctx-total">{reading}</p>
-        </>
-      ) : context.limit ? (
-        <>
-          <div className="ctx-bar" aria-hidden="true">
-            {PARTS.map(({ key }) => (
-              <span
-                key={key}
-                className={`ctx-part--${key}`}
-                style={{ width: `${(context[key] / (context.limit ?? 1)) * 100}%` }}
-              />
-            ))}
-          </div>
+        ) : context.limit ? (
           <p className="ctx-total">
             {t("ui.ctx.of_tokens", { used: compactTokens(context.total), limit: compactTokens(context.limit) })}
           </p>
-        </>
-      ) : (
-        <p className="ctx-total">
-          {t("ui.ctx.unknown_limit", { total: compactTokens(context.total) })}
-        </p>
-      )}
+        ) : (
+          <p className="ctx-total">
+            {t("ui.ctx.unknown_limit", { total: compactTokens(context.total) })}
+          </p>
+        ))}
 
       {rows && (
         <dl className="ctx-rows">
-          {PARTS.map(({ key, label }) => {
-            const pane = PANE_OF[key];
-            return (
-              <div key={key}>
-                <dt>
-                  <i className={`ctx-dot ctx-part--${key}`} />
-                  {pane && onOpenPane ? (
-                    <button type="button" className="ctx-link" onClick={() => onOpenPane(pane)}>
-                      {t(label as MessageKey)}
-                    </button>
-                  ) : (
-                    t(label as MessageKey)
-                  )}
-                </dt>
-                <dd>{context ? compactTokens(context[key]) : reading}</dd>
-              </div>
-            );
-          })}
+          {parts &&
+            PARTS.map(({ key, label }) => {
+              const pane = PANE_OF[key];
+              return (
+                <div key={key}>
+                  <dt>
+                    <i className={`ctx-dot ctx-part--${key}`} />
+                    {pane && onOpenPane ? (
+                      <button type="button" className="ctx-link" onClick={() => onOpenPane(pane)}>
+                        {t(label as MessageKey)}
+                      </button>
+                    ) : (
+                      t(label as MessageKey)
+                    )}
+                  </dt>
+                  <dd>{context ? compactTokens(context[key]) : reading}</dd>
+                </div>
+              );
+            })}
           {cache !== undefined && (
             <div>
               <dt>

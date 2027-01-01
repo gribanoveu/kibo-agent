@@ -251,8 +251,8 @@ mod tests {
         use crate::domain::chat::conversation_mode::{offers, ConversationMode};
         assert!(offers(ConversationMode::Agent, ToolName::KafkaProduce));
         // The plan's "not in Plan and not in Ask": today those turns are the
-        // Analyst mode, Review and the explore helper — none writes.
-        for quiet in [ConversationMode::Analyst, ConversationMode::Review, ConversationMode::Explore] {
+        // Review mode and the explore helper — none writes.
+        for quiet in [ConversationMode::Review, ConversationMode::Explore] {
             assert!(!offers(quiet, ToolName::KafkaProduce), "{quiet:?} changes nothing");
         }
         use crate::domain::chat::chat_role::ChatRole;

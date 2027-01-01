@@ -193,8 +193,6 @@ export type BuiltInState = {
   started: boolean;
   /** A folder is open. */
   folder: boolean;
-  /** Agent mode, the one that writes files. */
-  agentMode: boolean;
 };
 
 /** What each of the app's own commands does when run. */
@@ -210,7 +208,7 @@ const NOT_NOW = () => t("ui.slash.not_now");
 
 /** The app's own `/` commands, each with why it cannot run now when it cannot. */
 export function builtInCommands(state: BuiltInState, run: BuiltInActions): SlashCommand[] {
-  const { busy, started, folder, agentMode } = state;
+  const { busy, started, folder } = state;
   return [
     {
       name: "compact",
@@ -235,7 +233,7 @@ export function builtInCommands(state: BuiltInState, run: BuiltInActions): Slash
       name: "init",
       hint: t("ui.slash.init.hint"),
       argumentHint: `[${t("ui.slash.init.arg")}]`,
-      unavailable: busy ? NOT_NOW() : !agentMode ? t("ui.slash.needs_agent") : undefined,
+      unavailable: busy ? NOT_NOW() : undefined,
       run: (args) => run.init(args),
     },
     {

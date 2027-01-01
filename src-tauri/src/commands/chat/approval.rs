@@ -1,11 +1,10 @@
 //! What a turn may do without asking: the approval policy, Ask / Auto / Full
-//! access and its memory, and the conversation mode.
+//! access and its memory.
 
 use std::sync::Arc;
 
 use tauri::State;
 
-use crate::domain::chat::conversation_mode::PickedMode;
 use crate::domain::ui::settings::RememberScope;
 use crate::domain::chat::tools::ApprovalMode;
 use crate::domain::ui::ui_error::UiError;
@@ -26,31 +25,6 @@ pub async fn approval_always_allow(tool: String, chat_id: String, state: State<'
         state.allow_always(&root, &tool)
     })
     .await
-}
-
-/// What the conversation is for: everything, or answering only. Takes effect
-/// from the next turn, and never retroactively — a turn already paused on an
-/// approval card runs the calls the user decided on.
-#[tauri::command]
-pub fn chat_set_mode(
-    mode: PickedMode,
-    state: State<'_, Arc<AgentState>>,
-) -> Result<(), UiError> {
-    set_mode(&state, mode)
-}
-
-/// Written first: a choice that cannot be kept is refused whole, and the chip,
-/// which moves when this says yes, never shows what the backend is not doing.
-fn set_mode(state: &AgentState, mode: PickedMode) -> Result<(), UiError> {
-    crate::infra::stores::settings_store::update(|s| s.conversation_mode = mode).map_err(UiError::from)?;
-    *state.mode.lock().map_err(|_| "mode lock poisoned".to_string())? = mode;
-    Ok(())
-}
-
-/// The mode turns run in now, for the composer's panel when the window opens.
-#[tauri::command]
-pub fn chat_mode(state: State<'_, Arc<AgentState>>) -> PickedMode {
-    state.picked()
 }
 
 /// The composer's chip: which of Ask, Auto and Full access the turns run in.
@@ -108,8 +82,9 @@ fn auto_folder(state: &AgentState, chat_id: Option<&str>, folderless: bool) -> R
 }
 
 /// Puts back what was chosen for this chat, or for the open folder, and says
-/// what it is. Auto when nothing was — a new chat starts there — and Ask only
-/// where it was left in Ask or no folder is open. Full access is never put
+/// what it is. Auto when nothing was — a new chat starts there, unless the
+/// memory is Ask by default (the settings of a retired Analyst user) — and Ask
+/// only where it was left in Ask or no folder is open. Full access is never put
 /// back from memory: it lives in the chat it was turned on in, until that
 /// chat picks another mode, the folder closes or the app ends. Asking about
 /// another chat leaves it there.
@@ -153,7 +128,6 @@ pub fn approval_remember_set(remember: RememberScope) -> Result<(), UiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::chat::conversation_mode::ConversationMode;
     use crate::domain::chat::tools::ToolName;
     use crate::testing::temp_dir;
     
@@ -162,35 +136,6 @@ mod tests {
     /// checks about behaviour rather than about Tauri.
     fn state() -> Arc<AgentState> {
         Arc::new(AgentState::default())
-    }
-
-    /// An analyst opens the app as they left it; the next window is the next
-    /// `restored`.
-    #[test]
-    fn the_mode_picked_outlives_the_window() {
-        crate::testing::with_app_dir("chat-mode-kept", || {
-            assert_eq!(AgentState::restored().picked(), PickedMode::Agent, "nothing picked yet");
-            std::fs::write(crate::infra::stores::settings_store::path().unwrap(), "{}").unwrap();
-            assert_eq!(AgentState::restored().picked(), PickedMode::Agent, "a file from before the choice");
-            let state = state();
-            set_mode(&state, PickedMode::Analyst).unwrap();
-            assert_eq!(state.mode(), ConversationMode::Analyst);
-            assert_eq!(AgentState::restored().mode(), ConversationMode::Analyst);
-        });
-    }
-
-    /// Settings that cannot be read back to change refuse the choice: the
-    /// backend stays where the chip stays. So at the start, a window opens in Agent.
-    #[test]
-    fn a_choice_that_cannot_be_kept_is_not_made() {
-        crate::testing::with_app_dir("chat-mode-unwritable", || {
-            let state = state();
-            set_mode(&state, PickedMode::Analyst).unwrap();
-            std::fs::write(crate::infra::stores::settings_store::path().unwrap(), "not json").unwrap();
-            assert!(set_mode(&state, PickedMode::Agent).is_err());
-            assert_eq!(state.picked(), PickedMode::Analyst);
-            assert_eq!(AgentState::restored().picked(), PickedMode::Agent);
-        });
     }
 
     /// Auto is what a chat runs in unless it was left in Ask; that choice is

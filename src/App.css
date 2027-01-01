@@ -95,7 +95,22 @@
   flex-direction: column;
   background: var(--bg-panel);
 }
-
+/* A column stands right beside the chat: the sheet's corner on that side is
+   square, so the hairline under the title bar runs straight on into the
+   column's own rather than curving away from it at the seam. */
+.window:not(.ide) .main:has(+ .panel-resize-handle + :is(.dock-column, .file-viewer))::after {
+  border-top-right-radius: 0;
+}
+/* With every pane closed the rail takes the column's place at the window's
+   edge — the same seam, the same square corner. */
+.body:has(> .pane-rail) .main::after {
+  border-top-right-radius: 0;
+}
+/* In the IDE layout the editor stands on the chat's left: that corner is
+   square too, the hairline running on into the column beside it. */
+.window.ide .panel-resize-handle + .main::after {
+  border-top-left-radius: 0;
+}
 /* A chat before its first message: the greeting and the box are one group,
    centred in the column as a landing page's field is — so the box sits in the
    middle of the window and the first message takes the thread's height back as
@@ -129,10 +144,9 @@
 .main.chat-new .plain-welcome {
   min-height: 0;
 }
-/* A new chat's field is one whole card with the folder and the settings on a
-   plain line of their own above it, outside its ring (the strip is rendered
-   before the box while the chat is unstarted), so the box keeps all four
-   corners and its full border. */
+/* A new chat's field is one whole card: the folder and the settings are the
+   card's own top row inside its border (Composer.css, PlainChat.css), so the
+   box keeps all four corners and its full border. */
 .main.chat-new .composer,
 .main.chat-new .plain-composer {
   margin: 0 14px;
@@ -154,11 +168,21 @@
   max-width: min(100%, calc(var(--thread-width) * 0.8 + 28px));
   margin-bottom: auto;
 }
-/* Room to write in, three lines of it: a start screen's field is a place, not
-   a line. The box measures itself as it always does — this is only its floor. */
+/* Room to write in: a start screen's field is a place, not a line, and its
+   padding gives the text air under the top row. The box measures itself as it
+   always does — this is only its floor. */
 .main.chat-new .composer textarea,
 .main.chat-new .plain-composer textarea {
-  min-height: calc(var(--fs-md) * 4.5);
+  min-height: calc(var(--fs-md) * 3.6);
+}
+/* One vertical on the start screen: the folder chip's own padding puts its icon
+   17px inside the border, and the text and the "+" sit on the same line. */
+.main.chat-new .composer .composer-bar > .composer-input,
+.main.chat-new .plain-composer .plain-composer-bar > textarea {
+  margin-left: 9px;
+}
+.main.chat-new .attach-images {
+  margin-left: 3px;
 }
 /* The one button that sends, filled and round: on a start screen it is the
    screen's own action, not a control among controls. */
@@ -168,7 +192,7 @@
   background: var(--accent);
   color: var(--accent-contrast);
 }
-.main.chat-new .composer .send:hover,
+.main.chat-new .composer .send:hover:not(:disabled),
 .main.chat-new .plain-send:hover:not(:disabled) {
   background: var(--accent);
   color: var(--accent-contrast);
@@ -190,9 +214,7 @@
    folder and its branch take a row, what the message goes out with the next. */
 @container (max-width: 500px) {
   .main.chat-new .composer,
-  .main.chat-new .plain-composer,
-  .main.chat-new .composer-strip.above,
-  .main.chat-new .plain-tab.above {
+  .main.chat-new .plain-composer {
     margin-left: 8px;
     margin-right: 8px;
   }

@@ -269,8 +269,7 @@ fn the_review_tool_reads_the_turns_folder_not_the_neighbours() {
 }
 
 /// Where the tool is not offered, calling it is refused — a helper
-/// cannot review, none inside a review either. Analyst, which promises
-/// to change nothing, can: the review keeps that promise itself.
+/// cannot review, none inside a review either.
 #[test]
 fn the_review_tool_is_refused_where_it_is_not_offered() {
     for (label, mode) in [("tool-review-in-explore", ConversationMode::Explore), ("tool-review-in-review", ConversationMode::Review)] {
@@ -288,18 +287,6 @@ fn the_review_tool_is_refused_where_it_is_not_offered() {
         };
         assert!(!h.provider.requests().iter().any(has_brief), "{label}: no helper request");
     }
-
-    let mut h = harness("tool-review-in-analyst", vec![asks(vec![wants("r1", "review", "{}")]), text("Nothing wrong."), text("Reported.")]);
-    git2::Repository::init(&h.root).unwrap();
-    std::fs::write(h.root.join("a.rs"), "let x = 1;\n").unwrap();
-    h.mode = ConversationMode::Analyst;
-    let outcome = h.run(|turn| stream(turn, vec![], vec![])).expect("turn");
-    let ChatStreamOutcome::Done(done) = outcome else { panic!("expected done") };
-    assert_eq!(done.result.text, "Reported.");
-    let has_brief = |request: &crate::domain::llm::llm::ChatRequest| {
-        request.messages.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("Review the change in this repository")))
-    };
-    assert!(h.provider.requests().iter().any(has_brief), "the analyst's review helper ran");
 }
 
 /// The agent may search the web; its helpers may not — several run side
@@ -639,9 +626,8 @@ fn a_helpers_rounds_are_not_counted_as_the_turns() {
 }
 
 /// What each Agent system prompt spends is kept by variant: the turn's own
-/// rounds carry the variant it ran with, a helper's rounds are counted apart,
-/// and a turn whose prompt is not the Agent's — Analyst, a Chat role — carries
-/// no variant at all.
+/// rounds carry the variant it ran with, and a helper's rounds are counted
+/// apart.
 #[test]
 fn a_turns_rounds_are_counted_under_its_prompt_variant_and_helpers_apart() {
     use crate::domain::agents::agents::Agents;
@@ -665,15 +651,8 @@ fn a_turns_rounds_are_counted_under_its_prompt_variant_and_helpers_apart() {
         "the turn's two rounds under its variant, not the helper's"
     );
 
-    let mut h = harness("prompt-variant-analyst", script());
-    h.mode = ConversationMode::Analyst;
-    h.session.agent_prompt = AgentPrompt::Variant2;
-    h.agents = Some(Arc::new(Agents::default().for_chat("c-analyst")));
-    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
-    assert_eq!(*h.rounds.lock().unwrap(), [None, None], "an Analyst turn is not counted under an Agent prompt variant");
-
     // A helper's round is the variant's cost: counted under the variant of the
-    // turn that started it, and not at all for an Analyst turn's helper.
+    // turn that started it.
     let helper_script = || {
         vec![
             asks(vec![wants("e1", "explore", r#"{"task":"where is X"}"#)]),
@@ -693,15 +672,6 @@ fn a_turns_rounds_are_counted_under_its_prompt_variant_and_helpers_apart() {
         let rows = crate::infra::stores::daily_metrics::read(&[Metric::AgentPromptHelperTokens]).unwrap();
         let mine: Vec<u64> = rows.iter().filter(|r| r.key == "variant-2").map(|r| r.value).collect();
         assert_eq!(mine, [1520], "the helper's spend under the variant the calling turn ran with");
-    });
-    crate::testing::with_app_dir("prompt-variant-helper-analyst", || {
-        let mut h = harness("prompt-variant-helper-analyst", helper_script());
-        h.mode = ConversationMode::Analyst;
-        h.session.agent_prompt = AgentPrompt::Variant2;
-        h.agents = Some(Arc::new(Agents::default().for_chat("c-helper-analyst")));
-        h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
-        let rows = crate::infra::stores::daily_metrics::read(&[Metric::AgentPromptHelperTokens]).unwrap();
-        assert_eq!(rows, [], "an Analyst's helper is not the Agent's prompt");
     });
 }
 

@@ -16,7 +16,6 @@ export function useComposerCommands({
   agent,
   folder,
   folderless,
-  agentMode,
   compact,
   send,
   trust,
@@ -28,8 +27,6 @@ export function useComposerCommands({
   folder: string | null;
   /** The chat works without a project folder: its MCP prompts come from the shared pool. */
   folderless?: boolean;
-  /** The conversation chip's mode — the one that writes files — not the window's. */
-  agentMode: boolean;
   compact: () => void;
   send: (text: string, command?: string) => void | Promise<void>;
   trust: () => void;
@@ -43,7 +40,6 @@ export function useComposerCommands({
       busy,
       started: agent.turn.blocks.length > 0,
       folder: !!folder,
-      agentMode,
     },
     {
       compact,

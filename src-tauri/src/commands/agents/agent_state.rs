@@ -1,5 +1,5 @@
 //! What the window's turns are reached through: each chat's `SessionHandle`,
-//! the open folder, the approval policy and the mode — and who may start a turn.
+//! the open folder and the approval policy — and who may start a turn.
 
 use crate::domain::chat::turn::TurnBusy;
 use std::collections::{HashMap, HashSet};
@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 
-use crate::domain::chat::conversation_mode::{ConversationMode, PickedMode};
+use crate::domain::chat::conversation_mode::ConversationMode;
 use crate::domain::workspace::workspace::WorkspaceError;
 use crate::domain::chat::tools::ApprovalPolicy;
 use crate::domain::chat::next_prompt::{FinishedTurn, TurnFeatures};
@@ -165,10 +165,9 @@ impl SessionHandle {
 
 #[derive(Default)]
 pub struct AgentState {
-    /// Each chat's handle, made on first ask. The workspace, the approval
-    /// policy and the mode stay shared: the folder is the window's, and the
-    /// policy and the chip are decisions about the conversation in it, not
-    /// about one chat's turn.
+    /// Each chat's handle, made on first ask. The workspace and the approval
+    /// policy stay shared: the folder is the window's, and the policy is a
+    /// decision about the conversation in it, not about one chat's turn.
     /// ponytail: handles are never pruned — the map grows by one entry per
     /// chat touched in a window's run. An LRU is the way past that if a long
     /// run ever shows it.
@@ -204,14 +203,6 @@ pub struct AgentState {
     /// and when that chat picks another mode. Not persisted — a saved "never
     /// ask me" is a brake released a month ago and forgotten.
     pub(crate) full_access: Mutex<HashSet<(PathBuf, Option<String>)>>,
-    /// What the composer's panel says right now. Resident rather than sent
-    /// with each turn for the same reason as the approval policy: a paused
-    /// turn is resumed from a checkpoint that predates the choice, and a mode
-    /// threaded through both entry points would have to be re-sent correctly
-    /// by the caller at the one moment it is easiest to forget. Kept in the
-    /// settings as well: this is the copy turns read, that is the one that
-    /// outlives the app.
-    pub(crate) mode: Mutex<PickedMode>,
     /// The helpers left running after their turn ended, which read their
     /// folders still. Set once the app is built, as a helper is started
     /// through the app's state.
@@ -219,14 +210,6 @@ pub struct AgentState {
 }
 
 impl AgentState {
-    /// The state a window starts with: the mode picked last, read here so a
-    /// turn does not depend on the window having asked. Settings that cannot
-    /// be read leave the default, which still asks before it writes.
-    pub fn restored() -> Self {
-        let mode = crate::infra::stores::settings_store::load().map(|s| s.conversation_mode).unwrap_or_default();
-        Self { mode: Mutex::new(mode), ..Self::default() }
-    }
-
     /// The handle `chat_id`'s turns are reached through, made on first ask.
     pub(crate) fn session(&self, chat_id: &str) -> Arc<SessionHandle> {
         let mut sessions = self.sessions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -628,18 +611,10 @@ impl AgentState {
         }
     }
 
-    pub(crate) fn picked(&self) -> PickedMode {
-        // A poisoned lock loses the choice, not the turn.
-        self.mode.lock().map_or(PickedMode::default(), |mode| *mode)
-    }
-
-    pub(crate) fn mode(&self) -> ConversationMode {
-        self.picked().into()
-    }
-
     /// The policy a turn of `chat` in `root` runs under: Ask or Auto as that
-    /// chat's own memory says (`ApprovalMemory` — Ask is the exception
-    /// written down, Auto what is not), "always allow" as given in that
+    /// chat's own memory says (`ApprovalMemory` — usually Ask is the exception
+    /// written down and Auto what is not, and turned around for whoever was
+    /// left in the retired Analyst conversation), "always allow" as given in that
     /// folder, and Full access as turned on in that chat. Never the chip of
     /// the tab that happens to be open: a running turn keeps its chat's mode
     /// while another chat is looked at. Full access is Auto and more, so the
@@ -832,7 +807,7 @@ mod tests {
     fn the_next_prompt_journal_takes_a_finished_turn_once_and_only_by_its_id() {
         let state = state();
         let session = state.session("c1");
-        session.begin_turn(state.mode());
+        session.begin_turn(ConversationMode::Agent);
         next_prompt_turn(&session, "turn-2", &[said("ok")]);
 
         assert!(session.take_finished("turn-1").is_none());
@@ -846,14 +821,13 @@ mod tests {
     fn a_new_turn_starts_the_next_prompt_signals_afresh() {
         let state = state();
         let session = state.session("c1");
-        session.begin_turn(state.mode());
+        session.begin_turn(ConversationMode::Agent);
         next_prompt_turn(&session, "turn-1", &[said("first")]);
-        *state.mode.lock().unwrap() = PickedMode::Analyst;
-        session.begin_turn(state.mode());
+        session.begin_turn(ConversationMode::Review);
         next_prompt_turn(&session, "turn-2", &[said("second")]);
 
         let input = session.take_finished("turn-2").expect("journaled").model_input("u", "");
-        assert!(input.starts_with("<mode>ask"), "{input}");
+        assert!(input.starts_with("<mode>review"), "{input}");
         assert!(input.ends_with("<agent>second"), "{input}");
     }
 
@@ -874,7 +848,7 @@ mod tests {
         assert!(other.steering.take().is_empty(), "not the other chat's note");
         assert_eq!(one.steering.take().len(), 1);
 
-        other.begin_turn(state.mode());
+        other.begin_turn(ConversationMode::Agent);
         next_prompt_turn(&other, "turn-1", &[said("done")]);
         assert!(one.take_finished("turn-1").is_none(), "not the one chat's turn to journal");
         assert!(other.take_finished("turn-1").is_some());

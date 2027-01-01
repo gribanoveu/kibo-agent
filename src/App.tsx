@@ -12,6 +12,7 @@ import { PlainChat } from "./components/chat/PlainChat";
 import { StartBackdrop } from "./components/onboarding/StartBackdrop";
 import { FolderTab } from "./components/workspace/folder/FolderTab";
 import { AsidePanel } from "./components/window/AsidePanel";
+import { PaneRail } from "./components/window/PaneRail";
 import { PrototypePreview } from "./components/pages/artifacts/PrototypePreview";
 import { FileViewer } from "./components/workspace/files/FileViewer";
 import { PANES, type PaneContext } from "./components/panes";
@@ -55,14 +56,13 @@ import { useHooks } from "./hooks/config/useHooks";
 import { useSkills } from "./hooks/config/useSkills";
 import { useToolLog } from "./hooks/chat/useToolLog";
 import { errorText, t, useT } from "./lib/ui/i18n";
-import { usePanelSizes } from "./hooks/window/usePanelSizes";
+import { PANE_RAIL, usePanelSizes } from "./hooks/window/usePanelSizes";
 import { sideOf, useTheme } from "./hooks/settings/useTheme";
 import { useChatFontSize } from "./hooks/settings/useChatFontSize";
 import { useGitBranch, useWorktreeOf } from "./hooks/workspace/useGitBranch";
 import { useChangeTotals } from "./hooks/workspace/useChangeTotals";
 import { useToast } from "./hooks/ui/useToast";
 import { nativeFrame, windowsFrame } from "./lib/window/window";
-import { useBackendSetting } from "./hooks/settings/useBackendSetting";
 import { useApprovalMemory } from "./hooks/chat/useApprovalMemory";
 import { useFolderConversation } from "./hooks/chat/useFolderConversation";
 import { chatDraftKey, forgetChatDraft } from "./hooks/chat/useChatDraft";
@@ -74,7 +74,7 @@ import { isBoolean, useStoredState } from "./hooks/ui/useStoredState";
 import { removeHook, removeMcpServer } from "./lib/configEntries";
 import { togglePane, toggleTerminal } from "./lib/window/docks";
 import { useShortcuts } from "./hooks/ui/useShortcuts";
-import { type ApprovalMode, type ConversationMode, getConversationMode, type PendingToolCall, previewCalls, setConversationMode } from "./lib/chat/chat";
+import { type ApprovalMode, type PendingToolCall, previewCalls } from "./lib/chat/chat";
 import type { ImagePart } from "./lib/chat/images";
 import { type ChatSummary, revealFolderlessChat } from "./lib/chat/savedChats";
 import { isFolderlessView } from "./lib/chat/folderless";
@@ -190,10 +190,8 @@ export default function App() {
   const [logOpen, setLogOpen] = useState(false);
   // The MCP and hooks dialogs: a form for one entry, or the whole file as JSON.
   const { mcpDialog, hooksDialog, mcpEditing, hooksEditing, addMcp, editMcp, editMcpFile, closeMcp, addHook, editHook, editHooksFile, closeHooks } = useConfigDialogs();
-  // What the agent may do this turn, and whether anyone is asked before it
-  // does it. Two chips, two questions — and both are enforced on the backend,
-  // so these hold only what the chips read back.
-  const conversation = useBackendSetting(setConversationMode, "agent" as ConversationMode, getConversationMode);
+  // Whoever is asked before a turn acts is enforced on the backend, so this
+  // holds only what the chip reads back.
   useT();
   const workspace = useWorkspace();
   const index = useIndexStatus(workspace.path);
@@ -215,21 +213,12 @@ export default function App() {
   // wants the width of a file, not of a side panel.
   const previewShown = !agentMode && !onPage && prototypePreview.open && plain.chatId !== null;
   const viewerOpen = (agentMode && !onPage && viewer.active !== null) || previewShown;
-  // The layout: what fits the window, what is shown, and the panes' own keys.
-  const { compactSidebar, toggleCompact, historyOpen, tab, topHidden, bottomShown, planSheet, closePlan, dockShown, docks, setDocks, openTab, toggleIde, toggleHistory, shown, setHistoryOpen, hideAside, closeBottom } = useDocks({
-    agentMode,
-    ideLayout: ideLayout && !tourOpen,
-    setIdeLayout,
-    page: onPage,
-    panes: PANES,
-    viewerOpen,
-    closeViewer: viewer.closeAll,
-    swapViewer: viewer.swap,
-    terminalPaste,
-  });
   const toolLog = useToolLog(logOpen);
   const history = useChatHistory(workspace.folders, workspace.path);
   const chatGroups = useChatGroups(agentMode ? "projects" : "chat");
+  // The Overview pane is what reads the session's totals, and the docks know
+  // whether it is on screen — a render behind, since they need the chat started.
+  const [overviewShown, setOverviewShown] = useState(false);
   // The list is redrawn from disk after every save rather than guessed at
   // here: what belongs in it, and in what order, is the store's rule.
   // Queued messages that will not be sent after all go back to the box.
@@ -241,8 +230,28 @@ export default function App() {
     folderlessIds: history.folderlessIds,
     onSaved: history.refresh,
     onGiveBack: giveBack,
-    spentShown: agentMode && shown("overview"),
+    spentShown: agentMode && overviewShown,
   });
+  // A chat before its first message: nothing said yet, and nothing running.
+  const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
+  // The layout: what fits the window, what is shown, and the panes' own keys.
+  // Before the chat's first message there is no Overview to open (`useDocks`).
+  const { compactSidebar, toggleCompact, historyOpen, tab, topHidden, bottomShown, planSheet, closePlan, dockShown, docks, setDocks, openTab, toggleIde, toggleHistory, shown, setHistoryOpen, hideAside, closeBottom } = useDocks({
+    agentMode,
+    ideLayout: ideLayout && !tourOpen,
+    setIdeLayout,
+    page: onPage,
+    panes: PANES,
+    viewerOpen,
+    closeViewer: viewer.closeAll,
+    swapViewer: viewer.swap,
+    terminalPaste,
+    newChat: agentMode && unstarted,
+  });
+  const overviewOnScreen = agentMode && shown("overview");
+  useEffect(() => {
+    if (overviewShown !== overviewOnScreen) setOverviewShown(overviewOnScreen);
+  }, [overviewShown, overviewOnScreen]);
   // The chip shows the open chat's own model; a new chat shows the global
   // choice. Assembled here, not in useLlmSettings: the chat hooks already
   // take the global choice from it, and the pin travels the other way.
@@ -277,7 +286,6 @@ export default function App() {
     history,
     workspace,
     folderSwitch,
-    conversation,
     replyLanguage: llm.settings?.replyLanguage ?? "auto",
     notify: toast.show,
     focusComposer,
@@ -291,7 +299,6 @@ export default function App() {
   });
   // A folderless chat keeps its own session directory even while a project
   // folder stays open behind it in `workspace.path`.
-  const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
   const currentFolderless = isFolderlessView(agent.folderless, folderlessDraft, unstarted, workspace.path);
   const shownWorkspacePath = currentFolderless ? null : workspace.path;
   // Full access belongs to the chat it was turned on in, so a fresh chat
@@ -336,7 +343,7 @@ export default function App() {
   useEffect(() => {
     void llm.reload();
   }, [agent.turn.status, plain.turn.status, llm.reload]);
-  // Servers start with an Agent or Analyst turn and may stop during one.
+  // Servers start with an Agent turn and may stop during one.
   // Settings shows both in "Where your data goes".
   const mcp = useMcp(shown("mcp") || shown("overview") || mcpEditing || settingsOpen, shownWorkspacePath, agent.turn.status, currentFolderless);
   const hooks = useHooks(shown("hooks") || hooksEditing || settingsOpen);
@@ -397,7 +404,6 @@ export default function App() {
     agent,
     folder: shownWorkspacePath,
     folderless: currentFolderless,
-    agentMode: conversation.value === "agent",
     compact: () => void compactNow(),
     send,
     trust: trust.ask,
@@ -405,11 +411,6 @@ export default function App() {
     serverPrompts,
     notify: toast.show,
   });
-
-  const pickConversation = async (mode: ConversationMode) => {
-    const failed = await conversation.pick(mode);
-    if (failed) toast.show(failed);
-  };
 
   // Said out loud in one direction only. Turning confirmations back on needs
   // no warning; Auto means the next write happens without anyone seeing it,
@@ -648,21 +649,13 @@ export default function App() {
           <ChatPanel
             // A page has the title bar to itself: the head stays in the hidden chat.
             headSlot={onPage ? null : headSlot}
-            onOpenSettings={ide ? () => openSettings() : undefined}
             chatId={agent.chatId}
             sessionKey={agent.sessionKey}
             sendRevision={agent.sendRevision}
             turn={agent.turn}
             onDecide={agent.decide}
             onAnswerQuestion={agent.answerQuestion}
-            overviewOpen={shown("overview")}
-            onToggleOverview={() => setDocks(togglePane(docks, "overview", "right"))}
-            terminalOpen={bottomShown === "terminal"}
-            onToggleTerminal={() => setDocks(toggleTerminal(docks))}
             ideLayout={ide}
-            onToggleIde={toggleIde}
-            onOpenPanel={openTab}
-            onExport={exportOpenChat}
             checklist={agent.checklist}
             onOpenProcess={openProcess}
             onOpenAgent={openAgent}
@@ -674,7 +667,7 @@ export default function App() {
             onBranch={agent.branch}
             onRewind={rewindTo}
             onFix={giveBack}
-            onOffer={conversation.value === "agent" ? (offer) => void pickOffer(offer) : undefined}
+            onOffer={(offer) => void pickOffer(offer)}
             steered={agent.steered}
             queueList={queueList}
             onWithdraw={agent.withdraw}
@@ -738,8 +731,6 @@ export default function App() {
             onStop={agent.cancel}
             running={agent.turn.status === "running"}
             blocked={agent.compacting}
-            conversation={conversation.value}
-            onConversation={pickConversation}
             approvalMode={approval.mode}
             onApprovalMode={pickApproval}
             folderOpen={!currentFolderless && workspace.path !== null}
@@ -890,6 +881,8 @@ export default function App() {
           "--bottom-height": `${panels.widths.bottom}px`,
           "--viewer-width": `${panels.widths.viewer}px`,
           "--chat-width": `${panels.widths.chat}px`,
+          // A page has the window to itself: the rail is the chat's, and goes with it.
+          "--pane-rail": `${agentMode && !onPage ? PANE_RAIL : 0}px`,
         } as React.CSSProperties
       }
     >
@@ -998,6 +991,23 @@ export default function App() {
           }}
         />
 
+        {/* Before the columns in the DOM and last on screen: the buttons come
+            first in the tab order, the rail at the window's right edge. A page
+            hides the chat and its panels, so the rail goes with them. */}
+        {agentMode && !onPage && (
+          <PaneRail
+            ideLayout={ide}
+            onToggleIde={toggleIde}
+            terminalOpen={bottomShown === "terminal"}
+            onToggleTerminal={() => setDocks(toggleTerminal(docks))}
+            overviewOpen={shown("overview")}
+            overviewDisabled={unstarted}
+            onToggleOverview={() => setDocks(togglePane(docks, "overview", "right"))}
+            onOpenPanel={openTab}
+            onOpenSettings={ide ? () => openSettings() : undefined}
+            onExport={exportOpenChat}
+          />
+        )}
         <Columns
           ide={ide}
           chat={chat}

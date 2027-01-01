@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { isBoolean, useStoredState } from "../hooks/ui/useStoredState";
-import { PANEL_LIMITS, roomFor, usePanelSizes } from "../hooks/window/usePanelSizes";
+import { PANE_RAIL, PANEL_LIMITS, roomFor, usePanelSizes } from "../hooks/window/usePanelSizes";
 import { useMediaQuery } from "../hooks/ui/useMediaQuery";
 import { PanelResizeHandle } from "../components/ui/PanelResizeHandle";
 import { Columns } from "../components/ui/Columns";
@@ -144,6 +144,11 @@ describe("room for the panels", () => {
     expect(roomFor({ rail: true, viewer: true, dock: true, frame: 2, ide: true })).toBe(1104);
     expect(roomFor({ rail: false, viewer: true, dock: true, frame: 2, ide: true })).toBe(1104);
     expect(roomFor({ rail: false, viewer: false, dock: false, frame: 2, ide: true })).toBe(402);
+  });
+
+  /// The Agent window's rail takes its own strip at the right edge.
+  test("the panes' rail adds its width", () => {
+    expect(roomFor({ rail: false, viewer: false, dock: false, frame: 2, paneRail: true })).toBe(630 + PANE_RAIL);
   });
 });
 

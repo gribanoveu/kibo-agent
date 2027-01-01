@@ -35,8 +35,6 @@ const box = (on = true, switchLayoutAfterFix = false) => (
     onSend={() => {}}
     onStop={() => {}}
     running={false}
-    conversation="agent"
-    onConversation={() => {}}
     approvalMode="ask"
     onApprovalMode={() => {}} folderOpen
     models={{ choices: [], current: null }}

@@ -177,7 +177,7 @@ pub fn run() {
         // One resident piece of state, shared by every command that has to
         // reach a turn while it runs. `Arc` because a turn runs on a blocking
         // thread that outlives the command call that started it.
-        .manage(std::sync::Arc::new(commands::agents::agent_state::AgentState::restored()))
+        .manage(std::sync::Arc::new(commands::agents::agent_state::AgentState::default()))
         // The questions MCP servers are waiting on the user for.
         .manage(std::sync::Arc::new(services::agents::mcp_questions::McpQuestions::default()))
         .manage(std::sync::Arc::new(commands::chat::plain_chat::PlainChatState::default()))
@@ -414,8 +414,6 @@ pub fn run() {
             commands::chat::approval::approval_restore,
             commands::chat::approval::approval_remember_get,
             commands::chat::approval::approval_remember_set,
-            commands::chat::approval::chat_set_mode,
-            commands::chat::approval::chat_mode,
             commands::chat::chat::next_prompt_log,
             commands::chat::chat::next_prompt_sent,
             commands::chat::chat::chat_context_usage,

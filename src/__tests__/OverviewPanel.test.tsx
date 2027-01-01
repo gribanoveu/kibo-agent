@@ -91,6 +91,14 @@ describe("Overview", () => {
     expect(opened).toEqual(["changes"]);
   });
 
+  /// Every widget's title is its way in, Changes included.
+  test("the Changes heading opens Changes, as the other widgets' do", () => {
+    const opened: string[] = [];
+    render(<OverviewPanel {...props({ onOpenPanel: (tab) => opened.push(tab) })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Changes" }));
+    expect(opened).toEqual(["changes"]);
+  });
+
   test("lists what runs in the background, opens it, and counts what ended", () => {
     const opened: unknown[] = [];
     const tokens = { prompt: 0, cached: 0, completion: 0 };
@@ -136,8 +144,46 @@ describe("Overview", () => {
         })}
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: /Context window/ }));
     expect(screen.getByText("Session tokens").nextElementSibling?.textContent).toBe("38k");
     expect(screen.getByText("Subagents tokens").nextElementSibling?.textContent).toBe("12k");
+  });
+
+  /// The context card stands folded: the bar, the total and the two summary
+  /// rows; the parts the window is spent on and the helpers' share come with
+  /// the chevron in its heading.
+  test("the context card is folded to its summary until its heading is pressed", () => {
+    const context = { instructions: 1000, skills: 0, tools: 2000, mcp: 0, conversation: 7000, total: 10000, limit: 100000, compactsAt: 80000 };
+    const usage = { promptTokens: 10000, cachedTokens: 8000, completionTokens: 100, totalTokens: 10100 };
+    render(<OverviewPanel {...props({ context, usage, spent: 38000, subagents: 12400 })} />);
+    const head = () => screen.getByRole("button", { name: /Context window/ });
+    expect(head().getAttribute("aria-expanded")).toBe("false");
+    // The row says the window on one line: what it is, how much is in it and
+    // the chevron; the share is its own line, read in the full state only.
+    expect(head().textContent).toContain("10k");
+    expect(head().textContent).not.toContain("10%");
+    expect(head().querySelector(".ctx-bar")).toBeTruthy();
+    // One fill for the whole window, not the five parts' colours.
+    expect(head().querySelectorAll(".ctx-fill")).toHaveLength(1);
+    expect(head().querySelector("[class*='ctx-part--']")).toBeNull();
+    // The row says the numbers already: no "N of M tokens" line under it.
+    expect(screen.queryByText("10k of 100k tokens")).toBeNull();
+    expect(screen.getByText("Cache hit")).toBeTruthy();
+    expect(screen.getByText("Session tokens")).toBeTruthy();
+    // The parts and the helpers' share wait in the full state.
+    expect(screen.queryByText("Conversation")).toBeNull();
+    expect(screen.queryByText("Instructions and rules")).toBeNull();
+    expect(screen.queryByText("Subagents tokens")).toBeNull();
+
+    fireEvent.click(head());
+    expect(head().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Used 10k of 100k tokens — 10%")).toBeTruthy();
+    expect(screen.getByText("Conversation")).toBeTruthy();
+    expect(screen.getByText("Instructions and rules")).toBeTruthy();
+    expect(screen.getByText("Subagents tokens")).toBeTruthy();
+
+    fireEvent.click(head());
+    expect(screen.queryByText("Conversation")).toBeNull();
   });
 
   test("says when there is nothing to count", () => {

@@ -12,7 +12,8 @@
 }
 .folder-tab .chip {
   max-width: 100%;
-  color: var(--text-faint);
+  /* The folder is chosen here; the branch under it is context, one step quieter. */
+  color: var(--text-dim);
 }
 .folder-tab .chip:hover,
 .folder-tab .chip.open {

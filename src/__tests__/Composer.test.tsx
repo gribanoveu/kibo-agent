@@ -5,9 +5,9 @@ import type { ApprovalMode } from "../lib/chat/chat";
 import type { ImagePart } from "../lib/chat/images";
 import type { IndexState } from "../lib/workspace/indexStatus";
 
-// The panel is the only way to reach `chat_set_mode`, and what it says has to
-// be what the backend was actually told — a label reading "Analyst" over a turn
-// that is still armed is the failure worth a test.
+// The panel says what the message goes out with — the model, its thinking
+// level — and what the backend was actually told has to be what the panel
+// shows.
 
 const calls: { command: string; args: unknown }[] = [];
 let refuse = false;
@@ -35,7 +35,6 @@ afterAll(() => {
 });
 
 const { Composer } = await import("../components/chat/composer/Composer");
-const { setConversationMode } = await import("../lib/chat/chat");
 const { modelChoices } = await import("../hooks/settings/useLlmSettings");
 
 afterEach(() => {
@@ -49,8 +48,6 @@ afterEach(() => {
 
 /** The panel the mode, the model and the switches live in. */
 const openSettings = () => fireEvent.click(screen.getByTitle("Model and thinking"));
-/** The mode at the box's row: an icon whose menu holds the two words. */
-const openMode = () => fireEvent.click(document.querySelector(".composer-mode .chip") as HTMLElement);
 
 /**
  * A press as the browser sends it: pointerdown, then click. Worth spelling out:
@@ -64,8 +61,6 @@ const press = (el: Element) => {
 };
 
 function composer(
-  conversation: "agent" | "analyst",
-  onConversation: (mode: "agent" | "analyst") => void = () => {},
   approvalMode: ApprovalMode = "ask",
   onApprovalMode: (mode: ApprovalMode) => void = () => {},
   folderOpen = true,
@@ -76,8 +71,6 @@ function composer(
       onSend={() => {}}
       onStop={() => {}}
       running={false}
-      conversation={conversation}
-      onConversation={onConversation}
       approvalMode={approvalMode}
       onApprovalMode={onApprovalMode} folderOpen={folderOpen}
       models={{ choices: [], current: null }}
@@ -100,8 +93,6 @@ describe("the settings panel", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="analyst"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{
@@ -129,8 +120,6 @@ describe("the settings panel", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: { providerId: "Local", model: "GPT-4o", label: "local/GPT-4o" } }}
@@ -146,7 +135,7 @@ describe("the settings panel", () => {
   });
 
   test("with no model, the line says so and no level", () => {
-    composer("agent");
+    composer();
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((el) => el.textContent);
     expect(words).toEqual(["no model"]);
   });
@@ -159,8 +148,6 @@ describe("the settings panel", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [{ providerId: "Local", model: "GPT-4o", label: "local/GPT-4o" }], current: null }}
@@ -186,7 +173,7 @@ describe("the settings panel", () => {
 
   /// One key, one thing closed: the menu over the panel goes first.
   test("Escape closes a menu open in it first, then the panel", () => {
-    composer("agent");
+    composer();
     openSettings();
     fireEvent.click(screen.getByTitle("Model"));
     expect(screen.getByRole("listbox")).toBeTruthy();
@@ -200,7 +187,7 @@ describe("the settings panel", () => {
   });
 
   test("a press outside it closes it, a press inside does not", () => {
-    composer("agent");
+    composer();
     openSettings();
     fireEvent.pointerDown(screen.getByRole("dialog"));
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -210,69 +197,13 @@ describe("the settings panel", () => {
   });
 });
 
-describe("the conversation mode", () => {
-  test("offers each mode and reports the one that was picked", () => {
-    const picked: string[] = [];
-    composer("agent", (mode) => picked.push(mode));
-
-    openMode();
-    expect(screen.getAllByRole("option").map((option) => option.textContent?.split(/(?<=[a-z])(?=[A-Z])/)[0])).toEqual(["Agent", "Analyst"]);
-
-    press(screen.getByRole("option", { name: /Analyst/ }));
-    expect(picked).toEqual(["analyst"]);
-  });
-
-  /// Back the other way, with a real press: an analyst that cannot return to
-  /// Agent is stuck.
-  test("switches back from analyst with a real press", () => {
-    const picked: string[] = [];
-    composer("analyst", (mode) => picked.push(mode));
-
-    openMode();
-    press(screen.getByRole("option", { name: /Agent/ }));
-    expect(picked).toEqual(["agent"]);
-  });
-
-  /// The wire value and the word on screen are different things: "analyst" is
-  /// what `domain::conversation_mode` deserializes, not a word for a menu.
-  test("shows the word, not the wire value", () => {
-    composer("analyst");
-    openMode();
-    const words = screen.getAllByRole("option").map((option) => option.textContent ?? "");
-    expect(words[0]).toContain("Agent");
-    expect(words[1]).toContain("Analyst");
-    expect(words.join(" ")).not.toMatch(/\banalyst\b/);
-  });
-
-  /// Two controls, two questions. Permissions decide who agrees before a call;
-  /// the mode decides whether the call exists at all.
-  test("does not replace the permission menu", () => {
-    composer("agent");
-    // At the box's row, not inside the panel this opens.
-    const approve = document.querySelector(".composer-approve");
-    expect(approve).toBeTruthy();
-    expect(approve?.closest(".composer-settings-panel")).toBeNull();
-    openSettings();
-    expect(screen.getByTitle("What the agent may do — Agent")).toBeTruthy();
-  });
-
-  /// The chip is an icon alone, so the mode it stands for is said where a screen
-  /// reader — or a reader who does not know the glyph — can find it.
-  test("names the mode in force on the chip", () => {
-    composer("agent");
-    composer("analyst");
-    expect(screen.getByTitle("What the agent may do — Agent")).toBeTruthy();
-    expect(screen.getByTitle("What the agent may do — Analyst")).toBeTruthy();
-  });
-});
-
 describe("the permission menu", () => {
   /** The icon in the box's row, which opens the three states. */
   const openMenu = () => fireEvent.click(document.querySelector(".composer-approve .chip") as HTMLElement);
 
   test("picking automatic approval reports that nothing will be asked", () => {
     const picked: ApprovalMode[] = [];
-    composer("agent", () => {}, "ask", (mode) => picked.push(mode));
+    composer("ask", (mode) => picked.push(mode));
 
     openMenu();
     fireEvent.click(screen.getByRole("option", { name: /Approve automatically/ }));
@@ -282,28 +213,23 @@ describe("the permission menu", () => {
   /// All three states are always offered: the menu says what the one in force
   /// is and what the others would be.
   test("marks the state it was given", () => {
-    composer("agent", () => {}, "auto");
+    composer("auto");
     openMenu();
     expect(screen.getByRole("option", { name: /Approve automatically/ }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("option", { name: /Ask before each change/ }).getAttribute("aria-selected")).toBe("false");
     expect(screen.getByRole("option", { name: /Full access/ }).getAttribute("aria-selected")).toBe("false");
   });
 
-  /// Two menus, two names: each says what it asks, as the settings panel's own
-  /// rows do.
-  test("each menu is named for its question", () => {
-    composer("agent");
+  /// The menu says what it asks, as the settings panel's own rows do.
+  test("the menu is named for its question", () => {
+    composer();
     openMenu();
     expect(screen.getByRole("listbox", { name: "Approval" })).toBeTruthy();
-    fireEvent.pointerDown(document.body);
-
-    openMode();
-    expect(screen.getByRole("listbox", { name: "Mode" })).toBeTruthy();
   });
 
   test("picking asking turns it off again", () => {
     const picked: ApprovalMode[] = [];
-    composer("agent", () => {}, "auto", (mode) => picked.push(mode));
+    composer("auto", (mode) => picked.push(mode));
     openMenu();
     fireEvent.click(screen.getByRole("option", { name: /Ask before each change/ }));
     expect(picked).toEqual(["ask"]);
@@ -313,7 +239,7 @@ describe("the permission menu", () => {
   /// what it means, and the chip that follows says it is on.
   test("picking full access turns it on", () => {
     const picked: ApprovalMode[] = [];
-    composer("agent", () => {}, "ask", (mode) => picked.push(mode));
+    composer("ask", (mode) => picked.push(mode));
 
     openMenu();
     fireEvent.click(screen.getByRole("option", { name: /Full access/ }));
@@ -323,7 +249,7 @@ describe("the permission menu", () => {
   /// Auto is what the app recommends: the menu says so beside that one option,
   /// and beside no other.
   test("Auto is marked as the recommended mode", () => {
-    composer("agent", () => {}, "ask");
+    composer("ask");
 
     openMenu();
     const marked = screen.getAllByRole("option").filter((option) => option.textContent?.includes("Recommended"));
@@ -335,7 +261,7 @@ describe("the permission menu", () => {
   /// it: the menu says so in the option's place instead of offering it.
   test("full access is not offered without a folder", () => {
     const picked: ApprovalMode[] = [];
-    composer("agent", () => {}, "ask", (mode) => picked.push(mode), false);
+    composer("ask", (mode) => picked.push(mode), false);
 
     openMenu();
     const full = screen.getByRole("option", { name: /Full access/ });
@@ -355,17 +281,17 @@ describe("the permission menu", () => {
     const icon = () => chip()?.querySelector("svg")?.classList;
     const word = () => document.querySelector(".composer-approve .composer-chip-icon")?.textContent;
 
-    const first = composer("agent", () => {}, "ask");
+    const first = composer("ask");
     expect(icon()?.contains("icon-hand")).toBe(true);
     expect(word()).toBe("Will ask");
     first.unmount();
 
-    const second = composer("agent", () => {}, "auto");
+    const second = composer("auto");
     expect(icon()?.contains("icon-shield-check")).toBe(true);
     expect(word()).toBe("Auto");
     second.unmount();
 
-    composer("agent", () => {}, "full");
+    composer("full");
     expect(icon()?.contains("icon-shield-off")).toBe(true);
     expect(word()).toBe("Full access");
     expect(document.querySelector(".composer-approve")?.classList.contains("full")).toBe(true);
@@ -374,7 +300,7 @@ describe("the permission menu", () => {
   /// The settings chip under the box is the mode, the model and its thinking;
   /// the policy is not repeated there — the shield in the row is where it lives.
   test("the settings line does not repeat the policy", () => {
-    composer("agent", () => {}, "auto");
+    composer("auto");
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((one) => one.textContent);
     expect(words).not.toContain("auto");
     expect(words).not.toContain("on request");
@@ -391,8 +317,6 @@ describe("the folder's index", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
@@ -434,8 +358,6 @@ describe("the folder and settings line", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
@@ -448,17 +370,15 @@ describe("the folder and settings line", () => {
       />,
     );
 
-  test("a chat under way keeps it under the box; a new chat keeps it outside, above", () => {
+  test("a chat under way keeps it under the box; a new chat keeps it inside, at the top", () => {
     const started = line(true);
     let strip = document.querySelector(".composer-strip")!;
-    expect(strip.className).not.toContain("above");
     expect(strip.previousElementSibling?.className).toBe("composer");
     started.unmount();
     line(false);
     strip = document.querySelector(".composer-strip")!;
-    expect(strip.className).toContain("above");
-    expect(strip.parentElement?.className).toBe("composer-wrap");
-    expect(strip.nextElementSibling?.className).toBe("composer");
+    expect(strip.parentElement?.className).toBe("composer");
+    expect(strip.previousElementSibling).toBeNull();
   });
 
   test("holds the folder and the settings, in that order", () => {
@@ -471,103 +391,10 @@ describe("the folder and settings line", () => {
   });
 });
 
-describe("telling the backend", () => {
-  test("the mode goes to the command that enforces it", async () => {
-    await setConversationMode("analyst");
-    expect(calls).toEqual([{ command: "chat_set_mode", args: { mode: "analyst" } }]);
-  });
-
-  /// A refusal has to reach the caller: the chip only moves after the backend
-  /// agreed, and it can only do that if the failure is not swallowed here.
-  test("a refused change is not reported as a success", async () => {
-    refuse = true;
-    expect(setConversationMode("analyst")).rejects.toThrow();
-  });
-});
-
-const { useBackendSetting } = await import("../hooks/settings/useBackendSetting");
 const { chatDraftKey, readChatDraft } = await import("../hooks/chat/useChatDraft");
 const { forgetKeptPictures } = await import("../hooks/chat/useAttachments");
-const { act, renderHook, waitFor } = await import("@testing-library/react");
 
-describe("holding the chosen mode", () => {
-  /// The chip must not move ahead of the backend. Showing "Analyst" over a turn
-  /// that is still armed is worse than showing the old mode for a moment.
-  test("the mode only changes once the backend has agreed", async () => {
-    refuse = true;
-    const { result } = renderHook(() => useBackendSetting(setConversationMode, "agent"));
-
-    let failed: string | null = null;
-    await act(async () => {
-      failed = await result.current.pick("analyst");
-    });
-
-    expect(failed).toBeTruthy();
-    expect(result.current.value).toBe("agent");
-  });
-
-  test("a change the backend accepted is kept", async () => {
-    const { result } = renderHook(() => useBackendSetting(setConversationMode, "agent"));
-
-    await act(async () => {
-      expect(await result.current.pick("analyst")).toBeNull();
-    });
-
-    expect(result.current.value).toBe("analyst");
-    expect(calls).toEqual([{ command: "chat_set_mode", args: { mode: "analyst" } }]);
-  });
-
-  /// Remembered by the backend, which says so once the control is up.
-  test("the mode picked last comes back", async () => {
-    const { result } = renderHook(() => useBackendSetting(setConversationMode, "agent", async () => "analyst"));
-    expect(result.current.value).toBe("agent");
-    await waitFor(() => expect(result.current.value).toBe("analyst"));
-  });
-
-  test("a mode that cannot be read stays where it started", async () => {
-    let asked = 0;
-    const { result } = renderHook(() =>
-      useBackendSetting(setConversationMode, "agent", () => {
-        asked++;
-        return Promise.reject(new Error("no backend"));
-      }),
-    );
-    await act(async () => {});
-    expect(asked).toBe(1);
-    expect(result.current.value).toBe("agent");
-  });
-
-  /// The answer was asked before the pick and says what is no longer true.
-  test("an answer that lands after a pick does not undo it", async () => {
-    let answer: (mode: "agent" | "analyst") => void = () => {};
-    const stored = new Promise<"agent" | "analyst">((resolve) => (answer = resolve));
-    const { result } = renderHook(() => useBackendSetting(setConversationMode, "agent", () => stored));
-    await act(async () => {
-      await result.current.pick("analyst");
-    });
-    await act(async () => {
-      answer("agent");
-      await stored;
-    });
-    expect(result.current.value).toBe("analyst");
-  });
-
-  /// A refused pick changed nothing, so what the backend says still holds.
-  test("a refused pick does not drop the answer", async () => {
-    let answer: (mode: "agent" | "analyst") => void = () => {};
-    const stored = new Promise<"agent" | "analyst">((resolve) => (answer = resolve));
-    const { result } = renderHook(() => useBackendSetting(setConversationMode, "agent", () => stored));
-    refuse = true;
-    await act(async () => {
-      await result.current.pick("analyst");
-    });
-    await act(async () => {
-      answer("analyst");
-      await stored;
-    });
-    expect(result.current.value).toBe("analyst");
-  });
-
+describe("telling the backend", () => {
   /// The chip the prototype drew and nobody connected. The command existed on
   /// the backend for two stages with no way to reach it.
   test("the permission chip reaches the policy that enforces it", async () => {
@@ -591,8 +418,6 @@ describe("text handed to the box", () => {
       onStop={() => {}}
       running={false}
       imagesEnabled={imagesEnabled}
-      conversation="agent"
-      onConversation={() => {}}
       approvalMode="ask"
       onApprovalMode={() => {}} folderOpen
       draft={draft}
@@ -764,8 +589,6 @@ describe("the model row", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={models}
@@ -790,8 +613,6 @@ describe("the model row", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={models}
@@ -835,8 +656,6 @@ describe("the model row", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={models}
@@ -869,8 +688,6 @@ describe("the model row", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={modelChoices(settings, {})}
@@ -901,8 +718,6 @@ describe("the model row", () => {
           onSend={() => {}}
           onStop={() => {}}
           running={false}
-          conversation="agent"
-          onConversation={() => {}}
           approvalMode="ask"
           onApprovalMode={() => {}} folderOpen
           models={{ ...m, effort }}
@@ -957,8 +772,6 @@ describe("the model row", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
@@ -978,8 +791,6 @@ describe("the model row", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
@@ -1004,8 +815,6 @@ describe("the model row", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
@@ -1032,8 +841,6 @@ describe("the model row", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
@@ -1071,8 +878,6 @@ describe("slash commands", () => {
         onSend={(text) => sent.push(text)}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
@@ -1227,8 +1032,6 @@ describe("slash commands", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
@@ -1313,8 +1116,6 @@ describe("the box's focus", () => {
       onSend={() => {}}
       onStop={() => {}}
       running={false}
-      conversation="agent"
-      onConversation={() => {}}
       approvalMode="ask"
       onApprovalMode={() => {}} folderOpen
       models={{ choices: [], current: null }}
@@ -1369,8 +1170,6 @@ describe("the queue", () => {
         running={running}
         imagesEnabled
         quote={quote}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
@@ -1501,8 +1300,6 @@ describe("the draft a chat keeps", () => {
       onSend={onSend}
       onStop={() => {}}
       running={false}
-      conversation="agent"
-      onConversation={() => {}}
       approvalMode="ask"
       onApprovalMode={() => {}} folderOpen
       models={{ choices: [], current: null }}
@@ -1575,8 +1372,6 @@ describe("the draft a chat keeps", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
@@ -1612,8 +1407,6 @@ describe("the draft a chat keeps", () => {
           onSend={() => {}}
           onStop={() => {}}
           running={false}
-          conversation="agent"
-          onConversation={() => {}}
           approvalMode="ask"
           onApprovalMode={() => {}} folderOpen
           models={{ choices: [], current: null }}
@@ -1645,8 +1438,6 @@ describe("a box whose history is being folded", () => {
       onStop={() => {}}
       running={false}
       blocked={blocked}
-      conversation="agent"
-      onConversation={() => {}}
       approvalMode="ask"
       onApprovalMode={() => {}} folderOpen
       models={{ choices: [], current: null }}
@@ -1699,8 +1490,6 @@ describe("what the empty box asks for", () => {
         onSend={() => {}}
         onStop={() => {}}
         running={props.running ?? false}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
@@ -1726,5 +1515,17 @@ describe("what the empty box asks for", () => {
   test("a running turn says how to add to it, start screen or not", () => {
     box({ placeholder: "Ask anything, or describe a task…", running: true });
     expect(screen.getByRole("textbox").getAttribute("placeholder")).toMatch(/^Add something — /);
+  });
+
+  /// Nothing typed, no picture on its way: the send button is dimmed rather
+  /// than glowing over an empty field, and wakes as soon as there is something.
+  test("the send button is dimmed until there is something to send", () => {
+    box();
+    const send = document.querySelector(".send") as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "hi" } });
+    expect(send.disabled).toBe(false);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "   " } });
+    expect(send.disabled).toBe(true);
   });
 });

@@ -35,6 +35,7 @@ export function useDocks({
   closeViewer,
   swapViewer,
   terminalPaste,
+  newChat,
 }: {
   agentMode: boolean;
   /** The IDE layout's flag, held by App: the pages' guard reads it too. */
@@ -48,48 +49,59 @@ export function useDocks({
   /** Each layout keeps its own files open. */
   swapViewer: () => void;
   terminalPaste: { command: string } | null;
+  /** A chat before its first message: Overview has nothing to tell of it yet,
+      so it does not show and is not opened there. */
+  newChat: boolean;
 }) {
   const ide = agentMode && ideLayout;
   const [compact, setCompact] = useStoredState("kibo-projects-compact", false, isBoolean);
   const [historyOpen, setHistoryOpen] = useState(false);
-  // Hidden until the chat header's button asks for it.
-  const [asideHidden, setAsideHidden] = useStoredState("atlas-aside-hidden", true, isBoolean);
-  const [tab, setTab] = useStoredState<AsideTab>("atlas-aside-tab", "changes", isPaneIn(panes, "right"));
-  // Older layouts stored the plan as the selected column pane.
-  const [planOpen, setPlanOpen] = useStoredState("atlas-plan-open", tab === "plan" && !asideHidden, isBoolean);
-  useEffect(() => {
-    if (tab === "plan") {
-      setTab("changes");
-      setAsideHidden(true);
-    }
-  }, [tab]);
+  // Hidden until its button on the rail asks for it: a chat under way opens on
+  // Overview, its own pane, unless it was closed by hand. New keys for both:
+  // the old ones hold what the previous defaults wrote when the app mounted,
+  // and would keep every profile on them.
+  const [asideHidden, setAsideHidden] = useStoredState("atlas-dock-closed", false, isBoolean);
+  const [tab, setTab] = useStoredState<AsideTab>("atlas-dock-pane", "overview", isPaneIn(panes, "right"));
+  // The plan's sheet over the chat: closed until its key or menu asks for it.
+  const [planOpen, setPlanOpen] = useStoredState("atlas-plan-open", false, isBoolean);
   // The terminal under the message box: closed when null.
   const [bottomTab, setBottomTab] = useStoredState<AsideTab | null>("atlas-bottom-tab", null, isBottomTab);
   // Keep the dock while compact navigation fits beside it.
   const frame = nativeFrame || windowsFrame ? 0 : 2;
-  const dockFits = useMediaQuery(`(min-width: ${roomFor({ rail: true, viewer: viewerOpen, dock: true, frame, ide })}px)`);
-  // What the column shows: what was opened, while it fits — beside an Agent
-  // chat, or beside a page that keeps it.
+  // The rail is the chat's: a page hides the chat and it with it.
+  const paneRail = agentMode && !page;
+  const dockFits = useMediaQuery(`(min-width: ${roomFor({ rail: true, viewer: viewerOpen, dock: true, frame, ide, paneRail })}px)`);
+  // The column shows what was opened, while it fits — beside an Agent
+  // chat, or beside a page that keeps it. Before the first message Overview
+  // has nothing to tell yet: the column stays away, and the pane stored for
+  // it shows once the chat starts.
   const docked = page ? page.dock : agentMode;
-  const topHidden = asideHidden || tab === "plan" || !dockFits || !docked;
+  const overviewOff = newChat && tab === "overview";
+  const topHidden = asideHidden || tab === "plan" || !dockFits || !docked || overviewOff;
   // The terminal is not in the column: it opens under the message box, as wide
   // as the chat, so it needs no width of the window's own.
   const bottomShown = agentMode ? bottomTab : null;
   // The sheet overlays only the chat and never takes the column's slot.
   const planSheet = agentMode && !page && planOpen;
   const dockShown = !topHidden;
-  const sidebarFits = useMediaQuery(`(min-width: ${roomFor({ rail: false, viewer: viewerOpen, dock: dockShown, frame, ide })}px)`);
+  const sidebarFits = useMediaQuery(`(min-width: ${roomFor({ rail: false, viewer: viewerOpen, dock: dockShown, frame, ide, paneRail })}px)`);
   // On screen in either dock: what decides whether a pane's data is read.
   const shown = (pane: AsideTab) => pane === "plan" ? planSheet : (tab === pane && !topHidden) || bottomShown === pane;
 
   const docks: Docks = { top: tab, topHidden, bottom: bottomShown, swap: ide };
   const putDocks = (next: Docks) => {
     setTab(next.top);
-    setAsideHidden(next.topHidden);
+    // On a new chat Overview shows nowhere by rule, not by the user's hand:
+    // that hidden state is not kept, or the first message would open on a
+    // column they never closed.
+    setAsideHidden(newChat && next.top === "overview" ? asideHidden : next.topHidden);
     setBottomTab(next.bottom);
   };
   const setDocks = (next: Docks) => {
     if (next.top === "plan") return setPlanOpen(!next.topHidden);
+    // A chat before its first message has no Overview: asking for it leaves
+    // the column as it was.
+    if (newChat && next.top === "overview" && !next.topHidden) return;
     // A pane asked for where the viewer leaves the column no room: the viewer
     // gives way, or the pane would open out of sight.
     if (!dockFits && !next.topHidden) closeViewer();

@@ -717,8 +717,6 @@ describe("the message box", () => {
         onQueue={onQueue}
         onStop={() => {}}
         running={!!onQueue}
-        conversation="agent"
-        onConversation={() => {}}
         approvalMode="ask"
         onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}

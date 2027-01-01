@@ -25,7 +25,7 @@ export type FeatureView = {
   layoutSwitchOn: boolean;
   /** macOS and Windows only. */
   layoutSwitchSupported: boolean;
-  /** Where: "Assistant chat", "Agent", "Analyst". */
+  /** Where: "Assistant chat", "Agent". */
   places: string[];
   /** Its file, `~/.kibo/…`; null for a feature with none. */
   data: string | null;

@@ -3,23 +3,19 @@
 //! A third axis, independent of the two that already exist. [`ToolScope`] says
 //! *where* a tool may reach — a boundary, enforced against the filesystem.
 //! [`ApprovalPolicy`] says *who has to agree* before a call runs. This says
-//! which tools are offered at all, and it is the user's choice about the
-//! conversation rather than a security control: someone thinking a change
-//! through does not want the agent making it halfway through the thought.
+//! which tools are offered at all.
 //!
-//! Picked once for the whole app and remembered (`AppSettings::conversation_mode`):
-//! an analyst is a person, not a repository, so every folder they open starts
-//! as the last one did. A restriction kept like that could be forgotten, which
-//! is why the line under the message box always says the mode.
-//!
-//! The narrower modes are a real restriction, not advice. A tool the mode does
-//! not offer is left out of the request *and* refused if the model asks for it
-//! anyway: a model that has seen a tool earlier in a conversation will call it
-//! again from memory, and "please don't" in a prompt is not a gate.
+//! The user picks no mode: a conversation runs as the Agent. The narrower modes
+//! are ones the app starts on its own — a `/review` starts its turn in `Review`,
+//! and the `explore` helper runs in `Explore`. They are a real restriction,
+//! not advice. A tool the mode does not offer is left out of the request *and*
+//! refused if the model asks for it anyway: a model that has seen a tool
+//! earlier in a conversation will call it again from memory, and "please
+//! don't" in a prompt is not a gate.
 
 use std::collections::HashSet;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::domain::chat::tools::ToolName;
 
@@ -28,10 +24,6 @@ pub enum ConversationMode {
     /// Everything: read, change, run.
     #[default]
     Agent,
-    /// Questions about the system, asked by someone who is not its developer
-    /// and answered from the code. Nothing that touches the working tree, and
-    /// no commands — see [`tools`] for why running one is not a read.
-    Analyst,
     /// `/review`: the uncommitted change read, checked and reported on.
     /// Not a mode the user picks: the command starts its turn in it.
     Review,
@@ -43,41 +35,9 @@ pub enum ConversationMode {
 impl ConversationMode {
     pub const ALL: &'static [ConversationMode] = &[
         ConversationMode::Agent,
-        ConversationMode::Analyst,
         ConversationMode::Review,
         ConversationMode::Explore,
     ];
-}
-
-/// The modes the user picks: all the window can send, so the others can be
-/// neither chosen nor kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PickedMode {
-    #[default]
-    Agent,
-    Analyst,
-}
-
-impl PickedMode {
-    pub const ALL: &'static [PickedMode] = &[PickedMode::Agent, PickedMode::Analyst];
-
-    /// As the user reads it.
-    pub fn name(self) -> &'static str {
-        match self {
-            PickedMode::Agent => "Agent",
-            PickedMode::Analyst => "Analyst",
-        }
-    }
-}
-
-impl From<PickedMode> for ConversationMode {
-    fn from(mode: PickedMode) -> Self {
-        match mode {
-            PickedMode::Agent => ConversationMode::Agent,
-            PickedMode::Analyst => ConversationMode::Analyst,
-        }
-    }
 }
 
 /// Offered in every mode: looking, searching, and reading git history. None of
@@ -94,8 +54,8 @@ fn base_tools() -> HashSet<ToolName> {
         ToolName::GitLog,
         ToolName::SemanticSearch,
         ToolName::Skill,
-        // A process's output is something to look at; one may still run
-        // from an Agent turn before the mode changed.
+        // A process's output is something to look at; the process may still
+        // be running from an earlier round of the same conversation.
         ToolName::ReadOutput,
         // The user's own screen, looked at.
         ToolName::ReadTerminal,
@@ -182,18 +142,11 @@ thread_local! {
 
 /// Every tool reachable in `mode`.
 ///
-/// `runCommand` is out of `Analyst`, and that is a judgement call.
-/// Running the project's tests would be useful to an answer, but nothing in
-/// this app can tell `cargo test` from `rm -rf` before the line runs — the
-/// argument is an opaque string, and `domain::chat::command_exec` says so. A mode
-/// whose promise is "the code stays as it is" cannot keep it while offering a
-/// tool that might. The cost is real and recorded: an answer cannot check
-/// itself against a build.
+/// `runCommand` is out of `Explore`, and that is a judgement call: a helper
+/// that could run anything could change the tree it was sent to read.
 ///
-/// `Mcp` is the other, and goes the other way. It is in `Analyst` though it is
-/// mutating: an analyst's tracker and wiki are there. A server is the user's
-/// own choice, not the repository's code, and a call to one asks as in `Agent`
-/// — unless the user set Auto or always allowed it.
+/// `Mcp` is mutating and goes through the approval gate as everything else
+/// does — unless the user set Auto or always allowed it.
 pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
     #[cfg(test)]
     if mode == ConversationMode::Agent && BENCH_TOOLS.get() == ToolProfile::Five {
@@ -223,10 +176,9 @@ pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
                 // While the user has the feature on (`domain::ui::features`).
                 ToolName::Board,
                 // A record into a cluster the user opened to the agent, through
-                // the approval card; the reads are in `base_tools`, and Analyst
-                // gets nothing that writes.
+                // the approval card; the reads are in `base_tools`.
                 ToolName::KafkaProduce,
-                // Here and not in `base_tools`: with HC-8 it writes, and Analyst gets nothing that does.
+                // Here and not in `base_tools`: with HC-8 it writes.
                 ToolName::HttpEnvironment,
                 ToolName::HttpSend,
                 ToolName::HttpReadRequest,
@@ -236,13 +188,6 @@ pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
                 // approval card, while that feature is on.
                 ToolName::PullRequestCreate,
             ]);
-        }
-        // Research handed off reads the same files, only somewhere else.
-        // `remember` writes the agent's memory, not the tree: "remember
-        // that" is something the user says in any mode they talk in — and
-        // "remind me", which is the board's.
-        ConversationMode::Analyst => {
-            tools.extend([ToolName::Explore, ToolName::Review, ToolName::Remember, ToolName::Board, ToolName::Mcp, ToolName::ToolSearch]);
         }
         // Reading, running what proves something — a build, the tests — and
         // saying what is wrong. Nothing that writes a file: a review that
@@ -265,38 +210,17 @@ pub fn offers(mode: ConversationMode, tool: ToolName) -> bool {
 mod tests {
     use super::*;
 
-    /// The promise the mode makes. Every tool that changes the working tree,
-    /// checked against the enum rather than a list written out here — a tool
-    /// added later is in `ToolName::ALL` whether or not anybody remembers
-    /// this test. The one exception is MCP in `Analyst`: mutating because
-    /// nothing is known about a foreign tool, offered because that is where an
-    /// analyst's tracker and wiki are, and held by the approval gate instead.
+    /// The promise the narrower modes make. Every tool that changes the
+    /// working tree, checked against the enum rather than a list written out
+    /// here — a tool added later is in `ToolName::ALL` whether or not anybody
+    /// remembers this test.
     #[test]
-    fn nothing_that_changes_the_tree_is_offered_outside_agent_mode() {
+    fn nothing_that_changes_the_tree_is_offered_to_a_helper() {
         for &tool in ToolName::ALL {
             if tool.is_mutating() {
                 assert!(!offers(ConversationMode::Explore, tool), "a helper offers {}", tool.wire_name());
-                if tool != ToolName::Mcp {
-                    assert!(!offers(ConversationMode::Analyst, tool), "Analyst offers {}, which changes the tree", tool.wire_name());
-                }
             }
         }
-    }
-
-    /// What Analyst has beyond every mode's reading, and nothing else: a
-    /// helper's hand-offs (research, a review) and its own memory, board and
-    /// servers.
-    #[test]
-    fn an_analyst_gets_the_helper_handoffs_memory_board_and_servers() {
-        let mut expected = base_tools();
-        expected.extend([ToolName::Explore, ToolName::Review, ToolName::Remember, ToolName::Board, ToolName::Mcp, ToolName::ToolSearch]);
-        assert_eq!(tools(ConversationMode::Analyst), expected);
-    }
-
-    /// The modes the user picks. A review worker's set is its own, pinned by
-    /// `a_review_reads_and_reports_and_changes_nothing`, and so is a helper's.
-    fn picked() -> impl Iterator<Item = ConversationMode> {
-        PickedMode::ALL.iter().map(|&mode| mode.into())
     }
 
     /// A helper reads what every mode reads, and nothing more: no checklist,
@@ -305,19 +229,15 @@ mod tests {
     fn a_helper_reads_and_cannot_hand_off_again() {
         assert_eq!(tools(ConversationMode::Explore), base_tools());
         assert!(!offers(ConversationMode::Explore, ToolName::Explore));
-        for mode in picked() {
-            assert!(offers(mode, ToolName::Explore), "{mode:?}");
-        }
+        assert!(offers(ConversationMode::Agent, ToolName::Explore));
         assert!(!offers(ConversationMode::Review, ToolName::Explore));
     }
 
-    /// A review runs in the modes the user talks in — and not inside a
-    /// helper: no review of a review, none beside an explore.
+    /// A review is the agent's own command — and not inside a helper: no
+    /// review of a review, none beside an explore.
     #[test]
-    fn a_review_runs_in_picked_modes_and_not_inside_a_helper() {
-        for mode in picked() {
-            assert!(offers(mode, ToolName::Review), "{mode:?}");
-        }
+    fn a_review_runs_in_agent_mode_and_not_inside_a_helper() {
+        assert!(offers(ConversationMode::Agent, ToolName::Review));
         assert!(!offers(ConversationMode::Explore, ToolName::Review));
         assert!(!offers(ConversationMode::Review, ToolName::Review));
     }
@@ -325,30 +245,31 @@ mod tests {
     /// Looking at the user's terminal is reading; typing into it is not.
     #[test]
     fn the_terminal_is_read_in_every_mode_and_typed_into_in_agent_alone() {
-        for mode in picked() {
+        for &mode in ConversationMode::ALL {
             assert!(offers(mode, ToolName::ReadTerminal), "{mode:?}");
         }
     }
 
     /// The judgement call, written down so changing it is deliberate: a
-    /// command line is an opaque string, so a mode that promises to change
+    /// command line is an opaque string, so a helper that promises to change
     /// nothing cannot offer one.
     #[test]
-    fn no_mode_but_agent_can_run_a_command() {
+    fn a_helper_cannot_run_a_command() {
         assert!(offers(ConversationMode::Agent, ToolName::RunCommand));
+        assert!(offers(ConversationMode::Review, ToolName::RunCommand), "a review runs what proves a point");
         // Reading a process's output changes nothing; stopping one does.
-        for mode in picked() {
+        for &mode in ConversationMode::ALL {
             assert!(offers(mode, ToolName::ReadOutput), "{mode:?}");
         }
         assert!(offers(ConversationMode::Agent, ToolName::StopProcess));
-        assert!(!offers(ConversationMode::Analyst, ToolName::StopProcess));
-        assert!(!offers(ConversationMode::Analyst, ToolName::RunCommand));
+        assert!(!offers(ConversationMode::Explore, ToolName::StopProcess));
+        assert!(!offers(ConversationMode::Explore, ToolName::RunCommand));
     }
 
     /// A mode that cannot read the repository has nothing to be a mode about.
     #[test]
     fn every_mode_can_look_at_the_repository() {
-        for mode in picked() {
+        for &mode in ConversationMode::ALL {
             for tool in [
                 ToolName::ReadFile,
                 ToolName::Grep,
@@ -405,50 +326,23 @@ mod tests {
 
 
     /// A plan is a document and a list of steps, and the button that starts
-    /// it; a question needs none of them.
+    /// it; a helper has no use for one.
     #[test]
-    fn a_plan_is_agents_and_a_question_has_no_use_for_one() {
+    fn a_plan_is_agents_and_a_helper_has_no_use_for_one() {
         for tool in [ToolName::Todo, ToolName::WritePlan, ToolName::Offer] {
             assert!(offers(ConversationMode::Agent, tool), "{tool:?}");
-            assert!(!offers(ConversationMode::Analyst, tool), "{tool:?}");
+            assert!(!offers(ConversationMode::Explore, tool), "{tool:?}");
+            assert!(!offers(ConversationMode::Review, tool), "{tool:?}");
         }
     }
 
-    /// "Remember that" is said in whatever mode the user talks in; a helper
-    /// and a reviewer have no one to remember it for.
+    /// "Remember that" is said to the agent; a helper and a reviewer have no
+    /// one to remember it for.
     #[test]
     fn memory_is_kept_where_the_user_talks_to_the_agent() {
-        for mode in picked() {
-            assert!(offers(mode, ToolName::Remember), "{mode:?}");
-        }
+        assert!(offers(ConversationMode::Agent, ToolName::Remember));
         assert!(!offers(ConversationMode::Explore, ToolName::Remember));
         assert!(!offers(ConversationMode::Review, ToolName::Remember));
-    }
-
-    /// The wire name is what the window sends; a rename here is a mode the
-    /// frontend can no longer select.
-    #[test]
-    fn the_wire_names_are_the_ones_the_window_sends() {
-        for (mode, wire) in [(PickedMode::Agent, "\"agent\""), (PickedMode::Analyst, "\"analyst\"")] {
-            assert_eq!(serde_json::to_string(&mode).unwrap(), wire);
-            assert_eq!(serde_json::from_str::<PickedMode>(wire).unwrap(), mode);
-        }
-    }
-
-    /// What the user cannot pick cannot be sent: a review, a helper, and the
-    /// modes that are gone.
-    #[test]
-    fn the_window_cannot_send_any_other_mode() {
-        for wire in ["\"review\"", "\"explore\"", "\"plan\"", "\"ask\""] {
-            assert!(serde_json::from_str::<PickedMode>(wire).is_err(), "{wire}");
-        }
-    }
-
-    /// Each picked mode is the mode of that name, not the first one.
-    #[test]
-    fn a_picked_mode_is_the_mode_it_names() {
-        assert_eq!(ConversationMode::from(PickedMode::Agent), ConversationMode::Agent);
-        assert_eq!(ConversationMode::from(PickedMode::Analyst), ConversationMode::Analyst);
     }
 
     /// Nothing selected is the full harness: this app is an agent, and a
@@ -456,6 +350,5 @@ mod tests {
     #[test]
     fn the_default_is_the_full_harness() {
         assert_eq!(ConversationMode::default(), ConversationMode::Agent);
-        assert_eq!(PickedMode::default(), PickedMode::Agent);
     }
 }

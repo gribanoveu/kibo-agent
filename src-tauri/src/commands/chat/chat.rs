@@ -22,6 +22,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::domain::chat::compaction::{ContextUsage, RequestFrame};
+use crate::domain::chat::conversation_mode::ConversationMode;
 use crate::domain::chat::image::ImagePart;
 use crate::domain::llm::llm::{LlmMessage, LlmToolCall};
 use crate::domain::chat::tools::{CodeSearchFn, Task, ToolPreview, ToolScope};
@@ -187,7 +188,7 @@ pub async fn chat_start<R: Runtime>(
     // A stray stop from a turn that already finished must not end this one
     // before it starts.
     session.cancel.store(false, Ordering::SeqCst);
-    session.begin_turn(state.mode());
+    session.begin_turn(ConversationMode::Agent);
     // The prompt is counted even if the turn's setup then fails. The counter
     // opens SQLite and waits on its lock, so it runs off the loop, detached:
     // best-effort, and nothing downstream reads it.
@@ -304,7 +305,7 @@ pub async fn chat_compact<R: Runtime>(
         // branch compacted before its first turn has no row to read it from.
         let folder_key = workspace.as_ref().map(|p| p.display().to_string());
         let session = llm_session::resolve_in(None, Some(&chat_id), folder_key.as_deref()).map_err(UiError::from)?;
-        let (frame, system, tools) = next_request_frame(&app, &state, &chat_id, workspace, &messages, session.context_limit);
+        let (frame, system, tools) = next_request_frame(&app, &chat_id, workspace, &messages, session.context_limit);
         let anchor = chat_anchor(&state, &chat_id);
         let current = crate::domain::llm::request_marker::fingerprint(&system, &tools, &messages);
         compact_anchored(&session, frame, &messages, force, sink, anchor.as_ref(), &current)
@@ -379,7 +380,7 @@ pub async fn chat_context_usage<R: Runtime>(
         // The chat's own provider: the meter measures the session the turn
         // will actually use (docs/64-chat-model.md).
         let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
-        let (frame, system, tools) = next_request_frame(&app, &state, &chat_id, workspace, &messages, session.context_limit);
+        let (frame, system, tools) = next_request_frame(&app, &chat_id, workspace, &messages, session.context_limit);
         let anchor = chat_anchor(&state, &chat_id);
         let current = crate::domain::llm::request_marker::fingerprint(&system, &tools, &messages);
         Ok::<_, UiError>(context_compaction::anchored_usage(&session, frame, &messages, anchor.as_ref(), &current))
@@ -388,17 +389,16 @@ pub async fn chat_context_usage<R: Runtime>(
 }
 
 /// What the next turn of the open window will send in front of the
-/// conversation ([`turn_setup::next_folder_frame`]), in the mode picked now.
+/// conversation ([`turn_setup::next_folder_frame`]).
 fn next_request_frame<R: Runtime>(
     app: &AppHandle<R>,
-    state: &AgentState,
     chat_id: &str,
     workspace: Option<PathBuf>,
     history: &[LlmMessage],
     context_limit: Option<u32>,
 ) -> (RequestFrame, Vec<LlmMessage>, Vec<crate::domain::llm::llm::LlmToolDefinition>) {
     let servers = app.try_state::<Arc<McpServers>>();
-    turn_setup::next_folder_frame(Some(chat_id), workspace.as_deref(), state.mode(), servers.as_ref().map(|s| s.as_ref()), history, context_limit)
+    turn_setup::next_folder_frame(Some(chat_id), workspace.as_deref(), ConversationMode::Agent, servers.as_ref().map(|s| s.as_ref()), history, context_limit)
 }
 
 /// The chat's anchor for the meter: the session's last costed request, or the
@@ -600,7 +600,7 @@ where
     F: FnOnce(&Turn) -> Result<ChatStreamOutcome, TurnError> + Send + 'static,
 {
     let approval = state.approval(&workspace, Some(&chat_id));
-    let mode = state.mode();
+    let mode = ConversationMode::Agent;
     let _running = running;
     // The star in the menu bar icon is yellow while a pass runs.
     #[cfg(target_os = "macos")]
@@ -994,7 +994,7 @@ mod tests {
             state.set_workspace_for_test(now.clone());
             let app = tauri::test::mock_app();
 
-            let (_, system, _) = next_request_frame(app.handle(), &state, "c1", Some(now), &[], None);
+            let (_, system, _) = next_request_frame(app.handle(), "c1", Some(now), &[], None);
             let says = |text: &str| system.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains(text)));
             assert!(says(&format!("- Open folder: {}", began.display())), "the place the chat began in");
         });
@@ -1011,8 +1011,8 @@ mod tests {
             let state = state();
             state.set_workspace_for_test(other.clone());
             let app = tauri::test::mock_app();
-            let other_frame = next_request_frame(app.handle(), &state, "c1", Some(other), &[], None).0;
-            let own_frame = next_request_frame(app.handle(), &state, "c1", Some(own), &[], None).0;
+            let other_frame = next_request_frame(app.handle(), "c1", Some(other), &[], None).0;
+            let own_frame = next_request_frame(app.handle(), "c1", Some(own), &[], None).0;
             app.manage(state);
             let mut history: Vec<_> = (0..40).map(|i| if i % 2 == 0 { LlmMessage::user(format!("question {i}")) } else { LlmMessage::assistant(format!("answer {i}")) }).collect();
             // Just under the threshold without the saved folder's rules, just
@@ -2143,8 +2143,8 @@ mod tests {
 
             let app = tauri::test::mock_app();
             let session_path = crate::infra::stores::agent_chat_dir::path_for(chat_id).unwrap();
-            let session_frame = next_request_frame(app.handle(), &state, chat_id, Some(session_path.clone()), &[], None).0;
-            let proj_frame = next_request_frame(app.handle(), &state, chat_id, Some(proj), &[], None).0;
+            let session_frame = next_request_frame(app.handle(), chat_id, Some(session_path.clone()), &[], None).0;
+            let proj_frame = next_request_frame(app.handle(), chat_id, Some(proj), &[], None).0;
             app.manage(state);
 
             let mut history: Vec<_> = (0..40).map(|i| if i % 2 == 0 { LlmMessage::user(format!("question {i}")) } else { LlmMessage::assistant(format!("answer {i}")) }).collect();

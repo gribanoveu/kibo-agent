@@ -93,6 +93,10 @@
 .ctx-part--conversation {
   background: var(--ctx-conversation);
 }
+/* The whole window in one colour: the accent, as the conversation's share is. */
+.ctx-fill {
+  background: var(--accent);
+}
 .ctx-total {
   margin: 4px 0 8px;
   font-size: var(--fs-xs);
