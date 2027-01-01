@@ -437,8 +437,8 @@ mod tests {
             // their servers say they do, nobody's content.
             // Like the checklist: a card's words are what the user asked
             // to keep, not file content.
-            ToolName::MailInbox => (Some(ToolCall::MailInbox(MailInboxArgs { query: Some(LEAK.into()), unread_only: None })), ToolResult::MailInbox { content: LEAK.into() }),
-            ToolName::MailRead => (Some(ToolCall::MailRead(MailReadArgs { id: LEAK.into() })), ToolResult::MailRead { content: LEAK.into() }),
+            ToolName::MailInbox => (Some(ToolCall::MailInbox(MailInboxArgs { all_folders: Some(true), query: Some(LEAK.into()), unread_only: None })), ToolResult::MailInbox { content: LEAK.into() }),
+            ToolName::MailRead => (Some(ToolCall::MailRead(MailReadArgs { thread: Some(true), id: LEAK.into() })), ToolResult::MailRead { content: LEAK.into() }),
             ToolName::CalendarDay => (None, ToolResult::CalendarDay { content: LEAK.into() }),
             ToolName::Board => (None, ToolResult::Board { cards: vec![] }),
             // The query is what the log is for; what the server answered goes as `text`.

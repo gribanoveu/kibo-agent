@@ -34,6 +34,7 @@ pub enum ReadMode {
 #[serde(default, rename_all = "camelCase")]
 pub struct MailSettings {
     pub model_access: bool,
+    pub model_all_folders: bool,
     pub offline: bool,
     pub background: bool,
     pub notifications: bool,
@@ -305,12 +306,21 @@ pub struct Message {
     pub attachments: Option<Vec<Attachment>>,
 }
 
-/// One bounded inbox snapshot per turn, without server identifiers or attachments.
+/// Results are private to the turn. Only opaque handles are sent to the model.
+pub enum ModelMailQuery {
+    Inbox,
+    Search(String),
+    Listed(String),
+}
+
+#[derive(Default)]
 pub struct ModelInbox {
     pub messages: Vec<ModelMessage>,
     pub partial: bool,
 }
 pub struct ModelMessage {
+    /// Used only to group messages, never included in the tool output.
+    pub conversation: Option<String>,
     pub id: String,
     pub sender: String,
     pub subject: String,
@@ -320,7 +330,7 @@ pub struct ModelMessage {
     pub truncated: bool,
 }
 pub type ModelMailReader = std::sync::Arc<
-    dyn Fn() -> Result<std::sync::Arc<ModelInbox>, MailError> + Send + Sync,
+    dyn Fn(ModelMailQuery) -> Result<std::sync::Arc<ModelInbox>, MailError> + Send + Sync,
 >;
 
 pub trait MailSource {

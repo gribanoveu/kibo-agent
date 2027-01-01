@@ -250,6 +250,10 @@ pub enum ToolError {
     CalendarOff,
     #[error("Mail access is off. The user can enable inbox access in Mail settings.")]
     MailOff,
+    #[error("Mailbox search requires separate permission in Mail settings. Do not retry with another query.")]
+    MailSearchOff,
+    #[error("Search all folders with 2 to 256 characters of plain text.")]
+    MailQuery,
     #[error("Use a message id returned by mailInbox in this turn.")]
     MailId,
     #[error("Could not read the Exchange inbox. Check the Mail page.")]

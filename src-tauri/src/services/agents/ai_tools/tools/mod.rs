@@ -675,8 +675,8 @@ mod definition_tests {
                     query: Some("release".into()),
                 })],
             ),
-            ToolName::MailInbox => ("{}", vec![ToolCall::MailInbox(crate::domain::chat::tools::MailInboxArgs { query: Some("project".into()), unread_only: Some(true) })]),
-            ToolName::MailRead => (r#"{"id":"one"}"#, vec![ToolCall::MailRead(crate::domain::chat::tools::MailReadArgs { id: "two".into() })]),
+            ToolName::MailInbox => ("{}", vec![ToolCall::MailInbox(crate::domain::chat::tools::MailInboxArgs { all_folders: Some(true), query: Some("project".into()), unread_only: Some(true) })]),
+            ToolName::MailRead => (r#"{"id":"one"}"#, vec![ToolCall::MailRead(crate::domain::chat::tools::MailReadArgs { thread: Some(true), id: "two".into() })]),
             ToolName::CalendarDay => (
                 r#"{"date":"2026-12-30"}"#,
                 vec![ToolCall::CalendarDay(crate::domain::chat::tools::CalendarDayArgs {

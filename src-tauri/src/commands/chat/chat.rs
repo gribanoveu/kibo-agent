@@ -528,7 +528,7 @@ pub(crate) fn http_stands_of<R: Runtime>(app: &AppHandle<R>, chat_id: &str) -> A
 
 pub(crate) fn mail_of<R: Runtime>(app: &AppHandle<R>) -> Option<crate::domain::pages::mail::ModelMailReader> {
     app.try_state::<Arc<crate::services::pages::calendar::Calendar>>()
-        .and_then(|calendar| calendar.inner().model_mail_reader(crate::infra::exchange::ActiveSync))
+        .and_then(|calendar| calendar.inner().model_mail_reader(crate::infra::exchange::ActiveSync, crate::infra::exchange::search::execute))
 }
 
 pub(crate) fn calendar_of<R: Runtime>(app: &AppHandle<R>) -> Option<crate::domain::pages::calendar::CalendarReader> {

@@ -12,6 +12,7 @@ pub struct CalendarDayArgs {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct MailInboxArgs {
+    pub all_folders: Option<bool>,
     pub query: Option<String>,
     pub unread_only: Option<bool>,
 }
@@ -19,6 +20,7 @@ pub struct MailInboxArgs {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MailReadArgs {
+    pub thread: Option<bool>,
     pub id: String,
 }
 

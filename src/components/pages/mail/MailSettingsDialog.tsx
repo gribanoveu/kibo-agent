@@ -52,9 +52,15 @@ export function MailSettingsDialog({ settings, periods }: {
       <div className="mail-setting">
         <span>{t("ui.mail.modelAccess")}</span>
         <Switch label={t("ui.mail.modelAccess")} on={draft.modelAccess} disabled={saving}
-          onChange={(modelAccess) => edit({ ...draft, modelAccess })} />
+          onChange={settings.setModelAccess} />
       </div>
       <p>{t("ui.mail.modelHint")}</p>
+      <div className="mail-setting">
+        <span>{t("ui.mail.modelAllFolders")}</span>
+        <Switch label={t("ui.mail.modelAllFolders")} on={draft.modelAccess && draft.modelAllFolders}
+          disabled={saving || !draft.modelAccess} onChange={(modelAllFolders) => edit({ ...draft, modelAllFolders })} />
+      </div>
+      <p>{t("ui.mail.modelAllFoldersHint")}</p>
       <label>{t("ui.mail.signature")}
         <textarea disabled={saving} value={draft.signature} rows={3} maxLength={2000}
           placeholder={t("ui.mail.signaturePlaceholder")} onChange={(e) => edit({ ...draft, signature: e.target.value })} />

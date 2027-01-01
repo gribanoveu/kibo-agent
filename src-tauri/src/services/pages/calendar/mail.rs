@@ -140,11 +140,12 @@ impl Calendar {
         &self,
         enabled: bool,
         session: &str,
-        settings: MailSettings,
+        mut settings: MailSettings,
     ) -> Result<(), MailError> {
         if !enabled {
             return Err(MailError::Disabled);
         }
+        settings.model_all_folders &= settings.model_access;
         settings.validate()?;
         let _io = self.lock_offline();
         let mut state = self.lock();
@@ -167,10 +168,11 @@ impl Calendar {
             self.store.clear_mail()?;
         }
         let stop = !settings.background;
+        let scope_changed = cache.mail.model_all_folders != settings.model_all_folders;
         account.cache.mail = settings;
         self.store.save(&account)?;
         if stop { state.watch.stop(); }
-        if !account.cache.mail.model_access { state.revoke_mail_grant(); }
+        if !account.cache.mail.model_access || scope_changed { state.revoke_mail_grant(); }
         state.snapshot = Some((
             account.device.clone(),
             Arc::new(std::mem::take(&mut account.cache)),

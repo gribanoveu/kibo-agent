@@ -39,6 +39,9 @@ export function useMailSettings(session?: string) {
 
   return {
     value: profile.value, connected, retry: () => retry((n) => n + 1), loadError: profile.error, saving, error, draft, edit, save,
+    setModelAccess: (modelAccess: boolean) => {
+      if (draft) edit({ ...draft, modelAccess, modelAllFolders: modelAccess && draft.modelAllFolders });
+    },
     show: () => { setError(""); edit(profile.value ?? undefined); },
     close: () => { if (!saving) edit(undefined); },
   };

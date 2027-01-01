@@ -167,7 +167,9 @@ export function collapseRedraws(text: string): string {
 export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDisplay {
   const args = parseArguments(block.arguments);
   const result = asObject(block.result);
-  const name = toolLabel(block.name);
+  const name = block.name === "mailInbox" && args.allFolders === true ? t("ui.tool.mailSearch")
+    : block.name === "mailRead" && args.thread === true ? t("ui.tool.mailThread")
+    : toolLabel(block.name);
 
   if (block.error) {
     return { name, arg: primaryArgument(block.name, args), meta: t("ui.tool.failed"), detail: block.error };
@@ -863,6 +865,7 @@ function took(ms: number | undefined): string | undefined {
 }
 
 function primaryArgument(wireName: string, args: Json): string {
+  if (wireName === "mailInbox" || wireName === "mailRead") return "";
   return (
     str(args.path) ??
     str(args.command) ??

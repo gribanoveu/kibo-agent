@@ -19,6 +19,14 @@ const tool = (over: Partial<Extract<Block, { kind: "tool" }>>): Extract<Block, {
 });
 
 describe("what each call shows", () => {
+  test("mail search and conversation rows hide arguments even when the request failed", () => {
+    for (const [name, label] of [["mailInbox", "Search Exchange mail"], ["mailRead", "Read conversation"]]) {
+      const row = tool({ name, arguments: '{"allFolders":true,"thread":true,"query":"secret","id":"private"}', error: "Unavailable" });
+      expect(describeTool(row)).toMatchObject({ name: label, arg: "", detail: "Unavailable" });
+      expect(describeActive(row)).not.toContain("secret");
+    }
+  });
+
   test("mail calls keep private filters, message ids and text out of the tool row", () => {
     for (const [name, label] of [["mailInbox", "Exchange inbox"], ["mailRead", "Read email"]]) {
       const shown = describeTool(tool({ name, arguments: '{"query":"private","id":"secret"}', result: { content: "body" } }));

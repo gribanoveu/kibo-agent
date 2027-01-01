@@ -364,11 +364,12 @@ mod tests {
             for (name, args) in [("mailInbox", r#"{"query":"aleX","unreadOnly":true}"#), ("mailRead", r#"{"id":"one"}"#)] {
                 let mut chat = chat(vec![calls(name, args), said("ok")], None);
                 chat.features = Features::only(Feature::Mail).with_mail_access(allowed);
-                chat.mail = Some(Arc::new(move || {
+                chat.mail = Some(Arc::new(move |_| {
                     assert!(allowed);
                     Ok(Arc::new(ModelInbox {
                         partial: true,
                         messages: vec![ModelMessage {
+                            conversation: None,
                             id:"one".into(), subject:"Agenda".into(), sender:"Alex".into(),
                             received: 1800000000000, read:Some(false), text:"private body".into(), truncated:true,
                         }],
@@ -387,6 +388,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn mailbox_search_keeps_body_matches_and_never_exposes_server_ids() {
+        use crate::domain::pages::mail::{ModelInbox, ModelMailQuery, ModelMessage};
+        use crate::domain::ui::features::{Feature, Features};
+        let mut chat = chat(vec![
+            calls("mailInbox", r#"{"query":"invoice","allFolders":true}"#),
+            calls("mailRead", r#"{"id":"one","thread":true}"#),
+            said("ok"),
+        ], None);
+        chat.features = Features::only(Feature::Mail).with_mail_access(true);
+        chat.mail = Some(Arc::new(|query| {
+            match query {
+                ModelMailQuery::Search(q) => assert_eq!(q, "invoice"),
+                ModelMailQuery::Listed(id) => assert_eq!(id, "one"),
+                ModelMailQuery::Inbox => panic!("search is not the recent inbox"),
+            }
+            Ok(Arc::new(ModelInbox {
+                partial: false,
+                messages: ["one", "two"].into_iter().map(|id| ModelMessage {
+                    id: id.into(), conversation: Some("private-conversation".into()),
+                    subject: "Plan".into(), sender: "Alex".into(), received: 123000, read: Some(false),
+                    text: format!("invoice {id}"), truncated: false,
+                }).collect(),
+            }))
+        }));
+        let done = done(chat.start(ChatRole::Assistant, vec![LlmMessage::user("Find the invoice thread")]));
+        let results: Vec<_> = done.history.iter().filter(|m| m.role == LlmRole::Tool)
+            .map(|m| m.content.as_deref().unwrap_or_default()).collect();
+        assert_eq!(results.len(), 2);
+        assert!(results[0].contains("Plan") && !results[0].contains("invoice"));
+        assert!(results[1].contains("invoice one") && results[1].contains("invoice two"));
+        assert!(results.iter().all(|text| !text.contains("private-conversation")));
     }
 
     #[test]
