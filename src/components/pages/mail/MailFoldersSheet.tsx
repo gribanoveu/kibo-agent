@@ -1,12 +1,12 @@
 import { ErrorNote } from "../../ui/ErrorNote";
 import type { useMailFolders } from "../../../hooks/pages/useMailFolders";
 import { useT } from "../../../lib/ui/i18n";
-import { Folder, FolderPlus, Pencil, Trash2 } from "../../icons";
+import { ArrowLeft, Folder, FolderPlus, Pencil, Trash2 } from "../../icons";
 import { Dropdown } from "../../ui/Dropdown";
-import { Modal } from "../../ui/Modal";
-import "./MailFoldersDialog.css";
+import { PageSheet } from "../../ui/Page";
+import "./MailFoldersSheet.css";
 
-export function MailFoldersDialog({ folders }: { folders: ReturnType<typeof useMailFolders> }) {
+export function MailFoldersSheet({ folders }: { folders: ReturnType<typeof useMailFolders> }) {
   const t = useT();
   const { open, edit, busy, change, close, parents, target, refresh } = folders;
   if (!open) return null;
@@ -19,8 +19,13 @@ export function MailFoldersDialog({ folders }: { folders: ReturnType<typeof useM
       : <button type="button" className={edit.kind === "delete" ? "btn mail-folder-delete" : "btn btn-primary"}
         disabled={busy || !folders.valid} onClick={folders.submit}>{title}</button>}
   </>;
-  return <Modal title={title} open onClose={close} footer={footer}>
-    <div className="mail-folders text-scale">
+  const back = edit && folders.custom.length > 0 && !refresh && (
+    <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => change()}>
+      <ArrowLeft size={14} />{t("ui.mail.backToList")}
+    </button>
+  );
+  return <PageSheet icon={Folder} title={title} label={title} onClose={close} actions={back}>
+    <div className="mail-folders">
       {!edit && <>
         <button type="button" className="btn btn-ghost" onClick={() => change({ kind: "create", name: "", parent: null })}>
           <FolderPlus size={15} />{t("ui.mail.newFolder")}
@@ -47,5 +52,6 @@ export function MailFoldersDialog({ folders }: { folders: ReturnType<typeof useM
       {edit?.kind === "delete" && <p>{t("ui.mail.deleteFolderWarning", { folder: target?.label ?? "" })}</p>}
       {folders.error && <ErrorNote message={folders.error} />}
     </div>
-  </Modal>;
+    {footer && <div className="mail-sheet-actions">{footer}</div>}
+  </PageSheet>;
 }

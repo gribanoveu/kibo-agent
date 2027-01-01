@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-01 Read formatted Markdown summaries in Mail and manage settings and folders in side panels.
+
 - 2027-01-01 Keep the mail list steady during refresh and deletion, and continue working with messages after closing a draft.
 
 - 2027-01-01 Ask the model to read related Exchange messages and optionally search all mail folders with a separate permission.

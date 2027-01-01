@@ -351,6 +351,7 @@ test("nested folder changes reopen confirmed destinations and deletion needs a s
   render(<MailPage openPage={() => {}} />);
   await screen.findByText("Planning");
   await manageFolders();
+  expect(screen.getByRole("complementary", { name: "Create folder" })).toBeTruthy();
   fireEvent.click(screen.getByTitle("Parent folder"));
   fireEvent.click(await screen.findByRole("option", { name: "Inbox" }));
   fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "  Plans  " } });
@@ -361,6 +362,9 @@ test("nested folder changes reopen confirmed destinations and deletion needs a s
 
   await manageFolders();
   expect(screen.queryByLabelText("Delete Inbox")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Rename Inbox / Plans"));
+  fireEvent.click(screen.getByText("Back to list"));
+  expect(folderEdits).toHaveLength(1);
   fireEvent.click(screen.getByLabelText("Rename Inbox / Plans"));
   fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "Projects" } });
   fireEvent.click(screen.getByRole("button", { name: "Rename folder" }));
@@ -434,6 +438,18 @@ async function askAssistant(label: string) {
   fireEvent.click(await screen.findByTitle("Assistant"));
   fireEvent.click(await screen.findByRole("option", { name: label }));
 }
+
+test("mail summaries render Markdown without loading images from the message", async () => {
+  connected = recent = true;
+  settings = { ...defaults, modelAccess: true };
+  assistGate = Promise.resolve("**Decisions**\n\n- Send notes\n- Confirm dates\n\n![pixel](https://example.org/pixel)");
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  await askAssistant("Summarize");
+  expect((await screen.findByText("Decisions")).tagName).toBe("STRONG");
+  expect(document.querySelectorAll(".mail-assist li")).toHaveLength(2);
+  expect(document.querySelector(".mail-assist img")).toBeNull();
+});
 
 test("the assistant requires opt-in and drops a summary after switching messages", async () => {
   connected = recent = true;
@@ -1205,6 +1221,23 @@ test("a letter's stylesheet is scoped to the letter and its classes are renamed"
   expect(note.style.zIndex).toBe("");
 });
 
+test("settings use a sheet with optional hints and Escape leaves the reader open", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  fireEvent.click(screen.getByTitle("Mail settings"));
+  const panel = screen.getByRole("complementary", { name: "Mail settings" });
+  expect(screen.queryByText(/The model provider may receive/)).toBeNull();
+  fireEvent.click(panel.querySelectorAll(".info-tip-btn")[2]);
+  expect(screen.getByRole("tooltip").textContent).toContain("The model provider may receive");
+  fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(panel.isConnected).toBe(true);
+  fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+  expect(panel.isConnected).toBe(false);
+  expect(screen.getByRole("complementary", { name: "Planning" })).toBeTruthy();
+});
+
 test("reading inbox mail with the model is opt-in and requires saving", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
@@ -1222,7 +1255,7 @@ test("reading inbox mail with the model is opt-in and requires saving", async ()
   fireEvent.click(grant());
   fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(settings).toEqual({ ...defaults, modelAccess: true }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Mail settings" })).toBeNull());
   open();
   expect(grant().getAttribute("aria-checked")).toBe("true");
   expect(search().getAttribute("aria-checked")).toBe("false");
@@ -1233,7 +1266,7 @@ test("reading inbox mail with the model is opt-in and requires saving", async ()
   fireEvent.click(search());
   fireEvent.click(screen.getByText("Save"));
   await waitFor(() => expect(settings.modelAllFolders).toBe(true));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Mail settings" })).toBeNull());
   open();
   expect(search().getAttribute("aria-checked")).toBe("true");
   fireEvent.click(grant());
@@ -1259,7 +1292,7 @@ test("mail settings persist after save, apply the initial period on next open an
   expect(settings).toEqual(defaults);
   fail = false;
   fireEvent.click(screen.getByText("Save"));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Mail settings" })).toBeNull());
   expect(settings).toEqual({ ...defaults, readMode: "delayed", period: "month", signature: "Regards,\nAlex" });
   expect(reads).toBe(1);
   fireEvent.click(screen.getByLabelText("New message"));

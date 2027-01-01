@@ -178,7 +178,7 @@ export function useMail(visible = true) {
   useEffect(() => {
     if ((!selected && !checked) || pending === "setMany" || pending === "move") return;
     const close = (e: KeyboardEvent) => {
-      if (matches(e, "close") && !e.defaultPrevented && !document.querySelector('[role="listbox"],[role="dialog"]')) { select(undefined); setChecked(undefined); }
+      if (matches(e, "close") && !e.defaultPrevented && !document.querySelector('[role="listbox"],[role="dialog"],.page-sheet')) { select(undefined); setChecked(undefined); }
     };
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);

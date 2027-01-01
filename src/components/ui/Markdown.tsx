@@ -348,6 +348,7 @@ function hardBreaks() {
 export const Markdown = memo(function Markdown({
   text,
   streaming,
+  allowImages = true,
   breaks,
   onPaste,
   onOpenFile,
@@ -356,6 +357,8 @@ export const Markdown = memo(function Markdown({
 }: {
   text: string;
   streaming: boolean;
+  /** Mail summaries must not load remote images referenced by the message. */
+  allowImages?: boolean;
   /** A single newline is a line break, as typed — for text written in a box, not a model's answer. */
   breaks?: boolean;
   /** A shell block's terminal button hands its command here; without it there is no button. */
@@ -431,9 +434,9 @@ export const Markdown = memo(function Markdown({
           {children}
         </Code>
       ),
-      img: ({ src, alt }) => <Image src={typeof src === "string" ? src : undefined} alt={alt} baseDir={baseDir} assetUrl={assetUrl} />,
+      img: ({ src, alt }) => !allowImages ? <span>{alt}</span> : <Image src={typeof src === "string" ? src : undefined} alt={alt} baseDir={baseDir} assetUrl={assetUrl} />,
     }),
-    [onPaste, onOpenFile, baseDir, assetUrl],
+    [onPaste, onOpenFile, baseDir, assetUrl, allowImages],
   );
   return (
     <Streamdown

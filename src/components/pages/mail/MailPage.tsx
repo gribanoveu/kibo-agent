@@ -12,9 +12,9 @@ import { NoticeBar } from "../../ui/NoticeBar";
 import { Page, PageEmpty } from "../../ui/Page";
 import { recipients, type Person } from "../../../lib/pages/mailCompose";
 import { Recipients } from "./Recipients";
-import { MailFoldersDialog } from "./MailFoldersDialog";
+import { MailFoldersSheet } from "./MailFoldersSheet";
 import { MailMeetingDialog } from "./MailMeetingDialog";
-import { MailSettingsDialog } from "./MailSettingsDialog";
+import { MailSettingsSheet } from "./MailSettingsSheet";
 import { MailText } from "./MailQuote";
 import { MailHtml } from "./MailHtml";
 import { MailInvitation } from "./MailInvitation";
@@ -248,10 +248,11 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
     </div>
   );
   return (
-    <Page title={t("ui.page.mail")} bar={bar}>
-      {connected && <MailFoldersDialog folders={mail.folderEditor} />}
+    <Page title={t("ui.page.mail")} bar={bar} sheet={connected && (
+      mail.folderEditor.open ? <MailFoldersSheet folders={mail.folderEditor} /> :
+        <MailSettingsSheet settings={mail.settings} periods={periods} />
+    )}>
       {connected && <MailMeetingDialog planner={mail.planner} />}
-      {connected && <MailSettingsDialog settings={mail.settings} periods={periods} />}
       {connected && <MailCompose compose={compose} assistant={mail.assistant} />}
       <div className="mail-notices">
         {connected && mail.folderEditor.notice && <NoticeBar icon={<CircleCheck size={16} />}

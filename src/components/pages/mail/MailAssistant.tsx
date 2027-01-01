@@ -1,5 +1,6 @@
 import type { useMailAssistant } from "../../../hooks/pages/useMailAssistant";
 import { useT } from "../../../lib/ui/i18n";
+import { Markdown } from "../../ui/Markdown";
 import { Dropdown } from "../../ui/Dropdown";
 import { ErrorNote } from "../../ui/ErrorNote";
 import { Loader2, Sparkles, X } from "../../icons";
@@ -38,7 +39,9 @@ export function AssistantResult({ assistant }: { assistant: Assistant }) {
         disabled={saving} onChange={(e) => assistant.changeTitle(e.target.value)} />}
       {result.action === "task" ? <textarea aria-label={t("ui.mail.ai.taskNote")} value={result.text}
         disabled={saving} onChange={(e) => assistant.changeText(e.target.value)} /> :
-        <div className="mail-assist-text" dir="auto">{result.text}</div>}
+        <div className="mail-assist-text" dir="auto">
+          {result.action === "summary" ? <Markdown text={result.text} streaming={false} allowImages={false} /> : result.text}
+        </div>}
       {assistant.accept && <button className="btn btn-ghost" type="button"
         disabled={assistant.disabled || (result.action === "task" && !result.title.trim())}
         onClick={assistant.apply}>{assistant.accept}</button>}
