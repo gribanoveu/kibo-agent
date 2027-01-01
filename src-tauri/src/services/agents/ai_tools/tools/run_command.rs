@@ -171,6 +171,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_command_runs_in_the_workspace_root_by_default() {
         let root = temp_dir("cmd-root");
@@ -182,6 +183,7 @@ mod tests {
         assert_eq!(out.exit_code, Some(0));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_cwd_is_resolved_inside_the_workspace() {
         let root = temp_dir("cmd-cwd");

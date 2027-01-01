@@ -1177,9 +1177,11 @@ mod tests {
             let root = crate::infra::app_dir::dir().unwrap();
             let file = root.join("kibana-sources.json");
             let at = format!("{}/kibana-sources.json", root.to_string_lossy().replace('\\', "/"));
+            // The dialog spells a place under the home folder `~/…`, as `shown_at` does.
+            let shown = format!("{}/kibana-sources.json", at_home(&root, dirs::home_dir().as_deref()));
             listed_once(CAT);
             let preview = preview_with(BASE, ItemKind::Mcp, "kibana", &files).unwrap();
-            assert_eq!(preview.project_files, [ProjectFile { path: at.clone(), from: "mcp/kibana.sources.example.json".into() }]);
+            assert_eq!(preview.project_files, [ProjectFile { path: shown.clone(), from: "mcp/kibana.sources.example.json".into() }]);
 
             // No folder has to be open: the file is not the folder's.
             install_with(BASE, ItemKind::Mcp, "kibana", &none(), &files).unwrap();
@@ -1190,7 +1192,7 @@ mod tests {
             std::fs::write(&file, r#"{"sources": ["mine"]}"#).unwrap();
             listed_once(&CAT.replace(r#""name": "Kibana", "rev": "1""#, r#""name": "Kibana", "rev": "2""#));
             let update = update_preview_with(BASE, ItemKind::Mcp, "kibana", &files).unwrap();
-            assert_eq!(update.project_files, [ProjectFile { path: at.clone(), from: "mcp/kibana.sources.example.json".into() }], "the dialog says which file the update may write");
+            assert_eq!(update.project_files, [ProjectFile { path: shown.clone(), from: "mcp/kibana.sources.example.json".into() }], "the dialog says which file the update may write");
             update_with(BASE, ItemKind::Mcp, "kibana", &none(), &files).unwrap();
             assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"sources": ["mine"]}"#);
 

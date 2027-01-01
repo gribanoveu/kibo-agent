@@ -470,12 +470,14 @@ fn a_pick_to_full_mid_turn_runs_what_cannot_be_undone() {
     let auto = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
     let live = Arc::new(Mutex::new(auto.clone()));
     let full = ApprovalPolicy { skip_all: true, full_access: true, ..ApprovalPolicy::default() };
+    // `del` on Windows — the shell the tests run under there is cmd.
+    let remove = if cfg!(windows) { r#"{"command":"del /q victim"}"# } else { r#"{"command":"rm -rf victim"}"# };
     let mut h = harness(
         "loop-live-full",
         vec![
             Step::ReplyWhileTheModeMoves(
                 ChatStreamResult {
-                    tool_calls: vec![wants("x1", "runCommand", r#"{"command":"rm -rf victim"}"#)],
+                    tool_calls: vec![wants("x1", "runCommand", remove)],
                     ..Default::default()
                 },
                 Arc::clone(&live),

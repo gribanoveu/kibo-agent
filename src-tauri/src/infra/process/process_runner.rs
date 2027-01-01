@@ -671,6 +671,7 @@ mod tests {
         assert_eq!(out.stderr.trim(), "err");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_command_runs_where_it_was_told_to() {
         let dir = temp_dir("run-cwd");
@@ -845,6 +846,7 @@ mod tests {
     }
 
     /// Output that is not valid UTF-8 must cost one character, not the run.
+    #[cfg(unix)]
     #[test]
     fn output_that_is_not_text_does_not_lose_the_run() {
         let out = run_in(&temp_dir("run-binary"), "printf 'a\\xff\\xfeb'; exit 0");
@@ -854,9 +856,11 @@ mod tests {
 
     #[test]
     fn a_command_that_runs_too_long_is_stopped() {
+        // `sleep` is not a cmd builtin; ping is what Windows has to wait with.
+        let long = if cfg!(windows) { "ping -n 30 127.0.0.1" } else { "sleep 30" };
         let out = run(
             &Shell::default(),
-            &ask("sleep 30", Some(1)),
+            &ask(long, Some(1)),
             &temp_dir("run-timeout"),
             None,
         )

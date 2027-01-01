@@ -55,6 +55,7 @@ fn a_note_typed_during_a_command_is_answered_while_it_runs() {
 /// Scenario S-1, the reason stage two exists: the agent runs the tests,
 /// reads the failure, fixes the code, and runs them again. Nothing about
 /// it is mocked except the model's side of the conversation.
+#[cfg(unix)]
 #[test]
 fn the_agent_runs_a_failing_test_fixes_the_code_and_runs_it_again() {
     let h = harness(
@@ -505,7 +506,7 @@ fn a_review_mid_turn_follows_the_chips_mode() {
     let live = Arc::new(Mutex::new(auto));
     let mut h = harness(
         "review-live-mode",
-        vec![asks(vec![wants("c1", "runCommand", r#"{"command":"touch built"}"#)]), text("Done.")],
+        vec![asks(vec![wants("c1", "runCommand", r#"{"command":"echo built> built"}"#)]), text("Done.")],
     );
     h.approval = asking();
     h.live_approval = Some(Arc::clone(&live));
