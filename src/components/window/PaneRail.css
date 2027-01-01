@@ -28,3 +28,12 @@
   color: var(--text);
   background: var(--bg-panel-soft);
 }
+/* A pane the chat cannot show yet: dimmed, its hint saying when it comes. */
+.pane-rail .iconbtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pane-rail .iconbtn:disabled:hover {
+  background: none;
+  color: var(--text-dim);
+}

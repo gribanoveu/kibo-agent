@@ -1,4 +1,6 @@
-/* Sections, one per thing to look at, each with a heading that says which. */
+/* Sections, one per thing to look at, each a widget of its own: a bordered
+   card. The cards meet edge to edge — one block, the borders between them
+   shared, the corners rounded only at the block's ends. */
 .overview {
   display: flex;
   flex-direction: column;
@@ -6,14 +8,29 @@
   color: var(--text-dim);
 }
 
-.overview-card {
-  padding: 10px 0;
+/* The Overview pane has no surface of its own: the chat's own colour, and no
+   hairline down its left edge — the widgets are what stands there. */
+.aside-right.aside-overview {
+  background: var(--bg-panel);
 }
-.overview-card:first-child {
-  padding-top: 4px;
+.window:not(.ide) .dock-column:has(> .aside-overview) {
+  margin-left: calc(-1 * var(--gutter));
+}
+
+.overview-card {
+  padding: 10px 4px;
+  border: 1px solid var(--border-soft);
 }
 .overview-card + .overview-card {
-  border-top: 1px solid var(--border-soft);
+  margin-top: -1px;
+}
+.overview-card:first-child {
+  border-top-left-radius: var(--radius-md);
+  border-top-right-radius: var(--radius-md);
+}
+.overview-card:last-child {
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
 }
 
 .overview-head {
@@ -141,24 +158,70 @@
   color: var(--text-faint);
 }
 
-/* The ring's breakdown, set in the card: its heading the size of the
-   others', and Compact a small button at the foot rather than a full-width bar. */
+/* The ring's breakdown, set in the card. A little more air than the other
+   widgets: the rows stand close together here, and the bar wants room from the
+   card's edge. The card's padding is the whole inset — the title adds no
+   second one, so the heading, the bar and the rows start from one edge, as
+   the other cards' do. */
 .overview-ctx {
   display: flex;
   flex-direction: column;
-  padding-left: 6px;
-  padding-right: 6px;
+  padding: 12px 10px;
 }
-.overview-ctx .ctx-head {
+.overview-ctx .overview-ctx-row {
+  gap: 8px;
   margin-bottom: 8px;
-  font-size: var(--fs-2xs);
+  padding: 0;
+}
+.overview-ctx-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The count's own auto margin already holds the row's row to the right: the
+   chevron stands right after the share, not at an edge of its own. */
+.overview-ctx .overview-ctx-row .overview-chev {
+  margin-left: 0;
+}
+/* The used count reads as a number, not a caption: no capitals, the text's own
+   case. */
+.overview-ctx-used {
+  margin-left: auto;
+  font-size: var(--fs-xs);
   font-weight: 500;
-  color: var(--text-box-hint);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
+  color: var(--text);
+  letter-spacing: normal;
+  text-transform: none;
 }
+/* The bar in the row is a short pill beside the numbers, not the card's full
+   width bar. */
+.overview-ctx .ctx-bar {
+  flex: none;
+  width: 48px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+}
+/* How much of the window is filled: a line of its own, read in the full state
+   only — folded, the bar beside the count says the same. */
+.overview-ctx-fill {
+  margin: 0 0 6px;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+  line-height: 1.45;
+}
+/* The chevron turns down while the card stands open. */
+.overview-link[aria-expanded="true"] .overview-chev {
+  transform: rotate(90deg);
+}
+/* The context card's rows follow the other widgets' rhythm: 4px above and below
+   a row with a hairline gap, not the breakdown's tighter list. */
 .overview-ctx .ctx-rows {
-  margin-bottom: 8px;
+  gap: 1px;
+  margin-bottom: 0;
+}
+.overview-ctx .ctx-rows > div {
+  padding: 4px 0;
 }
 .overview-ctx .ctx-note {
   margin-bottom: 4px;

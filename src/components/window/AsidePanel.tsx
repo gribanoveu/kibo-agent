@@ -35,7 +35,7 @@ export function AsidePanel({ tab, dock, ctx, onClose }: Props) {
   };
   return (
     // Keyed by the pane: one taking another's place slides in as an opened one does.
-    <aside key={tab} className={`aside aside-${dock}`} aria-label={ideSidebar && pane ? t(pane.label) : undefined}>
+    <aside key={tab} className={`aside aside-${dock} aside-${tab}`} aria-label={ideSidebar && pane ? t(pane.label) : undefined}>
       {!pane?.headless && !ideSidebar && (
         <div className="aside-head">
           {pane && (

@@ -213,21 +213,12 @@ export default function App() {
   // wants the width of a file, not of a side panel.
   const previewShown = !agentMode && !onPage && prototypePreview.open && plain.chatId !== null;
   const viewerOpen = (agentMode && !onPage && viewer.active !== null) || previewShown;
-  // The layout: what fits the window, what is shown, and the panes' own keys.
-  const { compactSidebar, toggleCompact, historyOpen, tab, topHidden, bottomShown, planSheet, closePlan, dockShown, docks, setDocks, openTab, toggleIde, toggleHistory, shown, setHistoryOpen, hideAside, closeBottom } = useDocks({
-    agentMode,
-    ideLayout: ideLayout && !tourOpen,
-    setIdeLayout,
-    page: onPage,
-    panes: PANES,
-    viewerOpen,
-    closeViewer: viewer.closeAll,
-    swapViewer: viewer.swap,
-    terminalPaste,
-  });
   const toolLog = useToolLog(logOpen);
   const history = useChatHistory(workspace.folders, workspace.path);
   const chatGroups = useChatGroups(agentMode ? "projects" : "chat");
+  // The Overview pane is what reads the session's totals, and the docks know
+  // whether it is on screen — a render behind, since they need the chat started.
+  const [overviewShown, setOverviewShown] = useState(false);
   // The list is redrawn from disk after every save rather than guessed at
   // here: what belongs in it, and in what order, is the store's rule.
   // Queued messages that will not be sent after all go back to the box.
@@ -239,8 +230,28 @@ export default function App() {
     folderlessIds: history.folderlessIds,
     onSaved: history.refresh,
     onGiveBack: giveBack,
-    spentShown: agentMode && shown("overview"),
+    spentShown: agentMode && overviewShown,
   });
+  // A chat before its first message: nothing said yet, and nothing running.
+  const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
+  // The layout: what fits the window, what is shown, and the panes' own keys.
+  // Before the chat's first message there is no Overview to open (`useDocks`).
+  const { compactSidebar, toggleCompact, historyOpen, tab, topHidden, bottomShown, planSheet, closePlan, dockShown, docks, setDocks, openTab, toggleIde, toggleHistory, shown, setHistoryOpen, hideAside, closeBottom } = useDocks({
+    agentMode,
+    ideLayout: ideLayout && !tourOpen,
+    setIdeLayout,
+    page: onPage,
+    panes: PANES,
+    viewerOpen,
+    closeViewer: viewer.closeAll,
+    swapViewer: viewer.swap,
+    terminalPaste,
+    newChat: agentMode && unstarted,
+  });
+  const overviewOnScreen = agentMode && shown("overview");
+  useEffect(() => {
+    if (overviewShown !== overviewOnScreen) setOverviewShown(overviewOnScreen);
+  }, [overviewShown, overviewOnScreen]);
   // The chip shows the open chat's own model; a new chat shows the global
   // choice. Assembled here, not in useLlmSettings: the chat hooks already
   // take the global choice from it, and the pin travels the other way.
@@ -288,7 +299,6 @@ export default function App() {
   });
   // A folderless chat keeps its own session directory even while a project
   // folder stays open behind it in `workspace.path`.
-  const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
   const currentFolderless = isFolderlessView(agent.folderless, folderlessDraft, unstarted, workspace.path);
   const shownWorkspacePath = currentFolderless ? null : workspace.path;
   // Full access belongs to the chat it was turned on in, so a fresh chat
@@ -991,6 +1001,7 @@ export default function App() {
             terminalOpen={bottomShown === "terminal"}
             onToggleTerminal={() => setDocks(toggleTerminal(docks))}
             overviewOpen={shown("overview")}
+            overviewDisabled={unstarted}
             onToggleOverview={() => setDocks(togglePane(docks, "overview", "right"))}
             onOpenPanel={openTab}
             onOpenSettings={ide ? () => openSettings() : undefined}

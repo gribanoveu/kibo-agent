@@ -16,6 +16,9 @@ type Props = {
   /** Whether Overview is showing; its button shows and hides it. */
   overviewOpen: boolean;
   onToggleOverview: () => void;
+  /** A chat before its first message: there is no Overview to open yet — the
+      button is dimmed, and its hint says when it comes. */
+  overviewDisabled?: boolean;
   /** Shows the side panel on one particular pane — the "…" menu and its rows. */
   onOpenPanel: (tab: AsideTab) => void;
   /** Settings from the "…" menu, where the window has no sidebar to open them from. */
@@ -37,6 +40,7 @@ export function PaneRail({
   onToggleTerminal,
   overviewOpen,
   onToggleOverview,
+  overviewDisabled = false,
   onOpenPanel,
   onOpenSettings,
   onExport,
@@ -45,13 +49,18 @@ export function PaneRail({
   // The side panels first — they are what the menu is opened for — then what
   // can be done to the conversation itself.
   const menu: ChatMenuItem[] = [
-    ...PANES.filter((p) => p.id !== "terminal").map(({ id, label, icon: Icon }) => ({
-      id,
-      label: t(label),
-      icon: <Icon size={14} />,
-      shortcut: shortcutText(id),
-      onSelect: () => onOpenPanel(id),
-    })),
+    ...PANES.filter((p) => p.id !== "terminal").map(({ id, label, icon: Icon }) => {
+      const off = id === "overview" && overviewDisabled;
+      return {
+        id,
+        label: t(label),
+        icon: <Icon size={14} />,
+        shortcut: shortcutText(id),
+        disabled: off,
+        hint: off ? t("ui.chat.overview.first_message") : undefined,
+        onSelect: () => onOpenPanel(id),
+      };
+    }),
     ...(onOpenSettings
       ? [
           {
@@ -82,9 +91,14 @@ export function PaneRail({
       <button
         type="button"
         className={`iconbtn${overviewOpen ? " on" : ""}`}
-        title={`${overviewOpen ? t("ui.chat.overview.hide") : t("ui.chat.overview.show")} (${shortcutText("overview")})`}
+        title={
+          overviewDisabled
+            ? t("ui.chat.overview.first_message")
+            : `${overviewOpen ? t("ui.chat.overview.hide") : t("ui.chat.overview.show")} (${shortcutText("overview")})`
+        }
         aria-pressed={overviewOpen}
         data-tour="overview"
+        disabled={overviewDisabled}
         onClick={onToggleOverview}
       >
         <Info size={18} />

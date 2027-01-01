@@ -65,6 +65,22 @@ describe("the pane rail", () => {
     expect(screen.getByRole("menuitem", { name: "Overview" })).toBeTruthy();
   });
 
+  /// A chat before its first message: the button is dimmed, its hint says when
+  /// the pane comes, and the row in the … menu says the same.
+  test("Overview is dimmed on a new chat, with a hint of when it comes", () => {
+    let toggled = 0;
+    rail({ overviewDisabled: true, onToggleOverview: () => toggled++ });
+    const button = screen.getByTitle(/first message/i) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(toggled).toBe(0);
+
+    fireEvent.click(screen.getByTitle("More"));
+    const row = screen.getByRole("menuitem", { name: /Overview/ }) as HTMLButtonElement;
+    expect(row.disabled).toBe(true);
+    expect(row.textContent).toContain("first message");
+  });
+
   test("the … menu offers the export, and closes once it is picked", () => {
     let exported = 0;
     rail({ onExport: () => exported++ });

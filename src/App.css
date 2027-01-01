@@ -95,6 +95,22 @@
   flex-direction: column;
   background: var(--bg-panel);
 }
+/* A column stands right beside the chat: the sheet's corner on that side is
+   square, so the hairline under the title bar runs straight on into the
+   column's own rather than curving away from it at the seam. */
+.window:not(.ide) .main:has(+ .panel-resize-handle + :is(.dock-column, .file-viewer))::after {
+  border-top-right-radius: 0;
+}
+/* With every pane closed the rail takes the column's place at the window's
+   edge — the same seam, the same square corner. */
+.body:has(> .pane-rail) .main::after {
+  border-top-right-radius: 0;
+}
+/* In the IDE layout the editor stands on the chat's left: that corner is
+   square too, the hairline running on into the column beside it. */
+.window.ide .panel-resize-handle + .main::after {
+  border-top-left-radius: 0;
+}
 /* A chat before its first message: the greeting and the box are one group,
    centred in the column as a landing page's field is — so the box sits in the
    middle of the window and the first message takes the thread's height back as

@@ -282,6 +282,8 @@ describe("the side panel", () => {
 
     const { rerender } = render(panel("overview"));
     await settle();
+    // The context card stands folded: its parts show once its heading is pressed.
+    fireEvent.click(screen.getByRole("button", { name: /Context window/ }));
     fireEvent.click(screen.getByRole("button", { name: "Instructions and rules" }));
     expect(opened).toEqual(["rules"]);
 
@@ -310,6 +312,7 @@ describe("the side panel", () => {
 
     const { rerender } = render(panel("overview"));
     await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Context window/ }));
     fireEvent.click(screen.getByRole("button", { name: "Instructions and rules" }));
     rerender(panel("rules"));
     await settle();

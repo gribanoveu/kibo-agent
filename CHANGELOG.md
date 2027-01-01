@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-01 In Overview, the context card is one row — the tokens used and a bar — that opens to the fill in tokens and percent, the parts the window is spent on, the cache hit, the session's tokens and the helpers' share.
+- 2027-01-01 Overview is open by default beside a chat under way, and cannot be opened on a new chat's screen until its first message.
 - 2027-01-01 Chat mode picks its role from a menu at the top of the message card, as Agent mode picks its folder, instead of a row of chips under the card.
 - 2027-01-01 The new chat's card keeps the folder, branch and model row inside its border above the message field, with more air around the text, the folder and the model easier to read, and Send dimmed until there is something to send.
 - 2027-01-01 The side panels' buttons — Overview, Terminal, the IDE layout and the ⋮ menu — moved out of the chat header into a vertical rail at the window's right edge, right of the panel they open.
