@@ -8,11 +8,8 @@
   color: var(--text-dim);
 }
 
-/* The Overview pane has no surface of its own: the chat's own colour, and no
-   hairline down its left edge — the widgets are what stands there. */
-.aside-right.aside-overview {
-  background: var(--bg-panel);
-}
+/* The Overview pane is the chat's own: no hairline down its left edge — the
+   widgets are what stands there. */
 .window:not(.ide) .dock-column:has(> .aside-overview) {
   margin-left: calc(-1 * var(--gutter));
 }

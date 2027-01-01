@@ -12,8 +12,8 @@
   align-items: center;
   gap: 2px;
   padding: 8px 0;
-  background: var(--bg-box);
-  border-left: var(--gutter) solid var(--border-soft);
+  /* The chat's own surface: the rail stands on it rather than beside it. */
+  background: var(--bg-panel);
   border-top: var(--gutter) solid var(--border-soft);
   /* Over the hairline under the title bar, the border its own. */
   margin-top: calc(-1 * var(--gutter));
