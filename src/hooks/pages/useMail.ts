@@ -4,6 +4,8 @@ import { reportFrontendError } from "../../lib/window/frontendLog";
 import { matchesMailFetch, mailThreads, folderOptions, mailCached, mailInbox, mailSaveAttachment, onMailChanged, mergeMail, type InboxSnapshot, type MailAttachment, type MailMessage, type MailRequest, type Period } from "../../lib/pages/mail";
 import { errorText, isUiError, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
+import { useMailAssistant } from "./useMailAssistant";
+import { useFeatures } from "./catalog/useFeatures";
 import { useMailFolders } from "./useMailFolders";
 import { useMailboxSearch } from "./useMailSearch";
 import { useMeetingReply } from "./useMeetingReply";
@@ -261,6 +263,13 @@ export function useMail(visible = true) {
   const trash = destinations.find((f) => f.kind === 4);
   const target = destinations.find((f) => f.value === moved?.destination);
   const locked = planner.open || folderEditor.open || meeting.busy || !!pending || !!compose.draft || compose.busy;
+  const features = useFeatures();
+  const assistant = useMailAssistant({
+    session: connected && !cached && settings.value?.modelAccess && features.features.find((f) => f.id === "mail")?.toolsOn !== false
+      ? session : undefined,
+    message: liveInbox ? reader : undefined, compose, planner, board: features.isOn("board"),
+    locked: !!pending || meeting.busy || compose.busy || !!settings.draft || planner.open || folderEditor.open,
+  });
   const drafts = snapshot?.folders.find((f) => f.kind === 3)?.id;
   const inDrafts = !!drafts && drafts === snapshot?.folder;
   useEffect(() => {
@@ -377,7 +386,7 @@ export function useMail(visible = true) {
     (!!reader && !!session && !cached && !search.active && !compose.open && !compose.busy &&
       !(attempted.current?.session === session && attempted.current.id === reader.id)));
   return {
-    planner, folderEditor, sourceFolder, openSource, canReply: !search.active || !!reader?.canReply,
+    assistant, planner, folderEditor, sourceFolder, openSource, canReply: !search.active || !!reader?.canReply,
     meeting, liveInbox, drafts, inDrafts: inDrafts && !search.active, search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
     cached, unreachable: cached && unreachable, cachedAt: snapshot?.cachedAt, cacheFailed: snapshot?.cacheFailed,
     canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.draft,

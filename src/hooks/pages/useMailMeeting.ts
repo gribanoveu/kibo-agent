@@ -80,6 +80,9 @@ export function useMailMeeting(session?: string) {
   }
 
   return { open: !!fields, fields, proposal, result, busy, error, close, review, submit,
+    fromMail: (subject: string, body: string) => {
+      if (session && !fields) setFields({ ...initial(), subject, body });
+    },
     begin: () => { if (session && !fields) setFields(initial()); },
     change: (patch: Partial<Fields>) => {
       if (fields && !proposal) setFields({ ...fields, ...patch });

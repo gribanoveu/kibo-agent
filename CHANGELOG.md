@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2027-01-01 Summarize recent Exchange mail, prepare replies, board tasks and meeting agendas, and review suggested draft edits before applying them.
 - 2026-12-31 Click a link in a formatted Exchange message — it opens in the browser.
 - 2026-12-31 See Exchange messages in their own formatting — fonts, colours, spacing and table layout — while styles that reach past the letter stay dropped.
 - 2026-12-31 Keep the selected email’s plain text and attachments when a formatted response does not match it after a deletion.

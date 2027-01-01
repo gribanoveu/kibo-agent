@@ -1,5 +1,6 @@
 //! A turn owns a private inbox snapshot. Never borrow or advance the UI cursor.
 use super::{revoked, Calendar, State};
+use crate::domain::ui::features::Features;
 use crate::domain::pages::mail::{
     MailCursor, MailError, MailRequest, MailSource, ModelInbox, ModelMailReader, ModelMessage,
     Period,
@@ -18,6 +19,30 @@ impl State {
 }
 
 impl Calendar {
+    pub fn assist_mail(
+        &self, features: Features, session: &str, action: crate::domain::pages::mail::assistant::Assist,
+    ) -> Result<String, MailError> {
+        use crate::services::chat::llm_session;
+        let (input, token) = {
+            let state = self.lock();
+            let access = features.with_mail_access(state.mail_device().is_some());
+            if !self.mail_enabled.load(Ordering::Acquire) || !access.offers(crate::domain::chat::tools::ToolName::MailRead) {
+                return Err(MailError::Disabled);
+            }
+            let cursor = state.mail_cursor.as_ref().filter(|c| c.session == session).ok_or(MailError::Detached)?;
+            (action.input(cursor, chrono::Utc::now().timestamp_millis())?, state.mail_grant.clone())
+        };
+        let cancelled = || token.load(Ordering::Acquire) || !self.mail_enabled.load(Ordering::Acquire);
+        let model = llm_session::resolve(None).map_err(|_| MailError::Assistant)?;
+        let request = action.request(input, model.model.clone(), model.reply_language);
+        if cancelled() { return Err(MailError::Disabled); }
+        let response = model.provider.chat_stream(request, &|_| {}, &cancelled);
+        if cancelled() { return Err(MailError::Disabled); }
+        let answer = response.map_err(|_| MailError::Assistant)?.text;
+        if answer.trim().is_empty() { return Err(MailError::Assistant); }
+        Ok(answer.trim().to_owned())
+    }
+
     pub fn model_mail_reader(
         self: &Arc<Self>,
         source: impl MailSource + Send + Sync + 'static,
@@ -161,7 +186,11 @@ mod tests {
             .unwrap()
         };
         assert!(c.model_mail_reader(Source(Box::new(|| panic!()))).is_none());
+        let edit = || crate::domain::pages::mail::assistant::Assist::Correct { text: "draft".into() };
+        assert!(matches!(c.assist_mail(Features::all(), "ui", edit()), Err(MailError::Disabled)));
         grant(true);
+        assert!(matches!(c.assist_mail(Features::default(), "ui", edit()), Err(MailError::Disabled)));
+        assert!(matches!(c.assist_mail(Features::all(), "expired", edit()), Err(MailError::Detached)));
         let reader = c.model_mail_reader(Source(Box::new(|| {}))).unwrap();
         let data = reader().unwrap();
         assert!(Arc::ptr_eq(&data, &reader().unwrap()));

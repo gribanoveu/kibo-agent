@@ -18,6 +18,7 @@ import { MailSettingsDialog } from "./MailSettingsDialog";
 import { MailText } from "./MailQuote";
 import { MailHtml } from "./MailHtml";
 import { MailInvitation } from "./MailInvitation";
+import { AssistantMenu, AssistantResult } from "./MailAssistant";
 import { MailCompose } from "./MailCompose";
 import "./MailPage.css";
 
@@ -115,6 +116,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
             </button>))}
         </div>
         {!mail.search.active && <div className="mail-reader-tools">
+          {!mail.compose.open && <AssistantMenu assistant={mail.assistant} />}
           <button type="button" className="iconbtn mail-toggle-flag" title={flagAction} aria-label={flagAction}
             aria-pressed={!!message.flagged} disabled={mail.cached || mail.compose.busy || !!mail.pending} onClick={() => mail.setFlag(!message.flagged)}>
             <Star size={15} />
@@ -131,6 +133,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
         </div>}
       </div>
       <h2 dir="auto">{title}</h2>
+      {!mail.compose.open && <AssistantResult assistant={mail.assistant} />}
       {mail.parent && <button type="button" className="mail-parent" onClick={mail.openParent}>
         <GitBranch size={13} />
         {t("ui.mail.parent", { name: senderParts(mail.parent.sender).name || t("ui.mail.noSender") })}
@@ -236,7 +239,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
       {connected && mail.folderEditor.notice && <NoticeBar icon={<CircleCheck size={16} />}
         text={mail.folderEditor.notice} onDismiss={mail.folderEditor.dismiss} dismissLabel={t("ui.common.close")} />}
       {connected && <MailSettingsDialog settings={mail.settings} periods={periods} />}
-      {connected && <MailCompose compose={compose} />}
+      {connected && <MailCompose compose={compose} assistant={mail.assistant} />}
       {compose.restored && !compose.open && <NoticeBar icon={<FilePen size={16} />} text={t("ui.mail.restored")}
         action={<button type="button" className="btn btn-ghost" disabled={!mail.canCompose}
           onClick={() => void compose.begin("compose")}>{t("ui.mail.continueDraft")}</button>} />}

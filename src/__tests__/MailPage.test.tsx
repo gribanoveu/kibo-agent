@@ -19,6 +19,10 @@ const folderEdits: { session: string; edit: FolderEdit }[] = [];
 let customFolder: InboxSnapshot["folders"][number] | undefined;
 const saved: unknown[] = [];
 const submissions: unknown[] = [];
+const assists: unknown[] = [];
+const tasks: unknown[] = [];
+let recent = false;
+let assistGate: Promise<string> | undefined;
 const drafts: unknown[] = [];
 const meetings: unknown[] = [];
 const replies: unknown[] = [];
@@ -56,6 +60,13 @@ const snapshot: InboxSnapshot = {
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest; settings: MailSettings }) => {
+    if (name === "features_list") return [{ id: "board", on: true }, { id: "mail", on: true, toolsOn: true }];
+    if (name === "board_change") { tasks.push(args); return []; }
+    if (name === "mail_assist") {
+      assists.push(args);
+      if (fail) throw { code: "mail.assistant" };
+      return assistGate ?? "Review the plan\nCheck the dates";
+    }
     if (name === "plugin:opener|open_url") {
       opened.push((args as unknown as { url: string }).url);
       return null;
@@ -195,11 +206,13 @@ mock.module("@tauri-apps/api/core", () => ({
     ] };
     if (denied) throw { code: "mail.access" };
     if (fail) throw { code: "mail.network" };
+    if (recent) return { ...snapshot, removed: [], messages: [{ ...snapshot.messages[0], received: Date.now() }, snapshot.messages[1]] };
     return { ...structuredClone(snapshot), recovery: localDraft, session: reads === 1 ? "test" : `test-${reads}`, removed: [] };
   },
 }));
 mock.module("@tauri-apps/api/event", () => ({
   listen: async (name: string, handler: () => void) => {
+    if (name === "features:changed") return () => {};
     if (name === "mail:changed") {
       mailListeners.add(handler);
       return () => mailListeners.delete(handler);
@@ -236,6 +249,10 @@ afterEach(async () => {
   folderEdits.length = 0;
   customFolder = undefined;
   submissions.length = 0;
+  recent = false;
+  assistGate = undefined;
+  assists.length = 0;
+  tasks.length = 0;
   drafts.length = 0;
   replies.length = 0;
   meetings.length = 0;
@@ -408,6 +425,103 @@ test("only explicit, confirmed changes update the read flag and unread filter", 
   fireEvent.click(screen.getByLabelText("Mark as read"));
   await waitFor(() => expect(screen.queryByText("Planning")).toBeNull());
   expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+async function askAssistant(label: string) {
+  fireEvent.click(await screen.findByTitle("Assistant"));
+  fireEvent.click(await screen.findByRole("option", { name: label }));
+}
+
+test("the assistant requires opt-in and drops a summary after switching messages", async () => {
+  connected = recent = true;
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  expect(screen.queryByTitle("Assistant")).toBeNull();
+  fireEvent.click(screen.getByTitle("Mail settings"));
+  fireEvent.click(screen.getByLabelText("Allow the model to read the inbox"));
+  fireEvent.click(screen.getByText("Save"));
+  let finish!: (value: string) => void;
+  assistGate = new Promise((resolve) => { finish = resolve; });
+  await askAssistant("Summarize");
+  expect(assists).toEqual([{ session: "test", request: { action: "summary", id: "1" } }]);
+  await openMessage("Invoice");
+  await act(async () => { finish("Old result"); await assistGate; });
+  expect(screen.queryByText("Old result")).toBeNull();
+  expect(screen.queryByTitle("Assistant")).toBeNull();
+});
+
+test("suggestions use the normal reply-all and edit flows without sending or silently replacing text", async () => {
+  connected = recent = true;
+  settings = { ...defaults, modelAccess: true, signature: "Regards" };
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  await askAssistant("Draft a reply to all");
+  fireEvent.click(await screen.findByText("Open draft"));
+  const body = await screen.findByLabelText("Message") as HTMLTextAreaElement;
+  expect(body.value).toBe("Review the plan\nCheck the dates\n\nRegards");
+  expect(screen.getByTitle("reply@org.com")).toBeTruthy();
+  fireEvent.change(body, { target: { value: "Please look at the plan" } });
+  await askAssistant("Shorten");
+  const apply = await screen.findByText("Replace text");
+  expect(assists.at(-1)).toEqual({ session: "test", request: { action: "shorten", text: "Please look at the plan" } });
+  expect(body.value).toBe("Please look at the plan");
+  fireEvent.click(apply);
+  expect(body.value).toBe("Review the plan\nCheck the dates");
+  fireEvent.click(screen.getByText("Review message"));
+  expect(submissions).toHaveLength(0);
+});
+
+test("a late rewrite cannot replace new typing and provider errors leave the draft editable", async () => {
+  connected = true;
+  settings = { ...defaults, modelAccess: true };
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByText("New message"));
+  const body = await screen.findByLabelText("Message") as HTMLTextAreaElement;
+  fireEvent.change(body, { target: { value: "Before" } });
+  let finish!: (value: string) => void;
+  assistGate = new Promise((resolve) => { finish = resolve; });
+  await askAssistant("Proofread");
+  fireEvent.change(body, { target: { value: "After" } });
+  await act(async () => { finish("Old edit"); await assistGate; });
+  expect(screen.queryByText("Replace text")).toBeNull();
+  expect(body.value).toBe("After");
+  fail = true;
+  await askAssistant("Make more formal");
+  await screen.findByRole("alert");
+  expect(body.value).toBe("After");
+  expect(submissions).toHaveLength(0);
+});
+
+test("an agenda goes into the meeting form without submitting an invitation", async () => {
+  connected = recent = true;
+  settings = { ...defaults, modelAccess: true };
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  await askAssistant("Plan a meeting");
+  fireEvent.click(await screen.findByText("Open meeting form"));
+  expect((screen.getByLabelText("Description") as HTMLTextAreaElement).value).toContain("Check the dates");
+  expect(meetings).toHaveLength(0);
+});
+
+test("a task needs review and an explicit board action", async () => {
+  connected = recent = true;
+  settings = { ...defaults, modelAccess: true };
+  const old = Object.getOwnPropertyDescriptor(window, "__TAURI_INTERNALS__");
+  Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true });
+  try {
+    render(<MailPage openPage={() => {}} />);
+    await openMessage("Planning");
+    await askAssistant("Draft a task");
+    fireEvent.change(await screen.findByLabelText("Task title"), { target: { value: "Review" } });
+    expect(tasks).toHaveLength(0);
+    fireEvent.click(screen.getByText("Add to board"));
+    await screen.findByText("Task added to the board");
+    expect(tasks).toEqual([{ change: { op: "add", title: "Review", note: "Check the dates" } }]);
+  } finally {
+    if (old) Object.defineProperty(window, "__TAURI_INTERNALS__", old);
+    else Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+  }
 });
 
 test("reply to one recipient from Cc and review without submitting", async () => {

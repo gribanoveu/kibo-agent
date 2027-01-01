@@ -345,11 +345,16 @@ impl Calendar {
         }
         for id in &batch.removed {
             cursor.ids.remove(id);
+            cursor.assistant.remove(id);
             cursor.attachments.remove(id);
             cursor.editable_drafts.remove(id);
             cursor.invitations.remove(id);
         }
+        let now = chrono::Utc::now().timestamp_millis();
         for message in &mut batch.messages {
+            if matches!(request, MailRequest::Open { .. } | MailRequest::More { .. } | MailRequest::Body { .. }) {
+                cursor.remember_for_assistant(message, now);
+            }
             if !cursor.inbox {
                 message.invitation = None;
             }

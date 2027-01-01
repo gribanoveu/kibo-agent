@@ -1,4 +1,5 @@
 //! Only text and display metadata reach the window. No Exchange cursor or credentials.
+pub mod assistant;
 pub mod meeting;
 pub mod folders;
 pub mod format;
@@ -109,6 +110,7 @@ pub enum MailRequest {
 // A window cannot supply a SyncKey or fetch an arbitrary item.
 #[derive(Clone, Default)]
 pub struct MailCursor {
+    pub assistant: std::collections::HashMap<String, std::sync::Arc<assistant::Source>>,
     pub hierarchy_key: Option<String>,
     pub folders: std::sync::Arc<[MailFolder]>,
     pub recovered: Option<(String, recovery::Origin)>,
@@ -369,6 +371,8 @@ pub enum MailError {
     Signature,
     #[error("Formatted mail is unavailable. The plain text is still available.")]
     Html,
+    #[error("Mail assistant unavailable. Check your model settings and try again.")]
+    Assistant,
     #[error("Cannot display this image. Use PNG or JPEG up to 4 MiB.")]
     Image,
     #[error("Exchange did not confirm the flag change. Refresh the folder.")]
@@ -441,6 +445,7 @@ impl UiText for MailError {
             Self::Search => "mail.search",
             Self::Signature => "mail.signature",
             Self::Html => "mail.html",
+            Self::Assistant => "mail.assistant",
             Self::MoveFailed => "mail.moveFailed",
             Self::InvalidDraft => "mail.invalidDraft",
             Self::SendFailed => "mail.sendFailed",
@@ -483,6 +488,7 @@ impl MailError {
             Self::Search,
             Self::Signature,
             Self::Html,
+            Self::Assistant,
             Self::MoveFailed,
             Self::InvalidDraft,
             Self::SendFailed,

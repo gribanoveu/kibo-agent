@@ -60,6 +60,16 @@ pub async fn mail_edit_folder(
 }
 
 #[tauri::command]
+pub async fn mail_assist(
+    calendar: State<'_, Arc<Calendar>>,
+    session: String,
+    request: crate::domain::pages::mail::assistant::Assist,
+) -> Result<String, UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || calendar.assist_mail(features::enabled(), &session, request)).await
+}
+
+#[tauri::command]
 pub async fn mail_inbox(
     calendar: State<'_, Arc<Calendar>>,
     request: MailRequest,

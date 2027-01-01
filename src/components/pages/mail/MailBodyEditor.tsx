@@ -2,9 +2,11 @@ import { useLayoutEffect, useRef } from "react";
 import { formatSelection, type MailFormat } from "../../../lib/pages/mailFormat";
 import { useT } from "../../../lib/ui/i18n";
 import { ExternalLink, LayoutList } from "../../icons";
+import { AssistantMenu, type Assistant } from "./MailAssistant";
 import { Switch } from "../../ui/Switch";
 
-export function MailBodyEditor({ body, markdown, update }: {
+export function MailBodyEditor({ body, markdown, update, assistant }: {
+  assistant: Assistant;
   body: string;
   markdown: boolean;
   update: (patch: { body?: string; markdown?: boolean }) => void;
@@ -35,6 +37,7 @@ export function MailBodyEditor({ body, markdown, update }: {
           {action === "bullets" ? <LayoutList size={15} /> : action === "insertLink" ? <ExternalLink size={15} />
             : <span aria-hidden className={"mail-format-" + action}>{t(`ui.mail.${action}Symbol`)}</span>}
         </button>)}
+      <AssistantMenu assistant={assistant} />
       <label>{t("ui.mail.markdown")}<Switch label={t("ui.mail.markdown")} on={markdown}
         onChange={(on) => update({ markdown: on })} /></label>
     </div>

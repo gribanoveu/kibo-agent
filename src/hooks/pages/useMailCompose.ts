@@ -92,7 +92,7 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
     return () => { generation.current++; };
   }, [session]);
 
-  async function begin(mode: Mode, message?: MailMessage, person?: Person) {
+  async function begin(mode: Mode, message?: MailMessage, person?: Person, suggestion = "") {
     if (!session || locked.current) return;
     if (draft) { show(true); return; }
     setSavedDraft(false);
@@ -112,8 +112,10 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
       setBusy(false);
     }
     const source = message ? mode === "forward" ? { forward: message.id } : { reply: message.id } : null;
-    setDraft({ mode, source, input: { to: "", cc: "", bcc: "" }, people: initialPeople(mode, message, own, person), unknownSelf: mode === "replyAll" && !own.length,
-      subject: initialSubject(mode, message), body: signature.trim() ? "\n\n" + signature.trim() : "", files: [] });
+    const next: Draft = { mode, source, input: { to: "", cc: "", bcc: "" }, people: initialPeople(mode, message, own, person), unknownSelf: mode === "replyAll" && !own.length,
+      subject: initialSubject(mode, message), body: suggestion + (signature.trim() ? "\n\n" + signature.trim() : ""), files: [] };
+    setDraft(next);
+    if (suggestion) autosave.schedule(next);
     show(true);
   }
 

@@ -6,12 +6,13 @@ import { attachmentSize } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
 import { Eye, FilePen, Plus, Send, X } from "../../icons";
 import { Modal } from "../../ui/Modal";
+import { AssistantResult, type Assistant } from "./MailAssistant";
 import { MailHtml } from "./MailHtml";
 import { MailBodyEditor } from "./MailBodyEditor";
 import { Recipients } from "./Recipients";
 import "./MailCompose.css";
 
-export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCompose> }) {
+export function MailCompose({ compose, assistant }: { compose: ReturnType<typeof useMailCompose>; assistant: Assistant }) {
   const t = useT();
   const files = useRef<HTMLInputElement>(null);
   const { draft, review, busy, update, directory } = compose;
@@ -70,7 +71,8 @@ export function MailCompose({ compose }: { compose: ReturnType<typeof useMailCom
         : <>
           <input aria-label={t("ui.mail.subject")} placeholder={t("ui.mail.subject")} value={draft.subject}
             onChange={(e) => update({ subject: e.target.value })} />
-          <MailBodyEditor body={draft.body} markdown={!!draft.markdown} update={update} />
+          <MailBodyEditor body={draft.body} markdown={!!draft.markdown} update={update} assistant={assistant} />
+          <AssistantResult assistant={assistant} />
         </>}
       {draft.files.map((file, i) => <div className="mail-address" key={i}>
         <span>{file.name}</span><small>{attachmentSize(file.size, locale())}</small>

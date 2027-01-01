@@ -262,3 +262,9 @@ export type NewMeeting = {
 export type MeetingDelivery = "personal" | "sent" | "unconfirmed";
 export const mailCreateMeeting = (request: NewMeeting) =>
   invoke<MeetingDelivery>("mail_create_meeting", { request });
+
+export type MailReadingAction = "summary" | "reply" | "replyAll" | "task" | "meeting";
+export type MailWritingAction = "correct" | "shorten" | "formal" | "friendly";
+export type MailAssistRequest = { action: MailReadingAction; id: string } | { action: MailWritingAction; text: string };
+export const mailAssist = (session: string, request: MailAssistRequest) =>
+  invoke<string>("mail_assist", { session, request });
