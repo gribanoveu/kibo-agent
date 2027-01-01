@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2027-01-01 The side panels' buttons — Overview, Terminal, the IDE layout and the ⋮ menu — moved out of the chat header into a vertical rail at the window's right edge, right of the panel they open.
 - 2027-01-01 The Analyst mode is gone: the conversation runs as the Agent, and the mode switch at the message box that chose between Agent and Analyst is no longer there. Chats and folders left in Analyst ask before a change until they are switched to Auto.
 - 2026-12-29 Meeting notes, voice input and keyboard layout correction are on for everyone and no longer have a card in the Catalog; keyboard layout correction switches to the corrected text's layout after Fix by default, its switch lives in Settings → Language, and Remember voices has a card of its own in the Catalog.
 - 2026-12-29 The tab bar stays aligned when switching between a chat and the Catalog or another page, and restores the scroll position when returning from a wider page.

@@ -699,6 +699,7 @@
   "ui.chat.nothing_to_fold": "Nothing worth folding away yet",
   "ui.chat.overview.hide": "Hide overview",
   "ui.chat.overview.show": "Show overview",
+  "ui.chat.panels": "Panels",
   "ui.chat.pictures_failed": "The pictures could not be put in the chat's folder: {reason}",
   "ui.chat.preview.failed": "This would not succeed: {reason}",
   "ui.chat.preview.removes_few": "Removes {count} files under {path}",

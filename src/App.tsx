@@ -12,6 +12,7 @@ import { PlainChat } from "./components/chat/PlainChat";
 import { StartBackdrop } from "./components/onboarding/StartBackdrop";
 import { FolderTab } from "./components/workspace/folder/FolderTab";
 import { AsidePanel } from "./components/window/AsidePanel";
+import { PaneRail } from "./components/window/PaneRail";
 import { PrototypePreview } from "./components/pages/artifacts/PrototypePreview";
 import { FileViewer } from "./components/workspace/files/FileViewer";
 import { PANES, type PaneContext } from "./components/panes";
@@ -55,7 +56,7 @@ import { useHooks } from "./hooks/config/useHooks";
 import { useSkills } from "./hooks/config/useSkills";
 import { useToolLog } from "./hooks/chat/useToolLog";
 import { errorText, t, useT } from "./lib/ui/i18n";
-import { usePanelSizes } from "./hooks/window/usePanelSizes";
+import { PANE_RAIL, usePanelSizes } from "./hooks/window/usePanelSizes";
 import { sideOf, useTheme } from "./hooks/settings/useTheme";
 import { useChatFontSize } from "./hooks/settings/useChatFontSize";
 import { useGitBranch, useWorktreeOf } from "./hooks/workspace/useGitBranch";
@@ -638,21 +639,13 @@ export default function App() {
           <ChatPanel
             // A page has the title bar to itself: the head stays in the hidden chat.
             headSlot={onPage ? null : headSlot}
-            onOpenSettings={ide ? () => openSettings() : undefined}
             chatId={agent.chatId}
             sessionKey={agent.sessionKey}
             sendRevision={agent.sendRevision}
             turn={agent.turn}
             onDecide={agent.decide}
             onAnswerQuestion={agent.answerQuestion}
-            overviewOpen={shown("overview")}
-            onToggleOverview={() => setDocks(togglePane(docks, "overview", "right"))}
-            terminalOpen={bottomShown === "terminal"}
-            onToggleTerminal={() => setDocks(toggleTerminal(docks))}
             ideLayout={ide}
-            onToggleIde={toggleIde}
-            onOpenPanel={openTab}
-            onExport={exportOpenChat}
             checklist={agent.checklist}
             onOpenProcess={openProcess}
             onOpenAgent={openAgent}
@@ -878,6 +871,8 @@ export default function App() {
           "--bottom-height": `${panels.widths.bottom}px`,
           "--viewer-width": `${panels.widths.viewer}px`,
           "--chat-width": `${panels.widths.chat}px`,
+          // A page has the window to itself: the rail is the chat's, and goes with it.
+          "--pane-rail": `${agentMode && !onPage ? PANE_RAIL : 0}px`,
         } as React.CSSProperties
       }
     >
@@ -986,6 +981,22 @@ export default function App() {
           }}
         />
 
+        {/* Before the columns in the DOM and last on screen: the buttons come
+            first in the tab order, the rail at the window's right edge. A page
+            hides the chat and its panels, so the rail goes with them. */}
+        {agentMode && !onPage && (
+          <PaneRail
+            ideLayout={ide}
+            onToggleIde={toggleIde}
+            terminalOpen={bottomShown === "terminal"}
+            onToggleTerminal={() => setDocks(toggleTerminal(docks))}
+            overviewOpen={shown("overview")}
+            onToggleOverview={() => setDocks(togglePane(docks, "overview", "right"))}
+            onOpenPanel={openTab}
+            onOpenSettings={ide ? () => openSettings() : undefined}
+            onExport={exportOpenChat}
+          />
+        )}
         <Columns
           ide={ide}
           chat={chat}

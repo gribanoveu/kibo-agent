@@ -8,7 +8,6 @@ import {
   Brain,
   Loader2,
   ChevronRight,
-  Code,
   Circle,
   CircleCheck,
   CircleDashed,
@@ -19,7 +18,6 @@ import {
   FoldVertical,
   GitBranch,
   GitPullRequest,
-  Info,
   Globe,
   ListTodo,
   NotebookPen,
@@ -31,10 +29,8 @@ import {
   Layers,
   Telescope,
   Pencil,
-  Download,
   Search,
   SearchCheck,
-  Settings,
   ShieldAlert,
   ShipWheel,
   Terminal,
@@ -54,11 +50,7 @@ import { OfferCards } from "../cards/OfferCards";
 import { presentedOf } from "../../../lib/pages/artifacts/prototype";
 import { PresentedCard, RestoredCard } from "../cards/PresentedCard";
 import { hasOpen } from "../../../lib/chat/plan";
-import { ChatMenu, type ChatMenuItem } from "../ChatMenu";
 import { DiffView } from "../../workspace/git/DiffView";
-import { PANES } from "../../panes";
-import { shortcutText } from "../../../lib/shortcuts";
-import type { AsideTab } from "../../../types";
 import { CopyAction } from "../../ui/CopyAction";
 import { ImageThumbs } from "../cards/ImageThumbs";
 import { McpQuestionCard } from "../cards/McpQuestionCard";
@@ -1024,23 +1016,10 @@ function ToolRun({
 }
 
 type Props = {
-  /** Whether Overview is showing; the header's last button shows and hides it. */
-  overviewOpen?: boolean;
-  onToggleOverview?: () => void;
-  /** Writes the conversation out as a file. One entry of the header's "…" menu. */
-  onExport?: () => void;
-  /** Whether Terminal is showing; its own header button shows and hides it. */
-  terminalOpen?: boolean;
-  onToggleTerminal?: () => void;
   /** Whether the window is laid out for documents: files left, the file in the middle, the chat right. */
   ideLayout?: boolean;
-  onToggleIde?: () => void;
-  /** Shows the side panel on one particular panel — the rest of that menu. */
-  onOpenPanel?: (tab: AsideTab) => void;
   /** Drawn at the header's left — the IDE layout's menu of chats, where there is no sidebar. */
   heading?: ReactNode;
-  /** Settings from the "…" menu, where the window has no sidebar to open them from. */
-  onOpenSettings?: () => void;
   /** The open chat: its running subagents feed the Working panel's line. */
   chatId?: string | null;
   sessionKey?: string;
@@ -1349,16 +1328,8 @@ export function Transcript({
 }
 
 export function ChatPanel({
-  overviewOpen = false,
-  onToggleOverview,
-  onExport,
-  terminalOpen = false,
-  onToggleTerminal,
   ideLayout = false,
-  onToggleIde,
-  onOpenPanel,
   heading,
-  onOpenSettings,
   chatId = null,
   sessionKey,
   sendRevision = 0,
@@ -1387,43 +1358,6 @@ export function ChatPanel({
   // running ones', and a turn at rest has none.
   const { agents: subagents } = useAgents(turn.status === "running", chatId);
 
-  // The side panels first — they are what the menu is opened for — then what
-  // can be done to the conversation itself.
-  const menu: ChatMenuItem[] = [
-    ...(onOpenPanel
-      ? PANES.filter((p) => !(onToggleTerminal && p.id === "terminal")).map(({ id, label, icon: Icon }) => ({
-          id,
-          label: t(label),
-          icon: <Icon size={14} />,
-          shortcut: shortcutText(id),
-          onSelect: () => onOpenPanel(id),
-        }))
-      : []),
-    ...(onOpenSettings
-      ? [
-          {
-            id: "settings",
-            label: t("ui.settings.title"),
-            icon: <Settings size={14} />,
-            shortcut: shortcutText("settings"),
-            divided: Boolean(onOpenPanel),
-            onSelect: onOpenSettings,
-          },
-        ]
-      : []),
-    ...(onExport
-      ? [
-          {
-            id: "export",
-            label: t("ui.chat.export"),
-            icon: <Download size={14} />,
-            divided: Boolean(onOpenPanel) && !onOpenSettings,
-            onSelect: onExport,
-          },
-        ]
-      : []),
-  ];
-
   const head = (
     <header className="chat-head" onMouseDown={headSlot ? dragOrMaximize : undefined}>
       <div className="head-left">{heading}</div>
@@ -1436,43 +1370,6 @@ export function ChatPanel({
               max: turn.retrying.maxAttempts,
             })}
           </span>
-        )}
-        {menu.length > 0 && <ChatMenu items={menu} tour="panes" />}
-        {onToggleIde && (
-          <button
-            type="button"
-            className={`iconbtn aside-button${ideLayout ? " on" : ""}`}
-            title={`${ideLayout ? t("ui.chat.layout.leave_ide") : t("ui.chat.layout.enter_ide")} (${shortcutText("ideLayout")})`}
-            aria-pressed={ideLayout}
-            data-tour="ide"
-            onClick={onToggleIde}
-          >
-            <Code size={15} />
-          </button>
-        )}
-        {onToggleTerminal && (
-          <button
-            type="button"
-            className={`iconbtn aside-button${terminalOpen ? " on" : ""}`}
-            title={`${terminalOpen ? t("ui.chat.terminal.hide") : t("ui.chat.terminal.show")} (${shortcutText("terminal")})`}
-            aria-pressed={terminalOpen}
-            data-tour="terminal"
-            onClick={onToggleTerminal}
-          >
-            <TerminalSquare size={15} />
-          </button>
-        )}
-        {onToggleOverview && (
-          <button
-            type="button"
-            className={`iconbtn aside-button${overviewOpen ? " on" : ""}`}
-            title={`${overviewOpen ? t("ui.chat.overview.hide") : t("ui.chat.overview.show")} (${shortcutText("overview")})`}
-            aria-pressed={overviewOpen}
-            data-tour="overview"
-            onClick={onToggleOverview}
-          >
-            <Info size={15} />
-          </button>
         )}
       </div>
     </header>

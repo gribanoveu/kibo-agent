@@ -99,7 +99,7 @@ export type PaneDef = {
   label: MessageKey;
   icon: Icon;
   dock: Dock;
-  /** Drawn without the dock's heading and close button: its own button in the chat header names it and closes it. */
+  /** Drawn without the dock's heading and close button: its own button on the rail names it and closes it. */
   headless?: boolean;
   Component: (ctx: PaneContext) => ReactNode;
 };

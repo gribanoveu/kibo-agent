@@ -40,16 +40,6 @@
   align-items: center;
   gap: 2px;
 }
-.aside-button {
-  width: var(--control-sm);
-  height: var(--control-sm);
-  border-radius: var(--radius-sm);
-}
-/* An open pane: a faint fill, one step off the header, not the full active one. */
-.aside-button.on {
-  color: var(--text);
-  background: var(--bg-panel-soft);
-}
 .head-time {
   margin-right: 6px;
   font-size: var(--fs-xs);

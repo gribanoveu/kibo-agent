@@ -33,6 +33,8 @@
   min-height: 0;
   animation: aside-in 0.18s ease-out;
   background: var(--bg-box);
+  /* The hairline under the title bar, as the rail beside it has. */
+  border-top: var(--gutter) solid var(--border-soft);
 }
 /* As tall as it was dragged — but never the whole chat, which stays
    readable. */

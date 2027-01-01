@@ -9,10 +9,10 @@
   z-index: 7;
 }
 .window.ide .main > .page-sheet {
-  width: min(760px, max(100%, 100vw - var(--aside-width, 300px) - 2 * var(--gutter)));
+  width: min(760px, max(100%, 100vw - var(--aside-width, 300px) - 2 * var(--gutter) - var(--pane-rail, 0px)));
 }
 .window.ide.aside-hidden .main > .page-sheet {
-  width: min(760px, 100vw - 2 * var(--gutter));
+  width: min(760px, 100vw - 2 * var(--gutter) - var(--pane-rail, 0px));
 }
 /* The glass mask only covers the chat, not the editor behind the sheet. */
 [data-glass] .window.ide .main > .page-sheet {

@@ -52,7 +52,7 @@ export function useDocks({
   const ide = agentMode && ideLayout;
   const [compact, setCompact] = useStoredState("kibo-projects-compact", false, isBoolean);
   const [historyOpen, setHistoryOpen] = useState(false);
-  // Hidden until the chat header's button asks for it.
+  // Hidden until its button on the rail asks for it.
   const [asideHidden, setAsideHidden] = useStoredState("atlas-aside-hidden", true, isBoolean);
   const [tab, setTab] = useStoredState<AsideTab>("atlas-aside-tab", "changes", isPaneIn(panes, "right"));
   // Older layouts stored the plan as the selected column pane.
@@ -67,7 +67,9 @@ export function useDocks({
   const [bottomTab, setBottomTab] = useStoredState<AsideTab | null>("atlas-bottom-tab", null, isBottomTab);
   // Keep the dock while compact navigation fits beside it.
   const frame = nativeFrame || windowsFrame ? 0 : 2;
-  const dockFits = useMediaQuery(`(min-width: ${roomFor({ rail: true, viewer: viewerOpen, dock: true, frame, ide })}px)`);
+  // The rail is the chat's: a page hides the chat and it with it.
+  const paneRail = agentMode && !page;
+  const dockFits = useMediaQuery(`(min-width: ${roomFor({ rail: true, viewer: viewerOpen, dock: true, frame, ide, paneRail })}px)`);
   // What the column shows: what was opened, while it fits — beside an Agent
   // chat, or beside a page that keeps it.
   const docked = page ? page.dock : agentMode;
@@ -78,7 +80,7 @@ export function useDocks({
   // The sheet overlays only the chat and never takes the column's slot.
   const planSheet = agentMode && !page && planOpen;
   const dockShown = !topHidden;
-  const sidebarFits = useMediaQuery(`(min-width: ${roomFor({ rail: false, viewer: viewerOpen, dock: dockShown, frame, ide })}px)`);
+  const sidebarFits = useMediaQuery(`(min-width: ${roomFor({ rail: false, viewer: viewerOpen, dock: dockShown, frame, ide, paneRail })}px)`);
   // On screen in either dock: what decides whether a pane's data is read.
   const shown = (pane: AsideTab) => pane === "plan" ? planSheet : (tab === pane && !topHidden) || bottomShown === pane;
 

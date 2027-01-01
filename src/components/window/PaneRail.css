@@ -1,0 +1,30 @@
+/* The window's right edge: the buttons that open the side panes, stacked as
+   an editor's activity bar, right of the pane they open. Its width is
+   `PANE_RAIL` in usePanelSizes.ts, set on the window as `--pane-rail`. */
+.pane-rail {
+  flex: none;
+  width: var(--pane-rail, 44px);
+  /* Last in the flex row however early it stands in the DOM: its buttons come
+     before the chat in the tab order. */
+  order: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 0;
+  background: var(--bg-box);
+  border-left: var(--gutter) solid var(--border-soft);
+  border-top: var(--gutter) solid var(--border-soft);
+  /* Over the hairline under the title bar, the border its own. */
+  margin-top: calc(-1 * var(--gutter));
+}
+.pane-rail .iconbtn {
+  width: var(--control);
+  height: var(--control);
+  border-radius: var(--radius-sm);
+}
+/* An open pane: a faint fill, one step off the rail, not the full active one. */
+.pane-rail .iconbtn.on {
+  color: var(--text);
+  background: var(--bg-panel-soft);
+}

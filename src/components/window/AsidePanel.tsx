@@ -6,7 +6,7 @@ import "./AsidePanel.css";
 import { t, useT } from "../../lib/ui/i18n";
 
 type Props = {
-  /** Which pane is showing. It is picked from the chat header's "⋮". */
+  /** Which pane is showing. It is picked from the rail's "⋮", or its own button there. */
   tab: AsideTab;
   dock: Dock;
   /** What the panes are drawn from; `active` is whether this dock is on screen. */
@@ -15,7 +15,7 @@ type Props = {
 };
 
 /** One dock of the window: a heading naming its pane, and the pane — only the
-    pane, for one the chat header has its own button for. */
+    pane, for one the rail has its own button for. */
 export function AsidePanel({ tab, dock, ctx, onClose }: Props) {
   useT();
   const pane = PANES.find((p) => p.id === tab);

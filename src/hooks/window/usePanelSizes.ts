@@ -9,8 +9,9 @@ const zeros = (): Record<PanelKey, number> => ({ sidebar: 0, aside: 0, bottom: 0
 // and each is what the panel's widest row needs on one line.
 export const PANEL_LIMITS: Record<PanelKey, { min: number; max: number; initial: number; rail?: number }> = {
   // `rail` is the collapsed width. The side panel has none: it is hidden from
-  // the chat header, never by dragging. The minimum is the chat menu's 190px
-  // plus a fifth of it: the menu opens beside the panel, it never outgrows it.
+  // the rail's buttons, never by dragging. The minimum is the chat menu's
+  // 190px plus a fifth of it: the menu opens beside the panel, it never
+  // outgrows it.
   sidebar: { min: 228, max: 420, initial: 248, rail: 58 },
   // Changes' "Generate description" and "Commit" side by side: 246.
   aside: { min: 260, max: 560, initial: 300 },
@@ -28,6 +29,8 @@ export const PANEL_LIMITS: Record<PanelKey, { min: number; max: number; initial:
 
 /** The chat's minimum (`.main` in App.css): it never gives up width to the panels beside it. */
 export const CHAT_MIN = PANEL_LIMITS.chat.min;
+/** The panes' rail at the window's right edge (`.pane-rail` in PaneRail.css). */
+export const PANE_RAIL = 44;
 /** Each resize handle occupies the hairline between panels (PanelResizeHandle.css). */
 const GAP = 1;
 
@@ -36,16 +39,18 @@ const GAP = 1;
  * minimums: the sidebar (or its rail), the chat, and the file viewer and the
  * column right of it when they are open. `frame` is the window's own border,
  * both sides — none where the OS draws it. The IDE layout has no sidebar, nor
- * a gap after it. The history dialog overlays the chat in both layouts.
+ * a gap after it. `paneRail` is the Agent window's rail at the right edge; the
+ * history dialog overlays the chat in both layouts.
  */
-export function roomFor({ rail, viewer, dock, frame, ide = false }: { rail: boolean; viewer: boolean; dock: boolean; frame: number; ide?: boolean }) {
+export function roomFor({ rail, viewer, dock, frame, ide = false, paneRail = false }: { rail: boolean; viewer: boolean; dock: boolean; frame: number; ide?: boolean; paneRail?: boolean }) {
   const sidebar = ide ? 0 : rail ? (PANEL_LIMITS.sidebar.rail ?? 0) : PANEL_LIMITS.sidebar.min;
   return (
     frame +
     sidebar +
     CHAT_MIN +
     (viewer ? GAP + PANEL_LIMITS.viewer.min : 0) +
-    (dock ? GAP + PANEL_LIMITS.aside.min : 0)
+    (dock ? GAP + PANEL_LIMITS.aside.min : 0) +
+    (paneRail ? PANE_RAIL : 0)
   );
 }
 
