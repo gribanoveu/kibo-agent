@@ -21,7 +21,7 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--text-faint);
+  color: var(--text-dim);
   font-family: inherit;
   font-size: var(--fs-sm);
   cursor: pointer;

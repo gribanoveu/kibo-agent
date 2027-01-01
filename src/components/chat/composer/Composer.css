@@ -40,7 +40,7 @@
 .composer .composer-ghost {
   position: absolute;
   inset: 0;
-  padding: 5px 0;
+  padding: 10px 0;
   pointer-events: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -58,7 +58,7 @@
   width: 100%;
   min-height: 30px;
   max-height: 120px;
-  padding: 5px 0;
+  padding: 10px 0;
   overflow-y: hidden;
   resize: none;
   background: none;
@@ -156,11 +156,12 @@
   padding: 0 4px;
   min-width: 0;
 }
-/* Outside the card, above it (a new chat): a plain line of its own, aligned
-   to the card's side margins, with only a small gap down to the box. */
-.composer-strip.above {
-  margin: 0 14px 6px;
-  padding: 0 4px;
+/* A new chat's card keeps it as the top row of its own, inside the border:
+   drawn edge to edge, with a hairline between it and the field below. */
+.composer > .composer-strip {
+  margin: -8px -8px 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-soft);
 }
 .composer-strip > .folder-tab {
   flex: 1 1 200px;
@@ -353,5 +354,10 @@
   }
   .composer-strip {
     margin: 6px 8px 10px;
+  }
+  /* The card's own top row follows its padding, which is 6px here (above). */
+  .composer > .composer-strip {
+    margin: -6px -6px 6px;
+    padding: 6px 8px;
   }
 }

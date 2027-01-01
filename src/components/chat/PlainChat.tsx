@@ -208,7 +208,7 @@ export function PlainChat({
     // More than one line: the text takes the box's whole width and the buttons
     // a row under it (`.tall`). Back beside them only when it fits one line
     // there too, or the switch would flip with every measure (Composer.tsx).
-    const oneLine = (parseFloat(style.lineHeight) || 22) + 12; // 5px padding ×2, a fraction of slack
+    const oneLine = (parseFloat(style.lineHeight) || 22) + 22; // 10px padding ×2, a fraction of slack
     const bar = el.closest(".plain-composer-bar");
     if (el.scrollHeight > oneLine) {
       tallNow.current = true;
@@ -305,10 +305,10 @@ export function PlainChat({
     </div>
   );
 
-  // A new chat keeps the settings outside the card, on a line of their own
-  // above it; a chat under way keeps them under the card (Composer.tsx).
+  // A new chat keeps the settings as the card's own top row, inside its
+  // border; a chat under way keeps them under the card (Composer.tsx).
   const tabStrip = (
-    <div className={`plain-tab${empty ? " above" : ""}`}>
+    <div className="plain-tab">
       {!empty && rolesRow}
       {chat.role === "kubernetes" && (
         <KubePanel pin={chat.kube} onPin={chat.setPin} kube={kube} onSetUpKube={onSetUpKube} />
@@ -376,8 +376,8 @@ export function PlainChat({
         {correction.suggestion && (
           <LayoutCorrectionHint corrected={correction.suggestion.corrected} onApply={correction.apply} />
         )}
-        {empty && tabStrip}
         <section className={`plain-composer${attachments.dragging ? " dropping" : ""}`}>
+          {empty && tabStrip}
           {attachments.dragging && (
             <div className="plain-drop" aria-hidden="true">
               {t("ui.composer.drop")}

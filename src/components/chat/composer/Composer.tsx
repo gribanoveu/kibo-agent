@@ -239,7 +239,7 @@ export function Composer({
     // than in a column beside the buttons. Back beside them only when it fits
     // one line there too: at the full width it may fit while beside them it
     // wraps, and the switch would flip with every measure.
-    const oneLine = (parseFloat(style.lineHeight) || 22) + 12; // 5px padding ×2, a fraction of slack
+    const oneLine = (parseFloat(style.lineHeight) || 22) + 22; // 10px padding ×2, a fraction of slack
     const bar = el.closest(".composer-bar");
     if (el.scrollHeight > oneLine) {
       tallNow.current = true;
@@ -447,11 +447,15 @@ export function Composer({
     return text ? `${text} · ${said}` : `${said[0].toUpperCase()}${said.slice(1)}`;
   };
 
-  // A new chat keeps the folder and the settings outside the card, on a line
-  // of their own above it; a chat under way keeps them under the card, where
-  // the thread above has already claimed its height.
+  // Nothing typed and no picture on its way: there is nothing to send, and the
+  // button says so instead of glowing over an empty field.
+  const blank = !text.trim() && attachments.images.length === 0 && attachments.preparing === 0;
+
+  // A new chat keeps the folder and the settings as the card's own top row,
+  // inside its border; a chat under way keeps them under the card, where the
+  // thread above has already claimed its height.
   const strip = (
-    <div className={`composer-strip${!stacked ? " above" : ""}`}>
+    <div className="composer-strip">
       {tab}
       <ComposerSettings
         models={models}
@@ -481,8 +485,8 @@ export function Composer({
         </ul>
       )}
       {correction.suggestion && <LayoutCorrectionHint corrected={correction.suggestion.corrected} onApply={correction.apply} />}
-      {!stacked && strip}
       <section className={`composer${attachments.dragging ? " dropping" : ""}`} ref={box}>
+        {!stacked && strip}
         {attachments.dragging && (
           <div className="composer-drop" aria-hidden="true">
             {t("ui.composer.drop")}
@@ -616,7 +620,7 @@ export function Composer({
               className="send"
               type="button"
               title={blocked ? t("ui.composer.blocked") : t("ui.composer.send")}
-              disabled={blocked}
+              disabled={blocked || blank}
               onClick={send}
             >
               <SendHorizontal size={16} />

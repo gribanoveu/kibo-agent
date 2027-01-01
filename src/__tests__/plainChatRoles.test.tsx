@@ -102,7 +102,7 @@ describe("the role chips under Chat mode's card", () => {
     const row = wrap.querySelector(".plain-roles")!;
     expect(row.parentElement).toBe(wrap);
     expect(wrap.querySelector(".plain-tab")!.contains(row)).toBe(false);
-    expect([...wrap.children].indexOf(row)).toBeGreaterThan([...wrap.children].indexOf(wrap.querySelector(".plain-tab")!));
+    expect([...wrap.children].indexOf(row)).toBeGreaterThan([...wrap.children].indexOf(wrap.querySelector(".plain-composer")!));
   });
 
   /// A chat under way: its one chip is on the strip beside the model, where

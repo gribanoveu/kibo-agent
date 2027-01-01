@@ -156,10 +156,13 @@
   color: var(--text-faint);
 }
 
-/* Outside the card, above it (a new chat), as the agent's strip (Composer.css). */
-.plain-tab.above {
-  margin: 0 14px 6px;
-  padding: 0 4px;
+/* A new chat's card keeps it as the top row of its own, inside the border:
+   drawn edge to edge, with a hairline between it and the field below, as the
+   agent's (Composer.css). */
+.plain-composer > .plain-tab {
+  margin: -8px -8px 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-soft);
 }
 
 /* Laid out as the agent's box: one line that grows, the buttons on its last row. */
@@ -183,7 +186,7 @@
   min-width: 0;
   min-height: 30px;
   max-height: 160px;
-  padding: 5px 0;
+  padding: 10px 0;
   overflow-y: hidden;
   resize: none;
   background: none;
@@ -390,5 +393,10 @@
   }
   .plain-tab {
     margin: 6px 8px 10px;
+  }
+  /* The card's own top row follows its padding, which is 6px here (above). */
+  .plain-composer > .plain-tab {
+    margin: -6px -6px 6px;
+    padding: 6px 8px;
   }
 }

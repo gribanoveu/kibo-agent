@@ -370,17 +370,15 @@ describe("the folder and settings line", () => {
       />,
     );
 
-  test("a chat under way keeps it under the box; a new chat keeps it outside, above", () => {
+  test("a chat under way keeps it under the box; a new chat keeps it inside, at the top", () => {
     const started = line(true);
     let strip = document.querySelector(".composer-strip")!;
-    expect(strip.className).not.toContain("above");
     expect(strip.previousElementSibling?.className).toBe("composer");
     started.unmount();
     line(false);
     strip = document.querySelector(".composer-strip")!;
-    expect(strip.className).toContain("above");
-    expect(strip.parentElement?.className).toBe("composer-wrap");
-    expect(strip.nextElementSibling?.className).toBe("composer");
+    expect(strip.parentElement?.className).toBe("composer");
+    expect(strip.previousElementSibling).toBeNull();
   });
 
   test("holds the folder and the settings, in that order", () => {
@@ -1517,5 +1515,17 @@ describe("what the empty box asks for", () => {
   test("a running turn says how to add to it, start screen or not", () => {
     box({ placeholder: "Ask anything, or describe a task…", running: true });
     expect(screen.getByRole("textbox").getAttribute("placeholder")).toMatch(/^Add something — /);
+  });
+
+  /// Nothing typed, no picture on its way: the send button is dimmed rather
+  /// than glowing over an empty field, and wakes as soon as there is something.
+  test("the send button is dimmed until there is something to send", () => {
+    box();
+    const send = document.querySelector(".send") as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "hi" } });
+    expect(send.disabled).toBe(false);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "   " } });
+    expect(send.disabled).toBe(true);
   });
 });
