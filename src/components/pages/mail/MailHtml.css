@@ -1,14 +1,35 @@
-.mail-html { margin-top: 20px; font-size: var(--fs-md); line-height: 1.6; overflow-x: auto; overflow-wrap: break-word; }
+.mail-html { margin-top: 20px; font-size: var(--fs-md); line-height: normal; overflow-x: auto; overflow-wrap: break-word; }
 .mail-html :is(h1,h2,h3,h4,h5,h6) { font-size: var(--fs-lg); margin: 1em 0 0.4em; }
 .mail-html p { margin: 0.5em 0; }
 .mail-html :is(ul,ol) { padding-inline-start: 1.6em; }
 .mail-html blockquote { margin: 0.6em 0; padding-inline-start: 1em; border-inline-start: 2px solid var(--border); color: var(--text-dim); }
 /* Email builds its layout from tables whose cells carry no borders of their own.
-   Only a table with header cells reads as data, and gets the frame. */
-.mail-html table { border-collapse: collapse; max-width: 100%; }
-.mail-html table:has(th) :is(td,th) { border: 1px solid var(--border); padding: 5px 9px; }
+   Only a table whose own rows carry header cells reads as data, and gets the
+   frame — a table that merely wraps one must not frame what lies inside it.
+   Tables keep their sender's border model: collapsing one would also drop the
+   padding of the table box itself (a mail footer is padded that way). */
+.mail-html table { max-width: 100%; }
+.mail-html table:has(> :is(thead, tbody, tfoot) > tr > th, > tr > th) {
+  border-collapse: collapse;
+}
+.mail-html table:has(> :is(thead, tbody, tfoot) > tr > th, > tr > th) > :is(thead, tbody, tfoot) > tr > :is(td, th),
+.mail-html table:has(> :is(thead, tbody, tfoot) > tr > th, > tr > th) > tr > :is(td, th) {
+  border: 1px solid var(--border); padding: 5px 9px;
+}
 .mail-html th { background: var(--bg-panel-soft); }
 .mail-html pre { white-space: pre-wrap; }
+/* A link of the letter opens in the browser; the letter's own colour may win. */
+.mail-html a { color: var(--accent); }
 .mail-html img { max-width: 100%; height: auto; }
 .mail-html .btn { max-width: 100%; white-space: normal; font-size: var(--fs-sm); }
-.mail-image-alt { color: var(--text-dim); font-size: var(--fs-sm); }
+.mail-image-alt { color: var(--text-dim); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* A picture that never loads: an icon where it stood, inside a box of its own
+   size when the letter gave one — an avatar row stays a row. */
+.mail-image-missing {
+  display: inline-flex; align-items: center; justify-content: center;
+  vertical-align: middle; color: var(--text-dim);
+}
+.mail-html .mail-image-box {
+  box-sizing: border-box; max-width: 100%;
+  background: var(--bg-panel-soft); border: 1px dashed var(--border); border-radius: 3px;
+}

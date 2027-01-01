@@ -29,7 +29,9 @@ let replyFailure = "";
 let serverDraft = false;
 let localDraft: LocalDraft | null = null;
 const requests: MailRequest[] = [];
+const opened: string[] = [];
 let fail = false;
+let htmlGate: Promise<void> | undefined;
 let badge: number | null = null;
 type MailEvent = { payload: { changed: boolean; notify: boolean } };
 const mailListeners = new Set<(event: MailEvent) => void>();
@@ -54,6 +56,10 @@ const snapshot: InboxSnapshot = {
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest; settings: MailSettings }) => {
+    if (name === "plugin:opener|open_url") {
+      opened.push((args as unknown as { url: string }).url);
+      return null;
+    }
     if (name === "mail_edit_folder") {
       const request = args as unknown as { session: string; edit: FolderEdit };
       folderEdits.push(request);
@@ -128,6 +134,7 @@ mock.module("@tauri-apps/api/core", () => ({
     }
     if (req.kind === "html") {
       if (fail || !htmlAvailable) throw { code: "mail.html" };
+      if (htmlGate) await htmlGate;
       if (req.id === "2" || wrongHtml) return { ...snapshot, session: req.session, removed: [],
         messages: [{ id: req.id, subject: req.id === "2" ? "Invoice" : "Planning", attachments: [] }],
         html: "<p>EUR</p>" };
@@ -219,6 +226,7 @@ afterEach(async () => {
   branched = false;
   threaded = false;
   htmlAvailable = false;
+  htmlGate = undefined;
   wrongHtml = false;
   reads = 0;
   cacheReads = 0;
@@ -261,7 +269,7 @@ test("inbox search is local and plain text stays inert when opened", async () =>
   fireEvent.click(screen.getByRole("tab", { name: "Unread" }));
   expect(screen.queryByText("Invoice")).toBeNull();
   fireEvent.click(screen.getByText("Planning"));
-  expect(screen.getByRole("complementary").textContent).toContain("<img");
+  await waitFor(() => expect(screen.getByRole("complementary").textContent).toContain("<img"));
   expect(document.querySelector("img")).toBeNull();
   expect(screen.getByText(/only the beginning/i)).toBeTruthy();
   expect(screen.getByLabelText("Unread message")).toBeTruthy();
@@ -618,6 +626,8 @@ test("matching the message body tolerates HTML markup and link destinations, but
   expect(matchesPreview("Добрый день!\r\nОтчёт <https://example.org> Готов", tree)).toBe(true);
   expect(matchesPreview("Добрый день! Отч", tree)).toBe(true);
   expect(matchesPreview("Отчёт готов", tree)).toBe(false);
+  const withBox = mailHtml('<p>Report</p><img src="https://x/a.png" alt="Jenkins Git Pr User marked the pull request as APPROVED" width="20" height="20">')!;
+  expect(matchesPreview("Report [Jenkins Git Pr User marked the pull request as APPROVED]", withBox)).toBe(true);
   const { matchesMailFetch } = await import("../lib/pages/mail");
   const row = snapshot.messages[0];
   expect(matchesMailFetch(row, { id: row.id })).toBe(true);
@@ -740,7 +750,9 @@ test("formatted mail preserves tables, strips active content and loads only a se
   await screen.findByText("Report");
   expect(screen.getByText("team").tagName).toBe("B");
   const content = document.querySelector(".mail-html")!;
-  expect(content.querySelector("script,iframe,style,svg image,img,a,[style],[class=modal],[onclick],[srcset],#bad")).toBeNull();
+  expect(content.querySelector("script,iframe,svg image,img,a,[class=modal],[onclick],[srcset],#bad")).toBeNull();
+  expect(content.querySelector("style")).toBeNull();
+  expect((content.querySelector("p") as HTMLElement).style.color).toBe("red");
   expect(content.querySelectorAll("svg").length).toBe(content.querySelectorAll("button svg").length);
   expect(content.querySelector("td")?.textContent).toBe("Report");
   expect(requests.some((r) => r.kind === "inline")).toBe(false);
@@ -752,6 +764,46 @@ test("formatted mail preserves tables, strips active content and loads only a se
   expect(document.querySelector("img")).toBeNull();
   expect(screen.getByRole("complementary").textContent).toContain("<img");
   expect(screen.getByLabelText("Unread message")).toBeTruthy();
+});
+
+test("a click opens a message behind a spinner and plain text takes over after five seconds", async () => {
+  connected = true;
+  htmlAvailable = true;
+  const start = window.setTimeout;
+  const cancel = window.clearTimeout;
+  const clock = new Map<number, () => void>();
+  let next = -1;
+  window.setTimeout = ((fn, ms, ...args) => {
+    if (ms !== 5000) return start.call(window, fn, ms, ...args);
+    clock.set(--next, fn);
+    return next;
+  }) as typeof window.setTimeout;
+  window.clearTimeout = (id) => {
+    if (id !== undefined && clock.delete(id)) return;
+    cancel.call(window, id);
+  };
+  let release: () => void = () => {};
+  htmlGate = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    render(<MailPage openPage={() => {}} />);
+    await screen.findByText("Planning");
+    fireEvent.click(screen.getByText("Planning"));
+    expect(screen.getByRole("status").getAttribute("aria-label")).toBe("Loading message…");
+    expect(document.querySelector(".mail-text")).toBeNull();
+    await waitFor(() => expect(clock.size).toBe(1));
+    await act(async () => { for (const tick of clock.values()) tick(); });
+    await waitFor(() => expect(document.querySelector(".mail-text")?.textContent).toContain("<img"));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(document.querySelector(".mail-html")).toBeNull();
+    release();
+    htmlGate = undefined;
+    await screen.findByText("Report");
+    expect(document.querySelector(".mail-text")).toBeNull();
+  } finally {
+    window.setTimeout = start;
+    window.clearTimeout = cancel;
+    htmlGate = undefined;
+  }
 });
 
 test("a fork keeps each reply with its descendants and links to the direct parent", async () => {
@@ -844,6 +896,10 @@ test("plain text history respects CRLF and leaves incomplete or unrelated header
   expect(textSections(ordinary)).toEqual([ordinary]);
   const tree = mailHtml("<hr>From: London<br>To: Paris<pre>From: A<br>Sent: B<br>To: C</pre>")!;
   expect(htmlSections(tree)).toEqual([tree]);
+  const styled = mailHtml("<p>Ответ</p><style>.note{color:red}</style>От: Анна<br>Отправлено: вчера<br>Кому: Иван")!;
+  const parts = htmlSections(styled);
+  expect(parts).toHaveLength(2);
+  expect(JSON.stringify(parts[1])).toContain("От: Анна");
 });
 
 test("empty, active-only and over-complex formatted bodies fall back to text", async () => {
@@ -851,26 +907,108 @@ test("empty, active-only and over-complex formatted bodies fall back to text", a
   expect(mailHtml('<div><script>alert(1)</script><img src="https://invalid.test/a"></div>')).toBeNull();
   expect(mailHtml("<div>".repeat(100) + "deep")).toBeNull();
   expect(mailHtml("x".repeat(1_048_577))).toBeNull();
-  expect(mailHtml('<a href="https://example.org">Read</a>')).toEqual(["Read", " (https://example.org)"]);
+  expect(mailHtml('<a href="https://example.org">Read</a>')).toEqual([
+    { tag: "a", children: ["Read"], attrs: { href: "https://example.org" } }]);
+  expect(mailHtml('<a href="javascript:alert(1)">Read</a>')).toEqual(["Read"]);
+  expect(mailHtml('<img src="https://x/logo.png" alt="Corporate Wowtax" width="48" height="48">')).toEqual([{ missing: "Corporate Wowtax", width: 48, height: 48 }]);
+  expect(mailHtml('<img src="https://x/a.png" alt="Jenkins Git Pr User marked the pull request as APPROVED" width="20" height="20">')).toEqual([
+    { missing: "Jenkins Git Pr User marked the pull request as APPROVED", width: 20, height: 20 }]);
+  expect(mailHtml('<img src="https://x/i.png" width="20" height="20">')).toEqual([{ missing: "", width: 20, height: 20 }]);
+  expect(mailHtml('<img src="https://x/t.png">')).toBeNull();
+});
+
+test("a link of a letter opens outside the window and a remote image keeps its size as a box", async () => {
+  const { mailHtml } = await import("../lib/pages/mailHtml");
+  const { MailHtml } = await import("../components/pages/mail/MailHtml");
+  const tree = mailHtml('<p><a href="https://example.org/pr/1">View pull request</a></p>'
+    + '<img src="https://x/a.png" alt="Jenkins Git Pr User marked the pull request as APPROVED" width="20" height="20">')!;
+  const { container } = render(<MailHtml tree={tree} />);
+  const link = container.querySelector("a")!;
+  expect(link.textContent).toBe("View pull request");
+  expect(link.getAttribute("href")).toBe("https://example.org/pr/1");
+  expect(link.getAttribute("title")).toBe("https://example.org/pr/1");
+  fireEvent.click(link);
+  await waitFor(() => expect(opened).toContain("https://example.org/pr/1"));
+  const box = container.querySelector(".mail-image-box")!;
+  expect(box.textContent).toBe("");
+  expect(box.getAttribute("title")).toBe("Jenkins Git Pr User marked the pull request as APPROVED");
+  expect(box.querySelector("svg")).toBeTruthy();
+  expect((box as HTMLElement).style.width).toBe("20px");
+});
+
+test("a picture too small for an icon keeps its box alone", async () => {
+  const { mailHtml } = await import("../lib/pages/mailHtml");
+  const { MailHtml } = await import("../components/pages/mail/MailHtml");
+  const tree = mailHtml('<img src="https://x/pixel.png" alt="tracker" width="1" height="1">')!;
+  const { container } = render(<MailHtml tree={tree} />);
+  const box = container.querySelector(".mail-image-box")!;
+  expect(box).toBeTruthy();
+  expect(box.querySelector("svg")).toBeNull();
 });
 
 test("table layout attributes survive while styles and unknown values are dropped", async () => {
   const { mailHtml } = await import("../lib/pages/mailHtml");
   const { MailHtml } = await import("../components/pages/mail/MailHtml");
-  const tree = mailHtml('<table width="600" cellpadding="0" cellspacing="0" bgcolor="url(x)" style="width:600px">'
+  const tree = mailHtml('<table width="600" height="30" cellpadding="0" cellspacing="0" bgcolor="url(x)" style="width:600px; position: fixed">'
     + '<tr><td width="40" colspan="2" valign="middle" onclick="x()">Corporate</td></tr></table>')!;
   const { container } = render(<MailHtml tree={tree} />);
   const table = container.querySelector("table")!;
   expect(table.getAttribute("width")).toBe("600");
+  expect(table.getAttribute("height")).toBe("30");
   expect(table.getAttribute("cellpadding")).toBe("0");
   expect(table.getAttribute("cellspacing")).toBe("0");
   expect(table.getAttribute("bgcolor")).toBeNull();
-  expect(table.getAttribute("style")).toBeNull();
+  expect(table.style.width).toBe("600px");
+  expect(table.style.position).toBe("");
   const cell = container.querySelector("td")!;
   expect(cell.getAttribute("width")).toBe("40");
   expect(cell.getAttribute("colspan")).toBe("2");
   expect(cell.getAttribute("valign")).toBe("middle");
   expect(cell.getAttribute("onclick")).toBeNull();
+});
+
+test("mail CSS keeps the letter's own look and refuses what reaches past it", async () => {
+  const { sanitizeStylesheet, sanitizeStyle, styleObject } = await import("../lib/pages/mailCss");
+  const sheet = sanitizeStylesheet(`
+    body { color: red; background: url(https://track.example/x.png) }
+    .card { position: fixed; inset: 0; z-index: 9999; padding: 8px; font: 14px Arial }
+    .bad::before { content: "x" }
+    .escape { background: \\75 rl(https://evil.example/a.png) }
+    .look { color: var(--accent) }
+    .old { width: expression(alert(1)) }
+    .hack { color: red !ie }
+    :root { color: red }
+    @import url(https://evil.example/x.css);
+    @font-face { font-family: x; src: url(https://evil.example/f.woff) }
+    @keyframes fade { from { opacity: 0 } }
+    @media (max-width: 600px) { .card { width: 100% } }
+  `);
+  expect(sheet).toContain(".mail-html body{color:red}");
+  expect(sheet).toContain(".mail-html .x-card{padding:8px;font:14px Arial}");
+  expect(sheet).toContain("@media (max-width:600px){.mail-html .x-card{width:100%}}");
+  for (const refused of ["url(", "var(", "expression", "@import", "@font-face", "@keyframes", "position", "z-index", "content", ":root", ".bad", ".escape", ".look", ".old", ".hack"]) {
+    expect(sheet).not.toContain(refused);
+  }
+  expect(sanitizeStyle("color: red; position: fixed; background: url(//evil); font-size: 14px")).toBe("color:red;font-size:14px");
+  expect(sanitizeStyle("color: red !ie")).toBe("");
+  expect(styleObject("color: red; background-color: #fff; -webkit-transform: none; z-index: 2")).toEqual({ color: "red", backgroundColor: "#fff" });
+  expect(styleObject("position: fixed; background: url(//evil)")).toBeUndefined();
+});
+
+test("a letter's stylesheet is scoped to the letter and its classes are renamed", async () => {
+  const { mailHtml } = await import("../lib/pages/mailHtml");
+  const { MailHtml } = await import("../components/pages/mail/MailHtml");
+  const tree = mailHtml('<html><head><style>body{background:url(//evil/x)} .note{color:red;position:fixed}</style></head>'
+    + '<body><p class="note btn" style="font-size:14px; z-index:9">Hi</p></body></html>')!;
+  const { container } = render(<MailHtml tree={tree} />);
+  const style = container.querySelector("style")!;
+  expect(style.textContent).toContain(".mail-html .x-note{color:red}");
+  expect(style.textContent).not.toContain("url(");
+  expect(style.textContent).not.toContain("position");
+  const note = container.querySelector("p")!;
+  expect(note.getAttribute("class")).toBe("x-note x-btn");
+  expect(note.style.fontSize).toBe("14px");
+  expect(note.style.zIndex).toBe("");
 });
 
 test("reading inbox mail with the model is opt-in and requires saving", async () => {

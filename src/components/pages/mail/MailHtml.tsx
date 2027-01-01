@@ -1,6 +1,8 @@
-import { createElement, useMemo, type ReactNode } from "react";
+import { createElement, useMemo, type MouseEvent, type ReactNode } from "react";
 import type { MailAttachment } from "../../../lib/pages/mail";
 import { readerHtml, type MailNode } from "../../../lib/pages/mailHtml";
+import { styleObject } from "../../../lib/pages/mailCss";
+import { openExternal } from "../../../lib/window/window";
 import { useT } from "../../../lib/ui/i18n";
 import { Image } from "../../icons";
 import { htmlSections } from "../../../lib/pages/mailQuotes";
@@ -10,7 +12,7 @@ import "./MailHtml.css";
 // The layout attributes `mailHtml` keeps, in React's spelling. Anything else
 // the sanitizer left is a plain HTML attribute with the same name.
 const props: Record<string, string> = {
-  colspan: "colSpan", rowspan: "rowSpan", cellpadding: "cellPadding", cellspacing: "cellSpacing",
+  class: "className", colspan: "colSpan", rowspan: "rowSpan", cellpadding: "cellPadding", cellspacing: "cellSpacing",
 };
 
 export function MailHtml({ tree, files, images, load, busy, separateQuotes }: {
@@ -27,9 +29,30 @@ export function MailHtml({ tree, files, images, load, busy, separateQuotes }: {
   function render(node: MailNode, key: number): ReactNode {
     if (typeof node === "string") return node;
     if ("tag" in node) {
-      const attrs: Record<string, string | number> = { key };
-      for (const [name, value] of Object.entries(node.attrs ?? {})) attrs[props[name] ?? name] = value;
+      const attrs: Record<string, string | number | Record<string, string> | ((event: MouseEvent) => void)> = { key };
+      for (const [name, value] of Object.entries(node.attrs ?? {})) {
+        const style = name === "style" ? styleObject(value) : undefined;
+        attrs[props[name] ?? name] = style ?? value;
+      }
+      // The window is not the browser: a click opens the destination beside it,
+      // never instead of it.
+      const href = node.tag === "a" ? node.attrs?.href : undefined;
+      // The address is shown before the click: the letter names the link.
+      if (href) {
+        attrs.title = href;
+        attrs.onClick = (event: MouseEvent) => { event.preventDefault(); void openExternal(href); };
+      }
       return createElement(node.tag, attrs, ...node.children.map(render));
+    }
+    if ("css" in node) return <style key={key}>{node.css}</style>;
+    if ("missing" in node) {
+      const label = node.missing || undefined;
+      const box = node.width && node.height ? { width: node.width, height: node.height } : undefined;
+      const icon = box ? Math.min(14, Math.min(node.width!, node.height!) - 4) : 14;
+      return <span key={key} className={box ? "mail-image-missing mail-image-box" : "mail-image-missing"} style={box}
+        title={label} aria-label={label} role={label ? "img" : undefined}>
+        {icon > 0 && <Image size={icon} />}
+      </span>;
     }
     const file = node.cid && inline.get(node.cid);
     if (!file || !load) return <span key={key} className="mail-image-alt">{node.alt}</span>;

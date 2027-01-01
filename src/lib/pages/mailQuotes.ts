@@ -60,7 +60,11 @@ export function htmlSections(tree: MailNode[]): MailNode[][] {
       if (typeof node === "string") {
         text += node;
         leaf++;
-      } else if ("cid" in node || atomic.has(node.tag)) {
+      } else if ("css" in node) {
+        // A stylesheet is no part of the letter's text, but keeps its leaf
+        // position so a quote boundary still falls where it was found.
+        leaf++;
+      } else if (!("tag" in node) || atomic.has(node.tag)) {
         if ("tag" in node && (node.tag === "hr" || node.tag === "br")) {
           flush();
           if (node.tag === "hr") rule = leaf;
@@ -87,7 +91,7 @@ export function htmlSections(tree: MailNode[]): MailNode[][] {
   function split(nodes: MailNode[]): MailNode[][] {
     const parts: MailNode[][] = [[]];
     for (const node of nodes) {
-      if (typeof node === "string" || "cid" in node || atomic.has(node.tag)) {
+      if (typeof node === "string" || !("tag" in node) || atomic.has(node.tag)) {
         if (cuts.has(leaf++)) {
           parts.push([]);
           if (typeof node !== "string" && "tag" in node && node.tag === "hr") continue;

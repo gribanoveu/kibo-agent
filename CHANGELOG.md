@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-31 Click a link in a formatted Exchange message — it opens in the browser.
+- 2026-12-31 See Exchange messages in their own formatting — fonts, colours, spacing and table layout — while styles that reach past the letter stay dropped.
 - 2026-12-31 Keep the selected email’s plain text and attachments when a formatted response does not match it after a deletion.
 - 2026-12-31 Read more of each email with one compact toolbar, smaller attachments and less blank space in Outlook messages.
 - 2026-12-31 Separate quoted Outlook messages into collapsible sections in formatted and plain text mail.

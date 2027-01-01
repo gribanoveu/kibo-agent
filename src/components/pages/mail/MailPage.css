@@ -64,6 +64,11 @@
 }
 .mail-rows, .mail-reader { overflow: auto; scrollbar-width: thin; }
 .mail-rows-busy { opacity: 0.55; }
+/* A click opens a message behind a spinner; five seconds later the plain preview
+   takes over and the formatted body arrives on its own. */
+.mail-body-wait { display: flex; align-items: center; justify-content: center; padding: 40px 0; color: var(--text-dim); }
+.mail-body-wait svg { animation: mail-wait-spin 900ms linear infinite; }
+@keyframes mail-wait-spin { to { transform: rotate(360deg); } }
 .mail-list-head { min-height: 46px; flex: none; padding: 4px; gap: 3px; border-bottom: 1px solid var(--border-soft); }
 .mail-picker { min-width: 0; margin-right: auto; }
 .mail-picker .chip { font-size: var(--fs-md); max-width: 100%; color: var(--text); font-weight: 500; }

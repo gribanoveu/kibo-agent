@@ -1,5 +1,5 @@
 import { ErrorNote } from "../../ui/ErrorNote";
-import { Fragment, useMemo } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMail } from "../../../hooks/pages/useMail";
 import { attachmentSize, folderOptions, senderParts, type ConversationRow, type MailMessage, type Period } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
@@ -23,6 +23,9 @@ import "./MailPage.css";
 
 type Mail = ReturnType<typeof useMail>;
 const folderIcon = (kind: number) => ({ 2: Inbox, 3: FilePen, 4: Trash2, 5: Send, 6: Send }[kind] ?? Folder);
+// How long the reader waits behind a spinner for a formatted body before
+// showing the plain preview and letting the body arrive on its own.
+const waitForHtml = 5_000;
 
 function MessageRow({ message, mail, date }: { message: MailMessage; mail: Mail; date: Intl.DateTimeFormat }) {
   const t = useT();
@@ -82,6 +85,13 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
   const action = t(message.read ? "ui.mail.markUnread" : "ui.mail.markRead");
   const format = t(mail.pending === "html" ? "ui.mail.fetching" : mail.formatted ? "ui.mail.plain" : "ui.mail.html");
   const title = message.subject || t("ui.mail.noSubject");
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!mail.openingHtml) return;
+    const timer = setTimeout(() => setSlow(true), waitForHtml);
+    return () => clearTimeout(timer);
+  }, [mail.openingHtml, message.id]);
   return (
     <aside className="mail-reader text-scale" aria-label={title}>
       <div className="mail-reader-head">
@@ -166,7 +176,9 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
       </div>}
       {mail.formatted ? <MailHtml separateQuotes tree={mail.formatted.tree} files={mail.formatted.files ?? message.attachments} images={mail.formatted.images}
         load={mail.loadImage} busy={mail.compose.busy || !!mail.pending} /> :
-        <MailText text={message.text || t("ui.mail.noText")} />}
+        mail.openingHtml && !slow ?
+          <div className="mail-body-wait" role="status" aria-label={t("ui.mail.fetching")}><Loader2 size={20} /></div> :
+          <MailText text={message.text || t("ui.mail.noText")} />}
     </aside>
   );
 }

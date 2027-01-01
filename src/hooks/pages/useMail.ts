@@ -371,6 +371,11 @@ export function useMail(visible = true) {
   }
 
   const activeHtml = formatted && formatted.session === session && formatted.id === reader?.id && !search.active ? formatted : undefined;
+  // The reader greets a click with a spinner: opening a message fetches its
+  // formatted body, and the plain preview stays in reserve when that takes long.
+  const openingHtml = !activeHtml && (pending === "html" ||
+    (!!reader && !!session && !cached && !search.active && !compose.open && !compose.busy &&
+      !(attempted.current?.session === session && attempted.current.id === reader.id)));
   return {
     planner, folderEditor, sourceFolder, openSource, canReply: !search.active || !!reader?.canReply,
     meeting, liveInbox, drafts, inDrafts: inDrafts && !search.active, search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
@@ -378,7 +383,7 @@ export function useMail(visible = true) {
     canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.draft,
     inboxChanged: inboxChanged && !search.active, settings, compose, canCompose: !search.busy && !!snapshot && !cached && !pending && !compose.busy && !checked,
     threads, expanded, toggleThread, parent, openParent,
-    formatted: activeHtml,
+    formatted: activeHtml, openingHtml,
     toggleHtml: () => {
       if (activeHtml) setFormatted(undefined);
       else if (snapshot && reader && !pending) void request({ kind: "html", session: snapshot.session, id: reader.id },
