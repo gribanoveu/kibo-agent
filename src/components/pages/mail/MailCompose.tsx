@@ -17,6 +17,13 @@ export function MailCompose({ compose, assistant }: { compose: ReturnType<typeof
   const files = useRef<HTMLInputElement>(null);
   const { draft, review, busy, update, directory } = compose;
   if (!draft) return null;
+  if (compose.replacing) return <Modal open title={t("ui.mail.draftConflict")} onClose={compose.cancelReplacement}
+    footer={<>
+      <button type="button" className="btn btn-ghost" onClick={compose.replace}>{t("ui.mail.replaceDraft")}</button>
+      <button type="button" className="btn btn-primary" onClick={() => compose.begin("compose")}>{t("ui.mail.continueDraft")}</button>
+    </>}>
+    <div className="mail-compose text-scale"><p>{t("ui.mail.oneDraft")}</p></div>
+  </Modal>;
   const footer = <>
     {compose.error && <ErrorNote message={compose.error} />}
     {(!review || compose.uncertain) && <button className="btn btn-ghost" type="button" disabled={busy} onClick={compose.discard}>{t(draft.serverId ? "ui.mail.discardChanges" : "ui.mail.discard")}</button>}

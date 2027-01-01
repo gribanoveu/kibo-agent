@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-01 Keep the mail list steady during refresh and deletion, and continue working with messages after closing a draft.
+
 - 2027-01-01 Ask the model to read related Exchange messages and optionally search all mail folders with a separate permission.
 - 2027-01-01 Summarize recent Exchange mail, prepare replies, board tasks and meeting agendas, and review suggested draft edits before applying them.
 - 2026-12-31 Click a link in a formatted Exchange message — it opens in the browser.

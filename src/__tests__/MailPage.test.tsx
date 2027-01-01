@@ -31,6 +31,7 @@ const invite: Invitation = { start: 1800000000000, end: 1800003600000, organizer
 let invitation: Invitation | undefined;
 let replyFailure = "";
 let serverDraft = false;
+let autosaveFailed = false;
 let localDraft: LocalDraft | null = null;
 const requests: MailRequest[] = [];
 const opened: string[] = [];
@@ -87,6 +88,7 @@ mock.module("@tauri-apps/api/core", () => ({
       return "<p><strong>Plan</strong></p>";
     }
     if (name === "mail_autosave") {
+      if (autosaveFailed) throw { code: "mail.store" };
       localDraft = structuredClone((args as unknown as { draft: LocalDraft | null }).draft);
       return;
     }
@@ -201,7 +203,7 @@ mock.module("@tauri-apps/api/core", () => ({
         { ...row, id: "s1" }, { ...row, id: "s2" }, { ...row, id: "s3", subject: "Earlier" },
       ] };
     }
-    if (req.folder === "sent") return { ...snapshot, session: "new", folder: "sent", removed: [], messages: [
+    if (req.folder === "sent") return { ...snapshot, recovery: localDraft, session: "new", folder: "sent", removed: [], messages: [
       { id: "1", sender: "Me", recipient: '"Ann" <ann@example.org>', subject: "Sent item" },
     ] };
     if (denied) throw { code: "mail.access" };
@@ -233,6 +235,7 @@ afterEach(async () => {
   settingsUnavailable = false;
   cleanup();
   await pendingDraftWrites();
+  autosaveFailed = false;
   localDraft = null;
   connected = false;
   settings = defaults;
@@ -651,6 +654,83 @@ test("forward autosaves while editing and a restored uncertain send reuses the s
   await screen.findByText("Message sent");
   expect(submissions[1]).toMatchObject({ clientId: (submissions[0] as { clientId: string }).clientId });
   expect(localDraft).toBeNull();
+});
+
+test("closing an untouched editor leaves the inbox ready for a reply", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  fireEvent.click(screen.getByLabelText("New message"));
+  fireEvent.click(screen.getByLabelText("Close"));
+  expect(screen.queryByLabelText("Draft")).toBeNull();
+  fireEvent.click(screen.getByText("Reply"));
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(localDraft).toBeNull();
+});
+
+test("switching folders after closing a reply keeps the text and its original source", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  fireEvent.click(screen.getByText("Reply"));
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Keep my reply" } });
+  fireEvent.click(screen.getByLabelText("Close"));
+  const folders = screen.getByTitle("Folders");
+  await waitFor(() => expect(folders.hasAttribute("aria-disabled")).toBe(false));
+  fireEvent.click(folders);
+  fireEvent.click(await screen.findByRole("option", { name: "Sent" }));
+  await screen.findByText("Sent item");
+  expect(screen.queryByText("Local draft restored")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Draft"));
+  expect(screen.getByDisplayValue("Keep my reply")).toBeTruthy();
+  expect(localDraft?.source).toEqual({ reply: "1" });
+});
+
+test("a failed autosave protects the draft across reads and retries on close", async () => {
+  connected = true;
+  autosaveFailed = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("New message"));
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Try again" } });
+  fireEvent.click(screen.getByLabelText("Close"));
+  await screen.findByText(/Draft not saved/);
+  const refresh = screen.getByTitle("Refresh folder") as HTMLButtonElement;
+  expect(refresh.disabled).toBe(true);
+  await openMessage("Invoice");
+  expect(screen.getByRole("complementary").getAttribute("aria-label")).toBe("Invoice");
+  fireEvent.click(screen.getByLabelText("Draft"));
+  expect(screen.getByDisplayValue("Try again")).toBeTruthy();
+  autosaveFailed = false;
+  fireEvent.click(screen.getByRole("dialog").querySelector(".modal-close")!);
+  await waitFor(() => expect(refresh.disabled).toBe(false));
+  expect(localDraft?.body).toBe("Try again");
+});
+
+test("a closed draft survives refresh and deletion, and replacement requires a choice", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("New message"));
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Keep me" } });
+  fireEvent.click(screen.getByLabelText("Close"));
+  const refresh = screen.getByTitle("Refresh folder") as HTMLButtonElement;
+  await waitFor(() => expect(refresh.disabled).toBe(false));
+  fireEvent.click(refresh);
+  await waitFor(() => expect(reads).toBe(2));
+  await openMessage("Invoice");
+  fireEvent.click(screen.getByLabelText("Move to Deleted Items"));
+  await screen.findByText("Moved to Deleted Items — 1 of 1");
+  await openMessage("Planning");
+  fireEvent.click(screen.getByText("Reply"));
+  fireEvent.click(screen.getByText("Continue writing"));
+  expect(screen.getByDisplayValue("Keep me")).toBeTruthy();
+  fireEvent.click(screen.getByRole("dialog").querySelector(".modal-close")!);
+  fireEvent.click(screen.getByText("Reply"));
+  fireEvent.click(screen.getByText("Discard and start new"));
+  expect(screen.queryByDisplayValue("Keep me")).toBeNull();
+  expect(screen.getByRole("dialog", { name: "Reply" })).toBeTruthy();
+  await waitFor(() => expect(localDraft).toBeNull());
 });
 
 test("new mail keeps a draft and collapses large pasted lists with searchable names", async () => {
@@ -1185,7 +1265,7 @@ test("mail settings persist after save, apply the initial period on next open an
   fireEvent.click(screen.getByLabelText("New message"));
   expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("\n\nRegards,\nAlex");
   fireEvent.click(screen.getByLabelText("Close"));
-  fireEvent.click(screen.getByLabelText("Draft"));
+  fireEvent.click(screen.getByLabelText("New message"));
   expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("\n\nRegards,\nAlex");
   page.unmount();
   render(<MailPage openPage={() => {}} />);
@@ -1274,7 +1354,7 @@ test("background updates refresh an idle inbox and preserve the open reader", as
   await waitFor(() => expect(reads).toBe(2));
   await openMessage("Planning");
   signal(true);
-  await screen.findByText("Inbox changed. Refresh");
+  await screen.findByLabelText("Inbox changed. Refresh");
   expect(screen.getAllByText("Planning")).toHaveLength(2);
   expect(requests.map((r) => r.kind)).toEqual(["open", "open", "html"]);
 });
@@ -1302,7 +1382,7 @@ test("an inbox update keeps additional pages even with fewer than 100 messages",
   fireEvent.click(await screen.findByText("Load more"));
   await screen.findByText("Older");
   signal(true);
-  fireEvent.click(await screen.findByText("Inbox changed. Refresh"));
+  fireEvent.click(await screen.findByLabelText("Inbox changed. Refresh"));
   await waitFor(() => expect(screen.queryByText("Older")).toBeNull());
   expect(requests.map((request) => request.kind)).toEqual(["open", "more", "open"]);
 });
@@ -1323,7 +1403,7 @@ test("offline inbox is opt-in and read-only until a successful refresh", async (
   await screen.findByRole("alert");
   fireEvent.click(await screen.findByText("Cached agenda"));
   expect(screen.getAllByText("Offline body")).toHaveLength(2);
-  expect(screen.getByText(/Inbox copy from/)).toBeTruthy();
+  expect(screen.getByTitle(/Inbox copy from/)).toBeTruthy();
   for (const name of ["Mark as read", "New message", "Select messages", "Formatted view"]) {
     expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
   }
@@ -1335,7 +1415,7 @@ test("offline inbox is opt-in and read-only until a successful refresh", async (
   fail = false;
   fireEvent.click(screen.getByTitle("Refresh folder"));
   await waitFor(() => expect(screen.queryAllByText("Offline body")).toHaveLength(0));
-  expect(screen.queryByText(/Inbox copy from/)).toBeNull();
+  expect(screen.queryByTitle(/Inbox copy from/)).toBeNull();
   expect(screen.getAllByText("Planning").length).toBeGreaterThan(0);
 });
 
@@ -1373,7 +1453,7 @@ test("server search is explicit, pages separately and leaves the folder intact",
   const input = screen.getByLabelText("Search loaded messages");
   fireEvent.change(input, { target: { value: "Plan" } });
   expect(searches).toHaveLength(0);
-  fireEvent.click(screen.getByText("Search all Exchange folders"));
+  fireEvent.click(screen.getByLabelText("Search all Exchange folders"));
   fireEvent.click(await screen.findByText("Archive"));
   expect(searches[0]).toEqual({ session: "test", query: "Plan", directory: false, offset: 0 });
   expect(screen.queryByLabelText("Mark as read")).toBeNull();
@@ -1395,7 +1475,7 @@ test("search attachments and replies use the search handle, never the active fol
   render(<MailPage openPage={() => {}} />);
   await screen.findByText("Planning");
   fireEvent.change(screen.getByLabelText("Search loaded messages"), { target: { value: "Plan" } });
-  fireEvent.click(screen.getByText("Search all Exchange folders"));
+  fireEvent.click(screen.getByLabelText("Search all Exchange folders"));
   fireEvent.click(await screen.findByText("Archive"));
   fireEvent.click(screen.getByLabelText("Save archive.pdf"));
   await screen.findByText("Saved");
@@ -1412,7 +1492,7 @@ test("opening a search result filters the real folder before a move", async () =
   render(<MailPage openPage={() => {}} />);
   await screen.findByText("Planning");
   fireEvent.change(screen.getByLabelText("Search loaded messages"), { target: { value: "Plan" } });
-  fireEvent.click(screen.getByText("Search all Exchange folders"));
+  fireEvent.click(screen.getByLabelText("Search all Exchange folders"));
   fireEvent.click(await screen.findByText("Archive"));
   fireEvent.click(screen.getByText("Open in Sent"));
   await screen.findByDisplayValue("Archive");
@@ -1459,7 +1539,7 @@ test("failed server search leaves the local filter and folder usable", async () 
   await screen.findByText("Planning");
   fail = true;
   fireEvent.change(screen.getByLabelText("Search loaded messages"), { target: { value: "Plan" } });
-  fireEvent.click(screen.getByText("Search all Exchange folders"));
+  fireEvent.click(screen.getByLabelText("Search all Exchange folders"));
   await screen.findByRole("alert");
   fireEvent.click(screen.getByLabelText("Back to loaded messages"));
   expect(screen.queryByRole("alert")).toBeNull();
@@ -1544,7 +1624,7 @@ test("meeting responses require confirmation and the organizer is notified only 
   expect(replies).toEqual([{ session: "test", id: "1", attendance: "accept", notify: true }]);
   await openMessage("Invoice");
   fireEvent.change(screen.getByLabelText("Search loaded messages"), { target: { value: "Plan" } });
-  fireEvent.click(screen.getByText("Search all Exchange folders"));
+  fireEvent.click(screen.getByLabelText("Search all Exchange folders"));
   await screen.findByText("Archive");
   fireEvent.click(screen.getByLabelText("Back to loaded messages"));
   fireEvent.click(screen.getByText("Planning"));

@@ -80,7 +80,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
   const author = recipients(message.sender)[0];
   const to = useMemo(() => recipients(message.recipient), [message.recipient]);
   const cc = useMemo(() => recipients(message.cc), [message.cc]);
-  const disabled = !mail.canReply || !mail.canCompose || !!mail.compose.draft;
+  const disabled = !mail.canReply || !mail.canCompose;
   const reply = disabled ? undefined : (p: Person) => void mail.compose.begin("reply", message, p);
   const flagAction = t(message.flagged ? "ui.mail.unflag" : "ui.mail.flag");
   const action = t(message.read ? "ui.mail.markUnread" : "ui.mail.markRead");
@@ -102,7 +102,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
         </button>
         <div className="mail-actions">
           {mail.sourceFolder && <button type="button" className="btn btn-ghost"
-            disabled={mail.locked || mail.search.busy} onClick={mail.openSource}>
+            disabled={mail.sessionLocked || mail.search.busy} onClick={mail.openSource}>
             <Folder size={14} />{t("ui.mail.openSource", { folder: mail.sourceFolder.name })}
           </button>}
           {mail.canReply && (mail.inDrafts ? message.editableDraft && <button type="button" className="btn btn-ghost"
@@ -186,6 +186,11 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
   );
 }
 
+function MailWarning({ message }: { message: string }) {
+  const [closed, setClosed] = useState(false);
+  return closed ? null : <ErrorNote message={message} onClose={() => setClosed(true)} />;
+}
+
 export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "visible">) {
   const t = useT();
   const mail = useMail(visible);
@@ -206,6 +211,10 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
   const date = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
   const today = new Date();
+  const refreshing = pending === "open" || search.busy;
+  const refreshLabel = t(refreshing ? "ui.mail.refreshing" : mail.inboxChanged ? "ui.mail.inboxChanged" : "ui.mail.refresh");
+  const copy = mail.cachedAt === undefined ? undefined :
+    t(mail.unreachable ? "ui.mail.offlineCopy" : "ui.mail.cached", { date: date.format(mail.cachedAt) });
   const bar = connected !== false && (
     <div className="mail-bar">
       <button type="button" className="btn btn-primary mail-write" aria-label={composeLabel} title={composeLabel}
@@ -214,20 +223,26 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
       </button>
       <button type="button" className="btn btn-ghost mail-plan" title={t("ui.mail.newMeeting")} aria-label={t("ui.mail.newMeeting")}
         disabled={!mail.canCompose || locked || search.active} onClick={mail.planner.begin}><CalendarDays size={15} /><span>{t("ui.mail.newMeeting")}</span></button>
-      {mail.cachedAt !== undefined && !mail.unreachable && <span className="mail-copy" role="status">
-        <Info size={14} />{t("ui.mail.cached", { date: date.format(mail.cachedAt) })}
-      </span>}
-      <label className="mail-search">
+      <div className="mail-search">
         <Search size={14} />
         <input disabled={changingSelection} value={mail.query} onChange={(e) => mail.setQuery(e.target.value)}
           aria-label={t("ui.mail.search")} placeholder={t("ui.mail.searchShort")} />
         {mail.query && <button type="button" className="iconbtn" aria-label={t("ui.mail.clear")} disabled={changingSelection} onClick={() => mail.setQuery("")}><X size={13} /></button>}
-      </label>
-      {!search.active && <Dropdown below right label={periods.find((p) => p.value === mail.period)?.label}
-        title={t("ui.mail.range")} options={periods} value={mail.period} locked={mail.cached || locked || !!checked || !connected}
+        {search.available && !search.active && !checked && <button className="iconbtn mail-search-all" type="button"
+          title={t("ui.mail.searchAll")} aria-label={t("ui.mail.searchAll")} disabled={locked} onClick={mail.searchAll}>
+          <FolderTree size={15} /><span>{t("ui.mail.allFolders")}</span>
+        </button>}
+      </div>
+      {copy ? <span className="mail-copy" role={mail.unreachable ? "alert" : "status"} title={copy} aria-label={copy}>
+        <Info size={14} />{t(mail.unreachable ? "ui.mail.offlineShort" : "ui.mail.cachedShort")}
+      </span> : !search.active && <Dropdown below right label={periods.find((p) => p.value === mail.period)?.label}
+        title={t("ui.mail.range")} options={periods} value={mail.period} locked={mail.sessionLocked || !!checked || !connected}
         onPick={(value) => mail.open(undefined, value as Period)} />}
-      <button type="button" className="iconbtn mail-refresh" title={t("ui.mail.refresh")} aria-label={t("ui.mail.refresh")}
-        disabled={locked || !!checked || search.busy || !connected} onClick={search.active ? mail.searchAll : () => mail.open()}><RefreshCw size={15} /></button>
+      <button type="button" className="iconbtn mail-refresh" title={refreshLabel} aria-label={refreshLabel}
+        data-changed={mail.inboxChanged && !refreshing || undefined}
+        disabled={mail.sessionLocked || !!checked || search.busy || !connected} onClick={search.active ? mail.searchAll : () => mail.open()}>
+        {refreshing ? <Loader2 className="mail-spin" size={15} /> : <RefreshCw size={15} />}
+      </button>
       <button type="button" className="iconbtn" title={t("ui.mail.settings")} aria-label={t("ui.mail.settings")}
         disabled={!mail.canConfigure} onClick={mail.settings.show}><Settings2 size={15} /></button>
     </div>
@@ -236,37 +251,38 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
     <Page title={t("ui.page.mail")} bar={bar}>
       {connected && <MailFoldersDialog folders={mail.folderEditor} />}
       {connected && <MailMeetingDialog planner={mail.planner} />}
-      {connected && mail.folderEditor.notice && <NoticeBar icon={<CircleCheck size={16} />}
-        text={mail.folderEditor.notice} onDismiss={mail.folderEditor.dismiss} dismissLabel={t("ui.common.close")} />}
       {connected && <MailSettingsDialog settings={mail.settings} periods={periods} />}
       {connected && <MailCompose compose={compose} assistant={mail.assistant} />}
-      {compose.restored && !compose.open && <NoticeBar icon={<FilePen size={16} />} text={t("ui.mail.restored")}
-        action={<button type="button" className="btn btn-ghost" disabled={!mail.canCompose}
-          onClick={() => void compose.begin("compose")}>{t("ui.mail.continueDraft")}</button>} />}
-      {compose.restoreFailed && <ErrorNote message={t("ui.mail.restoreFailed")} />}
-      {compose.autosave === "clearFailed" && <ErrorNote message={t("ui.mail.clearFailed")} />}
-      {compose.autosave === "failed" && !compose.open && <ErrorNote message={t("ui.mail.autosaveFailed")} />}
-      {compose.savedDraft && <NoticeBar icon={<CircleCheck size={16} />} text={t("ui.mail.draftSaved")}
-        onDismiss={compose.dismiss} dismissLabel={t("ui.common.close")}
-        action={mail.drafts && !mail.inDrafts && <button type="button" className="btn btn-ghost" disabled={locked || !!checked}
-          onClick={() => { compose.dismiss(); mail.open(mail.drafts); }}>{t("ui.mail.openDrafts")}</button>} />}
-      {compose.sent && <NoticeBar icon={<Send size={16} />} text={t("ui.mail.sent")}
-        onDismiss={compose.dismiss} dismissLabel={t("ui.common.close")} />}
-      {moved && target && <NoticeBar icon={<FolderInput size={16} />} onDismiss={mail.dismissMove} dismissLabel={t("ui.common.close")}
-        text={t("ui.mail.moved", { n: moved.count, total: moved.total, folder: target.label })}
-        action={<button type="button" className="btn btn-ghost" disabled={locked} onClick={() => mail.open(target.value)}>{t("ui.mail.openTarget")}</button>} />}
-      {mail.cachedAt !== undefined && mail.unreachable && <ErrorNote message={t("ui.mail.offlineCopy", { date: date.format(mail.cachedAt) })} />}
-      {mail.cacheFailed && <ErrorNote message={t("ui.mail.cacheFailed")} />}
-      {error && <ErrorNote message={error} onClose={mail.clearError} />}
-      {error && (mail.settings.loadError || !mail.folder) && <button type="button" className="btn btn-ghost mail-retry"
-        disabled={locked} onClick={mail.settings.loadError ? mail.settings.retry : () => mail.open()}>
-        <RefreshCw size={14} />{t("ui.mail.retryLoading")}
-      </button>}
+      <div className="mail-notices">
+        {connected && mail.folderEditor.notice && <NoticeBar icon={<CircleCheck size={16} />}
+          text={mail.folderEditor.notice} onDismiss={mail.folderEditor.dismiss} dismissLabel={t("ui.common.close")} />}
+        {compose.announceRecovery && !compose.open && <NoticeBar onDismiss={compose.dismissRecovery} dismissLabel={t("ui.common.close")} icon={<FilePen size={16} />} text={t("ui.mail.restored")}
+          action={<button type="button" className="btn btn-ghost" disabled={!mail.canCompose}
+            onClick={() => void compose.begin("compose")}>{t("ui.mail.continueDraft")}</button>} />}
+        {compose.restoreFailed && <MailWarning message={t("ui.mail.restoreFailed")} />}
+        {compose.autosave === "clearFailed" && <MailWarning message={t("ui.mail.clearFailed")} />}
+        {compose.autosave === "failed" && !compose.open && <MailWarning message={t("ui.mail.draftBlocked")} />}
+        {compose.savedDraft && <NoticeBar icon={<CircleCheck size={16} />} text={t("ui.mail.draftSaved")}
+          onDismiss={compose.dismiss} dismissLabel={t("ui.common.close")}
+          action={mail.drafts && !mail.inDrafts && <button type="button" className="btn btn-ghost" disabled={locked || !!checked}
+            onClick={() => { compose.dismiss(); mail.open(mail.drafts); }}>{t("ui.mail.openDrafts")}</button>} />}
+        {compose.sent && <NoticeBar icon={<Send size={16} />} text={t("ui.mail.sent")}
+          onDismiss={compose.dismiss} dismissLabel={t("ui.common.close")} />}
+        {moved && target && <NoticeBar icon={<FolderInput size={16} />} onDismiss={mail.dismissMove} dismissLabel={t("ui.common.close")}
+          text={t("ui.mail.moved", { n: moved.count, total: moved.total, folder: target.label })}
+          action={<button type="button" className="btn btn-ghost" disabled={mail.sessionLocked} onClick={() => mail.open(target.value)}>{t("ui.mail.openTarget")}</button>} />}
+        {mail.cacheFailed && <MailWarning message={t("ui.mail.cacheFailed")} />}
+        {error && <ErrorNote message={error} onClose={mail.clearError} />}
+        {error && (mail.settings.loadError || !mail.folder) && <button type="button" className="btn btn-ghost mail-retry"
+          disabled={locked} onClick={mail.settings.loadError ? mail.settings.retry : () => mail.open()}>
+          <RefreshCw size={14} />{t("ui.mail.retryLoading")}
+        </button>}
+      </div>
       {connected === false && <PageEmpty icon={MailIcon} action={
         <button type="button" className="btn btn-primary" onClick={() => openPage("meetings")}>{t("ui.mail.openMeetings")}</button>
       }>{t("ui.mail.connect")}</PageEmpty>}
       {connected !== false && (mail.folder || !error) && <div className={`mail-layout${selected ? " reading" : ""}`}>
-        <section className="mail-list">
+        <section className="mail-list" aria-busy={refreshing}>
           <div className="mail-list-head">
             {search.active ? <>
               <span className="mail-count">{t("ui.mail.allFolders")}</span>
@@ -279,7 +295,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
               <div className="mail-picker">
                 <Dropdown below label={<span>{active?.label ?? t("ui.mail.inbox")}</span>} title={t("ui.mail.folders")}
                   footer={{ icon: <FolderTree size={15} />, label: t("ui.mail.manageFolders"), onRun: mail.folderEditor.begin }}
-                  options={folders} value={mail.folder ?? ""} locked={mail.cached || locked || connected === null} onPick={(id) => mail.open(id)} />
+                  options={folders} value={mail.folder ?? ""} locked={mail.cached || mail.sessionLocked || connected === null} onPick={(id) => mail.open(id)} />
               </div>
               <button type="button" className="iconbtn" title={t("ui.mail.flaggedOnly")} aria-label={t("ui.mail.flaggedOnly")}
                 aria-pressed={mail.flaggedOnly} onClick={() => mail.setFlaggedOnly(!mail.flaggedOnly)}><Star size={14} /></button>
@@ -298,13 +314,9 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
             <Dropdown below right label={t("ui.mail.mark")} value="" options={mail.marks}
               locked={locked || !checked.length} onPick={mail.markMany} />
           </div>}
-          {search.available && !search.active && !checked && <button className="btn btn-ghost mail-refresh-inbox" type="button"
-            disabled={locked} onClick={mail.searchAll}><Search size={13} />{t("ui.mail.searchAll")}</button>}
-          {mail.inboxChanged && <button className="btn btn-ghost mail-refresh-inbox" type="button" disabled={locked || !!checked}
-            onClick={() => mail.open()}><RefreshCw size={13} />{t("ui.mail.inboxChanged")}</button>}
-          <div className={`mail-rows${pending === "open" && mail.rows.length ? " mail-rows-busy" : ""}`} key={mail.folder + mail.period}>
+          <div className="mail-rows" key={mail.folder + mail.period}>
             {(pending === "open" || connected === null) && !mail.rows.length && <p className="mail-note" role="status"><Loader2 size={15} />{t("ui.mail.loading")}</p>}
-            {search.busy && <p className="mail-note" role="status"><Loader2 size={15} />{t("ui.mail.searching")}</p>}
+            {search.busy && !mail.rows.length && <p className="mail-note" role="status"><Loader2 size={15} />{t("ui.mail.searching")}</p>}
             {connected && !pending && !search.busy && !error && !mail.rows.length && <PageEmpty icon={MailIcon}>
               {t(mail.empty ? "ui.mail.empty" : "ui.mail.noMatches")}
             </PageEmpty>}
@@ -338,7 +350,7 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
               </Fragment>;
             })}
             {mail.partial && !checked && <button type="button" className="btn btn-ghost mail-more" disabled={locked || search.busy} onClick={mail.more}>
-              <ChevronDown size={14} />{t(pending === "more" ? "ui.mail.loading" : "ui.mail.more")}
+              <ChevronDown size={14} />{t(search.busy ? "ui.mail.searching" : pending === "more" ? "ui.mail.loading" : "ui.mail.more")}
             </button>}
           </div>
         </section>

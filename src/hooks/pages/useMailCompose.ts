@@ -11,6 +11,8 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
   const [restored, setRestored] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(false);
   const [draft, setDraft] = useState<Draft>();
+  const [replacement, setReplacement] = useState<() => void>();
+  const [announceRecovery, setAnnounceRecovery] = useState(false);
   const [open, show] = useState(false);
   const [review, setReview] = useState(false);
   const [preview, setPreview] = useState<MailNode[]>();
@@ -50,6 +52,8 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
   }
 
   function reset() {
+    setReplacement(undefined);
+    setAnnounceRecovery(false);
     setRestored(false);
     setDraft(undefined);
     show(false);
@@ -66,12 +70,14 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
   }
 
   useEffect(() => {
+    const reopening = !!draft;
     reset();
     setRestoreFailed(!!loadFailed);
     if (session && copy) {
       try {
         setDraft(restoreDraft(copy));
         setRestored(true);
+        setAnnounceRecovery(!reopening);
         attempt.current = copy.attempt ?? "";
         saveAttempt.current = copy.saveAttempt ?? "";
         if (copy.attempt) {
@@ -92,9 +98,21 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
     return () => { generation.current++; };
   }, [session]);
 
-  async function begin(mode: Mode, message?: MailMessage, person?: Person, suggestion = "") {
+  function begin(mode: Mode, message?: MailMessage, person?: Person, suggestion = "") {
     if (!session || locked.current) return;
-    if (draft) { show(true); return; }
+    if (draft && mode === "compose") {
+      setAnnounceRecovery(false);
+      setReplacement(undefined);
+      show(true);
+      return;
+    }
+    const start = () => void startDraft(mode, message, person, suggestion);
+    if (draft) setReplacement(() => start);
+    else start();
+  }
+
+  async function startDraft(mode: Mode, message?: MailMessage, person?: Person, suggestion = "") {
+    if (!session) return;
     setSavedDraft(false);
     setSent(false);
     let own: string[] = [];
@@ -120,7 +138,12 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
   }
 
   function resume(message: MailMessage) {
-    if (!session || locked.current || draft || !message.editableDraft) return;
+    if (!session || locked.current || !message.editableDraft) return;
+    if (draft) setReplacement(() => () => editServerDraft(message));
+    else editServerDraft(message);
+  }
+
+  function editServerDraft(message: MailMessage) {
     setSent(false);
     setSavedDraft(false);
     setDraft({ mode: "compose", serverId: message.id, source: null, input: { to: "", cc: "", bcc: "" },
@@ -233,10 +256,21 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
     }
   }
 
-  return { preview, waitingPreview, restored, restoreFailed, autosave: autosave.status, resume, saveDraft, savedDraft, canSave, directory, choose, draft, begin, busy, error, open, review, uncertain, sent, update, add, check, send, discard,
+  return {
+    announceRecovery, dismissRecovery: () => setAnnounceRecovery(false),
+    replacing: !!replacement, cancelReplacement: () => setReplacement(undefined),
+    replace: () => {
+      if (!replacement || locked.current) return;
+      discard();
+      replacement();
+    },
+    preview, waitingPreview, restored, restoreFailed, autosave: autosave.status, resume, saveDraft, savedDraft, canSave, directory, choose, draft, begin, busy, error, open, review, uncertain, sent, update, add, check, send, discard,
     hide: () => {
       if (!locked.current) {
-        void autosave.flush();
+        // An untouched form (including the automatic signature) has no local edits.
+        if (!restored && autosave.status === "idle") return reset();
+        if (autosave.status === "failed" && draft) void autosave.write(draft, attempt.current || undefined, saveAttempt.current || undefined);
+        else void autosave.flush();
         show(false);
       }
     },

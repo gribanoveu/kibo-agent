@@ -109,7 +109,7 @@ export function useMail(visible = true) {
         setInboxChanged(false);
         setChecked(undefined);
         setMoved(undefined);
-        setExpanded(new Set());
+        if (!action.folder || locate) setExpanded(new Set());
         setFormatted(undefined);
         setPeriod(action.period);
         setSaved([]);
@@ -215,7 +215,7 @@ export function useMail(visible = true) {
   });
   const current = connected ? rows.find((m) => m.id === selected) : undefined;
   const autoRead = useMailReadTimer(snapshot?.session, current?.id, settings.value?.readMode ?? "manual",
-    visible && !cached && !search.active && !folderEditor.open && !planner.open && !!current && !current.read && !pending && !compose.open && !compose.busy && !settings.draft, request);
+    visible && !cached && !search.active && !folderEditor.open && !planner.open && !!current && !current.read && !pending && !compose.open && !compose.replacing && !compose.busy && !settings.draft, request);
   // Automatic marking can remove a row under the unread filter. Keep the
   // reader open until the user finishes with that message.
   const reader = current ?? (!search.active && connected && unread && selected && autoRead.marked === selected
@@ -262,7 +262,9 @@ export function useMail(visible = true) {
     .filter((f) => f.value !== snapshot?.folder && f.kind !== 6), [snapshot?.folder, snapshot?.folders]);
   const trash = destinations.find((f) => f.kind === 4);
   const target = destinations.find((f) => f.value === moved?.destination);
-  const locked = planner.open || folderEditor.open || meeting.busy || !!pending || !!compose.draft || compose.busy;
+  const locked = planner.open || folderEditor.open || meeting.busy || !!pending || compose.open || compose.replacing || compose.busy;
+  // Only changing the session would lose an unsaved local edit.
+  const sessionLocked = locked || (!!compose.draft && (compose.autosave === "pending" || compose.autosave === "failed"));
   const features = useFeatures();
   const assistant = useMailAssistant({
     session: connected && !cached && settings.value?.modelAccess && features.features.find((f) => f.id === "mail")?.toolsOn !== false
@@ -291,12 +293,18 @@ export function useMail(visible = true) {
   // A fresh Open replaces the session. Never invalidate a draft, selection,
   // search, or an extended history while the user is working with it.
   useEffect(() => {
-    if (!inboxChanged || !watching || !visible || locked || checked || selected || settings.draft ||
+    if (compose.draft || !inboxChanged || !watching || !visible || locked || checked || selected || settings.draft ||
         query || unread || flaggedOnly || expanded.size || extended || error) return;
     setInboxChanged(false);
     void request({ kind: "open", folder: inbox, period });
-  }, [inboxChanged, watching, visible, locked, checked, selected, settings.draft, query, unread, flaggedOnly,
+  }, [compose.draft, inboxChanged, watching, visible, locked, checked, selected, settings.draft, query, unread, flaggedOnly,
       expanded, extended, error, inbox, period, request]);
+
+  useEffect(() => {
+    if (!moved || moved.count !== moved.total) return;
+    const timeout = window.setTimeout(() => setMoved(undefined), 8000);
+    return () => window.clearTimeout(timeout);
+  }, [moved]);
 
   const ids = checked ?? (selected ? [selected] : []);
   const selection = checked ? rows.filter((message) => checked.includes(message.id)) : [];
@@ -356,7 +364,7 @@ export function useMail(visible = true) {
   const sourceFolder = search.active && reader?.searchFolder
     ? snapshot?.folders.find((folder) => folder.id === reader.searchFolder) : undefined;
   function openSource() {
-    if (!sourceFolder || !reader || locked || search.busy) return;
+    if (!sourceFolder || !reader || sessionLocked || search.busy) return;
     void request({ kind: "open", folder: sourceFolder.id, period: "all" }, { locate: reader });
   }
 
@@ -370,8 +378,10 @@ export function useMail(visible = true) {
   }
 
   function open(folder = cached ? null : snapshot?.folder ?? null, range = period) {
+    if (sessionLocked) return;
     if (!cached && (folder !== snapshot?.folder || range !== period)) {
       select(undefined);
+      setExpanded(new Set());
       setQuery("");
       setUnread(false);
       setFlaggedOnly(false);
@@ -386,10 +396,11 @@ export function useMail(visible = true) {
     (!!reader && !!session && !cached && !search.active && !compose.open && !compose.busy &&
       !(attempted.current?.session === session && attempted.current.id === reader.id)));
   return {
+    sessionLocked,
     assistant, planner, folderEditor, sourceFolder, openSource, canReply: !search.active || !!reader?.canReply,
     meeting, liveInbox, drafts, inDrafts: inDrafts && !search.active, search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
     cached, unreachable: cached && unreachable, cachedAt: snapshot?.cachedAt, cacheFailed: snapshot?.cacheFailed,
-    canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.draft,
+    canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.open,
     inboxChanged: inboxChanged && !search.active, settings, compose, canCompose: !search.busy && !!snapshot && !cached && !pending && !compose.busy && !checked,
     threads, expanded, toggleThread, parent, openParent,
     formatted: activeHtml, openingHtml,
