@@ -3,7 +3,8 @@ import { useT } from "../../../lib/ui/i18n";
 import { Markdown } from "../../ui/Markdown";
 import { Dropdown } from "../../ui/Dropdown";
 import { ErrorNote } from "../../ui/ErrorNote";
-import { Loader2, Sparkles, X } from "../../icons";
+import { KiboPuff } from "../../chat/thread/KiboPuff";
+import { Sparkles, X } from "../../icons";
 import "./MailAssistant.css";
 
 export type Assistant = ReturnType<typeof useMailAssistant>;
@@ -27,7 +28,7 @@ export function AssistantResult({ assistant }: { assistant: Assistant }) {
   const action = pending ?? result?.action;
   return <section className="mail-assist" aria-label={t("ui.mail.ai.title")}>
     <div className="mail-assist-head">
-      {pending ? <Loader2 size={15} /> : <Sparkles size={15} />}
+      {pending ? <KiboPuff size={18} /> : <Sparkles size={15} />}
       <strong role="status">{saved ? t("ui.mail.ai.saved") : pending ? t("ui.mail.ai.busy")
         : action ? t(`ui.mail.ai.${action}`) : t("ui.mail.ai.title")}</strong>
       <button className="iconbtn" type="button" disabled={saving} onClick={close} aria-label={t("ui.common.close")}><X size={14} /></button>

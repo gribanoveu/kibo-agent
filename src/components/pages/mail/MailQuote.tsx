@@ -6,7 +6,8 @@ import "./MailQuote.css";
 
 export function MailQuote({ children }: { children: ReactNode }) {
   const t = useT();
-  const [open, setOpen] = useState(true);
+  // The previous letter stays folded: the reader opens what is being asked of it.
+  const [open, setOpen] = useState(false);
   return <section className="mail-quote">
     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}

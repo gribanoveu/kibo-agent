@@ -149,7 +149,10 @@ export function readerHtml(nodes: MailNode[]): MailNode[] {
 // Compare the beginning, not a substring: another reply may quote the whole
 // selected message further down. A truncated Sync preview is still useful.
 function opening(text: string) {
-  return text.replace(/https?:\/\/[^\s<>]+|\[cid:[^\]\r\n]*\]/gi, "")
+  // Exchange's plain part writes a link's address in brackets after its text
+  // (a mention reads "@Name<mailto:name@org.ru>"), while the HTML keeps only
+  // the text: both the address and a cid reference are no part of the opening.
+  return text.replace(/https?:\/\/[^\s<>]+|mailto:[^\s<>]+|\[cid:[^\]\r\n]*\]/gi, "")
     .normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").slice(0, 256);
 }
 

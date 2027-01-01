@@ -449,6 +449,7 @@ test("mail summaries render Markdown without loading images from the message", a
   expect((await screen.findByText("Decisions")).tagName).toBe("STRONG");
   expect(document.querySelectorAll(".mail-assist li")).toHaveLength(2);
   expect(document.querySelector(".mail-assist img")).toBeNull();
+  expect(document.querySelector(".mail-assist .kibo-puff-top")).toBeNull();
 });
 
 test("the assistant requires opt-in and drops a summary after switching messages", async () => {
@@ -462,6 +463,7 @@ test("the assistant requires opt-in and drops a summary after switching messages
   let finish!: (value: string) => void;
   assistGate = new Promise((resolve) => { finish = resolve; });
   await askAssistant("Summarize");
+  expect(document.querySelector(".mail-assist .kibo-puff-top")).toBeTruthy();
   expect(assists).toEqual([{ session: "test", request: { action: "summary", id: "1" } }]);
   await openMessage("Invoice");
   await act(async () => { finish("Old result"); await assistGate; });
@@ -838,6 +840,8 @@ test("matching the message body tolerates HTML markup and link destinations, but
   expect(matchesPreview("Отчёт готов", tree)).toBe(false);
   const withBox = mailHtml('<p>Report</p><img src="https://x/a.png" alt="Jenkins Git Pr User marked the pull request as APPROVED" width="20" height="20">')!;
   expect(matchesPreview("Report [Jenkins Git Pr User marked the pull request as APPROVED]", withBox)).toBe(true);
+  const mention = mailHtml('<p>Запускает @Кузьмин Кирилл Сергеевич</p><p>10 января</p>')!;
+  expect(matchesPreview("Запускает @Кузьмин Кирилл Сергеевич<mailto:KSKuzmin@alfabank.ru>\r\n\r\n10 января", mention)).toBe(true);
   const { matchesMailFetch } = await import("../lib/pages/mail");
   const row = snapshot.messages[0];
   expect(matchesMailFetch(row, { id: row.id })).toBe(true);
@@ -1086,12 +1090,19 @@ test("Outlook history separates nested headers without hiding the signature or m
   expect(buttons).toHaveLength(2);
   expect(screen.getByText("My signature").closest(".mail-quote")).toBeNull();
   expect(document.querySelector(".mail-html hr")).toBeNull();
-  expect(screen.getByText("Report").closest("table")).toBeTruthy();
-  fireEvent.click(buttons[0]);
+  expect(buttons[0].getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText("First quote")).toBeNull();
+  expect(screen.queryByText("Report")).toBeNull();
+  fireEvent.click(buttons[0]);
+  expect(buttons[0].getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("First quote")).toBeTruthy();
+  expect(screen.getByText("Report").closest("table")).toBeTruthy();
+  expect(screen.getByText("Photo")).toBeTruthy();
+  expect(screen.queryByText("Second quote")).toBeNull();
+  fireEvent.click(buttons[1]);
   expect(screen.getByText("Second quote")).toBeTruthy();
   fireEvent.click(buttons[0]);
-  expect(screen.getByText("Photo")).toBeTruthy();
+  expect(screen.queryByText("First quote")).toBeNull();
   rerender(<MailHtml tree={tree} />);
   expect(document.querySelector(".mail-quote")).toBeNull();
   expect(document.querySelector(".mail-html hr")).toBeTruthy();

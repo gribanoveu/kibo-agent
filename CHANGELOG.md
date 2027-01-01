@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2027-01-01 Keep the previous message folded in the mail reader and show Kibo at work while the assistant writes.
 - 2027-01-01 Read formatted Markdown summaries in Mail and manage settings and folders in side panels.
 
 - 2027-01-01 Keep the mail list steady during refresh and deletion, and continue working with messages after closing a draft.

@@ -128,7 +128,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
           </button>
           <button type="button" className="iconbtn" disabled={mail.cached || mail.compose.busy || !!mail.pending}
             title={format} aria-label={format} onClick={mail.toggleHtml}>
-            {mail.pending === "html" ? <Loader2 size={16} /> : mail.formatted ? <FileText size={16} /> : <FileCode size={16} />}
+            {mail.pending === "html" ? <Loader2 className="mail-spin" size={16} /> : mail.formatted ? <FileText size={16} /> : <FileCode size={16} />}
           </button>
         </div>}
       </div>

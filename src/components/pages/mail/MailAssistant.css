@@ -17,7 +17,7 @@
 .mail-assist-head > svg { color: var(--accent); }
 .mail-assist-head .iconbtn { margin-left: auto; }
 .mail-assist > p { margin: 0; color: var(--text-dim); }
-.mail-assist-text { font-size: var(--fs-md); white-space: pre-wrap; line-height: 1.5; max-height: 16em; overflow: auto; user-select: text; }
+.mail-assist-text { font-size: var(--fs-md); white-space: pre-wrap; line-height: 1.5; padding-left: 4px; user-select: text; }
 .mail-assist-text .md { white-space: normal; }
 .mail-assist-text :is(.md-h1, .md-h2, .md-h3) { font-size: var(--fs-lg); }
 .mail-assist .btn { justify-self: start; }
