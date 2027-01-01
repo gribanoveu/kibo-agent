@@ -2889,8 +2889,6 @@
   "ui.shortcut.nextFile": "Следующий изменённый файл",
   "ui.shortcut.prevFile": "Предыдущий изменённый файл",
   "ui.shortcut.queue": "Отправить сообщение после текущего хода",
-  "ui.shortcut.roleNext": "Следующая роль в новом чате",
-  "ui.shortcut.rolePrev": "Предыдущая роль в новом чате",
   "ui.shortcut.save": "Сохранить файл или файл настроек",
   "ui.shortcut.send": "Отправить сообщение",
   "ui.shortcut.settings": "Настройки",

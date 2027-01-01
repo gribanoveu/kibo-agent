@@ -62,8 +62,6 @@ export const SHORTCUTS = {
   commandNext: { label: "ui.shortcut.commandNext", group: "ui.shortcut.group.chat", combos: [{ code: "ArrowDown" }] },
   commandPrev: { label: "ui.shortcut.commandPrev", group: "ui.shortcut.group.chat", combos: [{ code: "ArrowUp" }] },
   commandComplete: { label: "ui.shortcut.commandComplete", group: "ui.shortcut.group.chat", combos: [{ code: "Tab" }] },
-  roleNext: { label: "ui.shortcut.roleNext", group: "ui.shortcut.group.chat", combos: [{ code: "ArrowRight" }] },
-  rolePrev: { label: "ui.shortcut.rolePrev", group: "ui.shortcut.group.chat", combos: [{ code: "ArrowLeft" }] },
   closeFile: { label: "ui.shortcut.closeFile", group: "ui.shortcut.group.files", combos: [{ code: "KeyE", mod: true }] },
   // The same key as the shortcuts dialog: in an editor that can be written in, this one wins.
   comment: { label: "ui.shortcut.comment", group: "ui.shortcut.group.files", combos: [{ code: "Slash", mod: true }] },

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2027-01-01 Chat mode picks its role from a menu at the top of the message card, as Agent mode picks its folder, instead of a row of chips under the card.
 - 2027-01-01 The new chat's card keeps the folder, branch and model row inside its border above the message field, with more air around the text, the folder and the model easier to read, and Send dimmed until there is something to send.
 - 2027-01-01 The side panels' buttons — Overview, Terminal, the IDE layout and the ⋮ menu — moved out of the chat header into a vertical rail at the window's right edge, right of the panel they open.
 - 2027-01-01 The Analyst mode is gone: the conversation runs as the Agent, and the mode switch at the message box that chose between Agent and Analyst is no longer there. Chats and folders left in Analyst ask before a change until they are switched to Auto.

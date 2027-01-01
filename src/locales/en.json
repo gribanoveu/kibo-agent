@@ -2851,8 +2851,6 @@
   "ui.shortcut.nextFile": "Next changed file",
   "ui.shortcut.prevFile": "Previous changed file",
   "ui.shortcut.queue": "Send the message after the current turn",
-  "ui.shortcut.roleNext": "Next role in a new chat",
-  "ui.shortcut.rolePrev": "Previous role in a new chat",
   "ui.shortcut.save": "Save the file or the config file",
   "ui.shortcut.send": "Send the message",
   "ui.shortcut.settings": "Settings",

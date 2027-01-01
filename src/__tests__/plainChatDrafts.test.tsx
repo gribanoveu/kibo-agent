@@ -263,14 +263,19 @@ describe("Chat mode's box", () => {
     expect(readChatDraft(chatDraftKey("chat", null))).toBe("");
   });
 
-  /// A role that needs a Catalog feature is in the row only while it is on:
+  /// A role that needs a Catalog feature is in the menu only while it is on:
   /// the API role without the HTTP client would have nothing to send with.
   test("the role menu lists a role only while its feature is on", () => {
     const roles = [
       { id: "assistant", name: "Assistant", description: "Answers in text", feature: null },
       { id: "api", name: "API", description: "Tests an API", feature: "http-client" },
     ];
-    const listed = () => screen.queryAllByRole("radio").map((o) => o.textContent ?? "");
+    const listed = () => {
+      fireEvent.click(document.querySelector(".plain-tab .chip") as HTMLElement);
+      const names = [...document.querySelectorAll(".dropdown-item-label")].map((el) => el.textContent ?? "");
+      fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
+      return names;
+    };
     const { rerender } = render(chatScreen("a", undefined, false, "assistant", () => false, roles));
     expect(listed().some((n) => n.startsWith("API"))).toBe(false);
     rerender(chatScreen("a", undefined, false, "assistant", (id) => id === "http-client", roles));

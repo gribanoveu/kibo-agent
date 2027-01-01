@@ -28,9 +28,10 @@ import type { KubeconfigsState } from "../../hooks/pages/kube/useKubeconfigs";
 import "./PlainChat.css";
 import { t, useT } from "../../lib/ui/i18n";
 import { roleDescription, roleName } from "../../lib/chat/chatRoleText";
+import { Dropdown } from "../ui/Dropdown";
 
 
-/** Each role's sign, on its chip under the message box. */
+/** Each role's sign, on its chip in the card's top row. */
 const ROLE_ICONS: Record<ChatRoleId, Icon> = {
   assistant: MessagesSquare,
   kubernetes: ShipWheel,
@@ -114,8 +115,6 @@ export function PlainChat({
   // `key` is what keeps one chat's attached pictures off the next one's.
   const attachments = useAttachments(boxTakesPictures(imagesEnabled, chat.role), draftKey);
   const input = useRef<HTMLTextAreaElement>(null);
-  /** The role chips, so an arrow can put the focus on the one it picked. */
-  const rolesRef = useRef<HTMLDivElement>(null);
   // The box measures itself on every change of the text, so there is nothing to tell it.
   const dictation = useDictation({ on: dictate, draftKey, text: draft, setText: setDraft, area: input, onChange: () => {} });
   const correction = useLayoutCorrection({
@@ -260,56 +259,35 @@ export function PlainChat({
     return () => sized.disconnect();
   }, [fit]);
 
-  // Who the model is: small chips, each its own press, as the tools under a
-  // ChatGPT box are. One role per chat — what was said was said to it — so
-  // once it has started only its own is left, marked and not a press: on the
-  // strip beside the model, where the role's menu was; the row under the card
-  // is the empty chat's pick.
-  // The API role waits for its feature: off, and the row does not list it.
+  // Who the model is: the same menu the agent picks its folder with, at the
+  // left of the card's top row. One role per chat — what was said was said to
+  // it — so once it has started its own role is shown and not chosen here.
+  // The API role waits for its feature: off, and the menu does not list it.
   const offered = chat.roles.filter((r) => !r.feature || featureOn(r.feature));
-  const rolesRow = offered.length > 0 && (
-    <div className="plain-roles" role="radiogroup" aria-label={t("ui.plain.role")} ref={rolesRef}>
-      {(empty ? offered : offered.filter((r) => r.id === chat.role)).map((r, at) => {
-        const Icon = ROLE_ICONS[r.id];
-        const on = r.id === chat.role;
-        return (
-          <button
-            key={r.id}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            aria-disabled={!empty}
-            // One stop for the group, as a radio group is: the arrows
-            // move the choice, and the focus follows it.
-            tabIndex={on ? 0 : -1}
-            className={`plain-role${on ? " on" : ""}`}
-            title={empty ? roleDescription(r.id, r.description) : t("ui.plain.role_title")}
-            onClick={() => {
-              if (empty) chat.setRole(r.id);
-            }}
-            onKeyDown={(e) => {
-              if (!empty) return;
-              const step = matches(e, "roleNext") ? 1 : matches(e, "rolePrev") ? -1 : 0;
-              if (!step) return;
-              e.preventDefault();
-              const next = (at + step + offered.length) % offered.length;
-              chat.setRole(offered[next].id);
-              rolesRef.current?.querySelectorAll<HTMLButtonElement>(".plain-role")[next]?.focus();
-            }}
-          >
-            <Icon size={12} />
-            <span>{roleName(r.id, r.name)}</span>
-          </button>
-        );
-      })}
-    </div>
+  const current = offered.find((r) => r.id === chat.role);
+  const RoleIcon = ROLE_ICONS[chat.role];
+  const rolePick = offered.length > 0 && (
+    <Dropdown
+      locked={!empty}
+      title={empty ? roleDescription(chat.role, current?.description ?? "") : t("ui.plain.role_title")}
+      heading={t("ui.plain.role")}
+      label={
+        <span className="plain-role-name">
+          <RoleIcon size={13} />
+          <span className="plain-role-text">{roleName(chat.role, current?.name ?? "")}</span>
+        </span>
+      }
+      value={chat.role}
+      options={offered.map((r) => ({ value: r.id, label: roleName(r.id, r.name), hint: roleDescription(r.id, r.description) }))}
+      onPick={(id) => chat.setRole(id as ChatRoleId)}
+    />
   );
 
   // A new chat keeps the settings as the card's own top row, inside its
   // border; a chat under way keeps them under the card (Composer.tsx).
   const tabStrip = (
     <div className="plain-tab">
-      {!empty && rolesRow}
+      {rolePick}
       {chat.role === "kubernetes" && (
         <KubePanel pin={chat.kube} onPin={chat.setPin} kube={kube} onSetUpKube={onSetUpKube} />
       )}
@@ -452,7 +430,6 @@ export function PlainChat({
           {dictation.active && <DictationLine peaks={dictation.peaks} partial={dictation.partial} />}
         </section>
         {!empty && tabStrip}
-        {empty && rolesRow}
       </div>
     </>
   );
