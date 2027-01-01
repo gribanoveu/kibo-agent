@@ -245,7 +245,7 @@ impl FinishedTurn {
             // `ask` is the word the model was trained on for a turn that only
             // reads. A helper's turn is never one the user finishes; if one
             // got here, reading-only is what it was.
-            ConversationMode::Analyst | ConversationMode::Explore => "ask",
+            ConversationMode::Explore => "ask",
             ConversationMode::Review => "review",
         };
         let outcome = if self.cancelled { "cancelled" } else { "done" };
@@ -466,7 +466,7 @@ mod tests {
 
     #[test]
     fn a_turn_that_said_nothing_is_not_an_input() {
-        let mut turn = TurnFeatures::new(ConversationMode::Analyst);
+        let mut turn = TurnFeatures::new(ConversationMode::Explore);
         turn.observe(&said(""));
         assert!(turn.finish(&done(Vec::new())).is_none());
         turn.observe(&said("Ответ."));

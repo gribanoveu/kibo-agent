@@ -473,7 +473,6 @@ mod tests {
         let up_front = frame_with(ConversationMode::Agent, &[], &[], &deferred);
         assert!(up_front.mcp > 600, "the schema is counted where it is sent: {up_front:?}");
 
-        assert!(frame_with(ConversationMode::Analyst, &[], &[], &server()).mcp > 0, "Analyst offers a server's tools");
         let review = frame_with(ConversationMode::Review, &[], &[], &server());
         assert_eq!(review.mcp, 0, "a review offers no server's tools");
         assert!(review.tools < base.tools, "a review offers fewer built-in tools");

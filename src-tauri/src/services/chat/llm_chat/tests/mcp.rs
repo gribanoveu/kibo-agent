@@ -998,30 +998,25 @@ fn a_hidden_tool_is_nowhere_and_the_search_only_comes_with_something_to_find() {
     assert!(!search.description.contains("MCP") && search.description.contains("`gitBlame`"), "{}", search.description);
 }
 
-/// The app's rarer tools wait for `toolSearch` in Agent mode and Analyst,
-/// and one it found is declared from the next step on; where there is no
 /// A waiting tool is reachable only through a search: the tools do not
-/// change when one is found, in Agent or in Analyst, and a mode without a
-/// search has neither `toolSearch` nor `callTool`.
+/// change when one is found, and a mode without a search has neither
+/// `toolSearch` nor `callTool`.
 #[test]
 fn a_search_never_changes_the_tools() {
-    for mode in [ConversationMode::Agent, ConversationMode::Analyst] {
-        let mut h = harness(
-            "builtin-search",
-            vec![asks(vec![wants("s1", "toolSearch", r#"{"query":"blame"}"#)]), text("done")],
-        );
-        h.mode = mode;
-        h.session.context_limit = Some(1_000);
-        h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
-        let requests = h.provider.requests();
-        assert!(!tool_names(&requests[0]).contains(&"gitBlame".to_string()), "{mode:?}");
-        assert!(!tool_names(&requests[1]).contains(&"gitBlame".to_string()), "{mode:?}: {:?}", tool_names(&requests[1]));
-        assert_eq!(tool_names(&requests[0]), tool_names(&requests[1]), "{mode:?}");
-        assert!(tool_names(&requests[1]).contains(&"callTool".to_string()), "{mode:?}");
-        // Its schema came in the result instead.
-        let found = requests[1].messages.iter().filter_map(|m| m.content.as_deref()).find(|c| c.contains("gitBlame")).expect("the result");
-        assert!(found.contains("arguments schema"), "{found}");
-    }
+    let mut h = harness(
+        "builtin-search",
+        vec![asks(vec![wants("s1", "toolSearch", r#"{"query":"blame"}"#)]), text("done")],
+    );
+    h.session.context_limit = Some(1_000);
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    let requests = h.provider.requests();
+    assert!(!tool_names(&requests[0]).contains(&"gitBlame".to_string()));
+    assert!(!tool_names(&requests[1]).contains(&"gitBlame".to_string()), "{:?}", tool_names(&requests[1]));
+    assert_eq!(tool_names(&requests[0]), tool_names(&requests[1]));
+    assert!(tool_names(&requests[1]).contains(&"callTool".to_string()));
+    // Its schema came in the result instead.
+    let found = requests[1].messages.iter().filter_map(|m| m.content.as_deref()).find(|c| c.contains("gitBlame")).expect("the result");
+    assert!(found.contains("arguments schema"), "{found}");
 
     let mut review = harness("builtin-review", vec![text("hi")]);
     review.mode = ConversationMode::Review;
@@ -1037,35 +1032,29 @@ fn the_web_tools_are_offered_to_the_agent_only_when_its_search_is_on() {
     off.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
     assert!(off.provider.requests()[0].tools.iter().all(|t| t.name != "webSearch" && t.name != "webFetch"));
 
-    for mode in [ConversationMode::Agent, ConversationMode::Analyst] {
-        let mut on = harness("web-on", vec![asks(vec![wants("w1", "webSearch", r#"{"query":"tokio 2"}"#)]), text("ok")]);
-        on.mode = mode;
-        let searched = Arc::new(Mutex::new(Vec::new()));
-        let seen = searched.clone();
-        on.web = Some(Web::search_only(Arc::new(move |q: &crate::domain::pages::web_search::WebQuery| {
-            seen.lock().unwrap().push(q.query.to_string());
-            Ok(Vec::new())
-        })));
-        on.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
-        let names: Vec<String> = on.provider.requests()[0].tools.iter().map(|t| t.name.clone()).collect();
-        assert!(names.iter().any(|n| n == "webSearch") && names.iter().any(|n| n == "webFetch"), "{mode:?}: {names:?}");
-        assert_eq!(*searched.lock().unwrap(), ["tokio 2"], "{mode:?}");
-    }
+    let mut on = harness("web-on", vec![asks(vec![wants("w1", "webSearch", r#"{"query":"tokio 2"}"#)]), text("ok")]);
+    let searched = Arc::new(Mutex::new(Vec::new()));
+    let seen = searched.clone();
+    on.web = Some(Web::search_only(Arc::new(move |q: &crate::domain::pages::web_search::WebQuery| {
+        seen.lock().unwrap().push(q.query.to_string());
+        Ok(Vec::new())
+    })));
+    on.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    let names: Vec<String> = on.provider.requests()[0].tools.iter().map(|t| t.name.clone()).collect();
+    assert!(names.iter().any(|n| n == "webSearch") && names.iter().any(|n| n == "webFetch"), "{names:?}");
+    assert_eq!(*searched.lock().unwrap(), ["tokio 2"]);
 }
 
-/// Offered in Agent and Analyst beside the built-in tools; not in a review,
+/// Offered in Agent beside the built-in tools; not in a review,
 /// which has its own job and no user to ask.
 #[test]
 fn a_servers_tools_are_offered_where_the_mode_has_them() {
-    for mode in [ConversationMode::Agent, ConversationMode::Analyst] {
-        let mut h = with_server(harness("mcp-offered", vec![text("hi")]), 3);
-        h.mode = mode;
-        h.session.context_limit = Some(1_000);
-        h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
-        let offered = &h.provider.requests()[0].tools;
-        let tracker = offered.iter().find(|t| t.name == "mcp__tracker__find").expect("offered");
-        assert_eq!(tracker.description, "[MCP server \"tracker\"] Finds issues.");
-    }
+    let mut h = with_server(harness("mcp-offered", vec![text("hi")]), 3);
+    h.session.context_limit = Some(1_000);
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    let offered = &h.provider.requests()[0].tools;
+    let tracker = offered.iter().find(|t| t.name == "mcp__tracker__find").expect("offered");
+    assert_eq!(tracker.description, "[MCP server \"tracker\"] Finds issues.");
 
     let mut review = with_server(harness("mcp-review", vec![asks(vec![wants("m1", "mcp__tracker__find", "{}")]), text("ok")]), 3);
     review.mode = ConversationMode::Review;
@@ -1074,20 +1063,6 @@ fn a_servers_tools_are_offered_where_the_mode_has_them() {
     assert!(requests[0].tools.iter().all(|t| !t.name.starts_with("mcp__")));
     let refused = requests[1].messages.iter().find(|m| m.tool_call_id.as_deref() == Some("m1")).unwrap();
     assert!(refused.content.as_deref().unwrap().contains("not available in this conversation mode"));
-}
-
-/// The one thing in Analyst that might change something: it asks, as in Agent.
-#[test]
-fn an_analysts_call_to_a_server_asks_first() {
-    let mut h = with_server(harness("mcp-analyst-asks", vec![asks(vec![wants("m1", "mcp__tracker__find", "{}")])]), 3);
-    h.mode = ConversationMode::Analyst;
-    h.approval = asking();
-
-    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));
-    let ChatStreamOutcome::PendingApproval(pending) = outcome.expect("pauses") else {
-        panic!("expected a pause");
-    };
-    assert!(pending.calls[0].requires_confirmation);
 }
 
 /// The same gate as a write: it asks, and the round is charged the

@@ -420,8 +420,7 @@ impl ToolName {
             | ToolName::PullRequestCreate
             // Nothing is known about what a foreign tool does, and its
             // server's own hints are untrusted by the specification: it
-            // goes through the approval gate, in Analyst too, the one place
-            // it is offered beside a promise to leave the code alone.
+            // goes through the approval gate.
             | ToolName::Mcp => true,
             ToolName::ReadFile
             | ToolName::Grep

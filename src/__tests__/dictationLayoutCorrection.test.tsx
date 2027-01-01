@@ -42,8 +42,6 @@ const box = (dictate: boolean) => (
     onSend={() => {}}
     onStop={() => {}}
     running={false}
-    conversation="agent"
-    onConversation={() => {}}
     approvalMode="ask"
     onApprovalMode={() => {}} folderOpen
     models={{ choices: [], current: null }}

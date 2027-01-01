@@ -62,7 +62,6 @@ import { useGitBranch, useWorktreeOf } from "./hooks/workspace/useGitBranch";
 import { useChangeTotals } from "./hooks/workspace/useChangeTotals";
 import { useToast } from "./hooks/ui/useToast";
 import { nativeFrame, windowsFrame } from "./lib/window/window";
-import { useBackendSetting } from "./hooks/settings/useBackendSetting";
 import { useApprovalMemory } from "./hooks/chat/useApprovalMemory";
 import { useFolderConversation } from "./hooks/chat/useFolderConversation";
 import { chatDraftKey, forgetChatDraft } from "./hooks/chat/useChatDraft";
@@ -74,7 +73,7 @@ import { isBoolean, useStoredState } from "./hooks/ui/useStoredState";
 import { removeHook, removeMcpServer } from "./lib/configEntries";
 import { togglePane, toggleTerminal } from "./lib/window/docks";
 import { useShortcuts } from "./hooks/ui/useShortcuts";
-import { type ApprovalMode, type ConversationMode, getConversationMode, type PendingToolCall, previewCalls, setConversationMode } from "./lib/chat/chat";
+import { type ApprovalMode, type PendingToolCall, previewCalls } from "./lib/chat/chat";
 import type { ImagePart } from "./lib/chat/images";
 import { type ChatSummary, revealFolderlessChat } from "./lib/chat/savedChats";
 import { isFolderlessView } from "./lib/chat/folderless";
@@ -190,10 +189,8 @@ export default function App() {
   const [logOpen, setLogOpen] = useState(false);
   // The MCP and hooks dialogs: a form for one entry, or the whole file as JSON.
   const { mcpDialog, hooksDialog, mcpEditing, hooksEditing, addMcp, editMcp, editMcpFile, closeMcp, addHook, editHook, editHooksFile, closeHooks } = useConfigDialogs();
-  // What the agent may do this turn, and whether anyone is asked before it
-  // does it. Two chips, two questions — and both are enforced on the backend,
-  // so these hold only what the chips read back.
-  const conversation = useBackendSetting(setConversationMode, "agent" as ConversationMode, getConversationMode);
+  // Whoever is asked before a turn acts is enforced on the backend, so this
+  // holds only what the chip reads back.
   useT();
   const workspace = useWorkspace();
   const index = useIndexStatus(workspace.path);
@@ -277,7 +274,6 @@ export default function App() {
     history,
     workspace,
     folderSwitch,
-    conversation,
     replyLanguage: llm.settings?.replyLanguage ?? "auto",
     notify: toast.show,
     focusComposer,
@@ -336,7 +332,7 @@ export default function App() {
   useEffect(() => {
     void llm.reload();
   }, [agent.turn.status, plain.turn.status, llm.reload]);
-  // Servers start with an Agent or Analyst turn and may stop during one.
+  // Servers start with an Agent turn and may stop during one.
   // Settings shows both in "Where your data goes".
   const mcp = useMcp(shown("mcp") || shown("overview") || mcpEditing || settingsOpen, shownWorkspacePath, agent.turn.status, currentFolderless);
   const hooks = useHooks(shown("hooks") || hooksEditing || settingsOpen);
@@ -397,7 +393,6 @@ export default function App() {
     agent,
     folder: shownWorkspacePath,
     folderless: currentFolderless,
-    agentMode: conversation.value === "agent",
     compact: () => void compactNow(),
     send,
     trust: trust.ask,
@@ -405,11 +400,6 @@ export default function App() {
     serverPrompts,
     notify: toast.show,
   });
-
-  const pickConversation = async (mode: ConversationMode) => {
-    const failed = await conversation.pick(mode);
-    if (failed) toast.show(failed);
-  };
 
   // Said out loud in one direction only. Turning confirmations back on needs
   // no warning; Auto means the next write happens without anyone seeing it,
@@ -674,7 +664,7 @@ export default function App() {
             onBranch={agent.branch}
             onRewind={rewindTo}
             onFix={giveBack}
-            onOffer={conversation.value === "agent" ? (offer) => void pickOffer(offer) : undefined}
+            onOffer={(offer) => void pickOffer(offer)}
             steered={agent.steered}
             queueList={queueList}
             onWithdraw={agent.withdraw}
@@ -738,8 +728,6 @@ export default function App() {
             onStop={agent.cancel}
             running={agent.turn.status === "running"}
             blocked={agent.compacting}
-            conversation={conversation.value}
-            onConversation={pickConversation}
             approvalMode={approval.mode}
             onApprovalMode={pickApproval}
             folderOpen={!currentFolderless && workspace.path !== null}

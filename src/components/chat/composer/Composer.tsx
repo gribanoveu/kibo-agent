@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SendHorizontal, Square, ShieldCheck, ShieldOff, Hand, Bot, BookOpen, CornerDownRight, X } from "../../icons";
+import { SendHorizontal, Square, ShieldCheck, ShieldOff, Hand, CornerDownRight, X } from "../../icons";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
 import { Dropdown } from "../../ui/Dropdown";
@@ -8,8 +8,7 @@ import { IndexBadge } from "../../workspace/folder/IndexBadge";
 import { SlashMenu } from "./SlashMenu";
 import { commandFor, pendingHint, suggestCommands, typingCommandName, type SlashCommand } from "../../../lib/chat/slashCommands";
 import { matches, shortcutText } from "../../../lib/shortcuts";
-import type { ApprovalMode, ChatUsage, ContextUsage, ConversationMode } from "../../../lib/chat/chat";
-import { CONVERSATION_MODES } from "../../../lib/chat/chat";
+import type { ApprovalMode, ChatUsage, ContextUsage } from "../../../lib/chat/chat";
 import { boxTakesPictures, type ImagePart } from "../../../lib/chat/images";
 import type { IndexState } from "../../../lib/workspace/indexStatus";
 import type { ModelChoice } from "../../../hooks/settings/useLlmSettings";
@@ -60,10 +59,6 @@ type Props = {
       of its own at full width, the buttons a row under it — rather than waiting
       for the text to wrap to a second line. A new chat's box stays one row. */
   stacked?: boolean;
-  /** Both settings live above this component: the backend has to be told, and
-      a component does not call commands. */
-  conversation: ConversationMode;
-  onConversation: (mode: ConversationMode) => void;
   /** Which of Ask, Auto and Full access the turns from now on run in. */
   approvalMode: ApprovalMode;
   onApprovalMode: (mode: ApprovalMode) => void;
@@ -129,8 +124,6 @@ export function Composer({
   running,
   blocked = false,
   stacked = false,
-  conversation,
-  onConversation,
   approvalMode,
   onApprovalMode,
   folderOpen,
@@ -582,29 +575,6 @@ export function Composer({
               }}
             />
           </div>
-          {/* What the agent is for, at the row a turn starts from: an icon,
-              because the two words are in the menu under it — a bot for Agent, a
-              book for Analyst, whose work is reading the code and explaining it
-              — and the chip under the box keeps the model and its thinking. */}
-          <span className="composer-mode">
-            <Dropdown
-              right
-              // The icon says the mode to no one who does not know the glyph: the
-              // name carries it, as the approval chip's own words do.
-              title={t("ui.composer.panel.mode_current", {
-                mode: t(CONVERSATION_MODES.find((mode) => mode.value === conversation)?.label ?? "ui.mode.agent"),
-              })}
-              heading={t("ui.composer.panel.mode")}
-              label={
-                <span className="composer-chip-icon">
-                  {conversation === "analyst" ? <BookOpen size={14} /> : <Bot size={14} />}
-                </span>
-              }
-              value={conversation}
-              options={CONVERSATION_MODES.map((mode) => ({ value: mode.value, label: t(mode.label), hint: t(mode.hint) }))}
-              onPick={(picked) => onConversation(picked as ConversationMode)}
-            />
-          </span>
           {/* Who agrees before an edit or a command, at the row a turn starts
               from. The chip names the state and draws it: a raised hand while
               every change is put to the reader, a green shield while the agent

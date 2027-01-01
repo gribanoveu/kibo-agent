@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::domain::chat::chat_role::ChatRole;
-use crate::domain::chat::conversation_mode::{self, PickedMode};
+use crate::domain::chat::conversation_mode::{self, ConversationMode};
 use crate::domain::ui::features::{Feature, FeatureError, Features};
 use crate::domain::ui::settings::AppSettings;
 use crate::infra::app_dir;
@@ -167,17 +167,17 @@ fn views(settings: &AppSettings, app_dir: Option<&Path>) -> Vec<FeatureView> {
         .collect()
 }
 
-/// "Assistant chat", then the user's modes in a folder that list any of `tools`.
+/// "Assistant chat", then "Agent" when its turn in a folder offers any of `tools`.
 fn places(tools: &[crate::domain::chat::tools::ToolName]) -> Vec<String> {
     let roles = ChatRole::ALL
         .iter()
         .filter(|role| tools.iter().any(|tool| role.tools().contains(tool)))
         .map(|role| format!("{} chat", role.name()));
-    let modes = PickedMode::ALL
+    let agent = tools
         .iter()
-        .filter(|&&mode| tools.iter().any(|&tool| conversation_mode::offers(mode.into(), tool)))
-        .map(|mode| mode.name().to_string());
-    roles.chain(modes).collect()
+        .any(|&tool| conversation_mode::offers(ConversationMode::Agent, tool))
+        .then(|| "Agent".to_string());
+    roles.chain(agent).collect()
 }
 
 #[cfg(test)]
@@ -198,7 +198,7 @@ mod tests {
         assert_eq!(board.tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["board"]);
         assert!(board.summary.len() < board.description.len(), "the card reads a line, not the whole text");
         assert!(board.tools[0].description.contains("remind"), "{}", board.tools[0].description);
-        assert_eq!(board.places, ["Assistant chat", "Agent", "Analyst"]);
+        assert_eq!(board.places, ["Assistant chat", "Agent"]);
         assert_eq!(board.data.as_deref(), Some("~/.kibo/board.db"));
 
         std::fs::write(dir.join("board.json"), "[]").unwrap();

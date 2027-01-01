@@ -417,7 +417,7 @@ pub(crate) mod tests {
         assert_eq!(none.auth.as_deref(), Some("none"), "a word, not a model's way of saying nothing");
     }
 
-    /// The tool writes, so Analyst never gets it. A call that names a read is not risky;
+    /// The tool writes, so only an Agent turn is offered it. A call that names a read is not risky;
     /// one with no method is the template's, which the loop reads (`HttpStands::sending`).
     #[test]
     fn a_read_is_not_risky_and_a_write_or_the_unknown_is() {

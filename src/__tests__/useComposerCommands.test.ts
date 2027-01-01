@@ -25,7 +25,6 @@ type Over = Partial<{
   status: string;
   started: boolean;
   folder: string | null;
-  agentMode: boolean;
   files: { name: string; description: string; template: string; arguments?: string[]; argumentHint?: string }[];
   prompts: { server: string; name: string; title: string | null; description: string; arguments: { name: string; required: boolean; description: string }[] }[];
 }>;
@@ -42,7 +41,6 @@ function setup(over: Over = {}) {
     useComposerCommands({
       agent: agent as never,
       folder: over.folder === undefined ? "/repo" : over.folder,
-      agentMode: over.agentMode ?? true,
       compact: () => calls.push("compact"),
       send: (text, command) => {
         sent.push([text, command]);
@@ -72,8 +70,6 @@ describe("the composer's commands", () => {
     const noFolder = setup({ folder: null });
     expect(noFolder.byName("review")?.unavailable).toBe("Open a folder first");
     expect(noFolder.byName("trust")?.unavailable).toBe("Open a folder first");
-    const analyst = setup({ agentMode: false });
-    expect(analyst.byName("init")?.unavailable).toBe("Switch to Agent mode — it writes files");
   });
 
   test("compact, fork and trust run their own action", () => {

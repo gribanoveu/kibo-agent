@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { MessageKey } from "../ui/i18n";
 import type { ProcessInfo } from "../agents/processes";
 import type { WaitEndedView, WokenSubject } from "../chatTurnReducer";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -409,34 +408,6 @@ export type ContextUsage = {
 export async function contextUsage(chatId: string, messages: LlmMessage[], folderless = false): Promise<ContextUsage> {
   requireBackend();
   return invoke<ContextUsage>("chat_context_usage", { chatId, messages, folderless });
-}
-
-/** What the agent is allowed to be. Mirrors `domain::chat::conversation_mode::PickedMode`. */
-export type ConversationMode = "agent" | "analyst";
-
-/** The modes as the user sees them, in the composer's panel. The values are what `PickedMode` deserializes. */
-export const CONVERSATION_MODES: { value: ConversationMode; label: MessageKey; hint: MessageKey }[] = [
-  { value: "agent", label: "ui.mode.agent", hint: "ui.mode.agent.detail" },
-  { value: "analyst", label: "ui.mode.analyst", hint: "ui.mode.analyst.detail" },
-];
-
-/**
- * Chooses the mode for the turns that follow.
- *
- * Told to the backend rather than sent with each turn, because a paused turn
- * is resumed from a checkpoint that predates the chip — and because the mode
- * is enforced there, not here: the window asking nicely for fewer tools would
- * be a rule the model never sees.
- */
-export async function setConversationMode(mode: ConversationMode): Promise<void> {
-  requireBackend();
-  return invoke<void>("chat_set_mode", { mode });
-}
-
-/** The mode turns run in now: the one picked last, in any folder. */
-export async function getConversationMode(): Promise<ConversationMode> {
-  requireBackend();
-  return invoke<ConversationMode>("chat_mode");
 }
 
 /**

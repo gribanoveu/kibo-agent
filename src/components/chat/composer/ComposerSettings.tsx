@@ -175,9 +175,8 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, runn
         </div>
       )}
       {(meter !== null || error !== null || Boolean(status)) && <PanelLine />}
-      {/* What the agent is for and who agrees before it acts are both at the
-          box's own row now: an Analyst turn still asks before a server's tool,
-          and an unattended agent still cannot edit a file there. */}
+      {/* Who agrees before the agent acts is at the box's own row now: an
+          unattended turn still cannot edit a file without the gate knowing. */}
       <Dropdown
         right
         title={t("ui.composer.panel.model")}

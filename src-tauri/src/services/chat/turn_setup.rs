@@ -1006,7 +1006,7 @@ mod tests {
                 chat_id: "folder-chat",
                 turn_id: "t1",
                 workspace: &dir,
-                mode: ConversationMode::Analyst,
+                mode: ConversationMode::Agent,
                 approval: ApprovalPolicy::default(),
                 approval_now: None,
                 plan: None,
@@ -1065,9 +1065,11 @@ mod tests {
             let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
             assert_eq!(counted, [("", 24), (dir.display().to_string().as_str(), 12)]);
 
-            // An Analyst turn's prompt is not the Agent's: no variant counted.
+            // The folder's turn is the Agent's, so it counts under the variant it
+            // ran with; Chat mode's turn has no Agent prompt and counts under none.
             let turns = crate::infra::stores::daily_metrics::read(&[crate::domain::ui::metrics::Metric::AgentPromptTurns]).unwrap();
-            assert_eq!(turns, []);
+            let counted: Vec<_> = turns.iter().map(|r| (r.key.as_str(), r.value)).collect();
+            assert_eq!(counted, [("variant-1", 1)]);
         });
     }
 
@@ -1256,7 +1258,7 @@ mod tests {
                     chat_id: "c1",
                     turn_id: "t1",
                     workspace: &dir,
-                    mode: ConversationMode::Analyst,
+                    mode: ConversationMode::Agent,
                     approval: ApprovalPolicy::default(),
                     approval_now: Some(&live),
                     plan: Some("the plan"),
@@ -1297,7 +1299,7 @@ mod tests {
                     assert_eq!(turn.frozen.and_then(|f| f.folder.worktree_base.clone()).as_deref(), Some("main"), "and the base the move recorded");
                     assert_eq!(turn.frozen.map(|f| f.skills.clone()), Some(turn.skills.to_vec()), "the catalog the prompt lists");
                     assert_eq!(turn.frozen.and_then(|f| f.mcp.clone()), Some(turn.mcp.notes().to_vec()), "the servers the prompt names");
-                    assert!(matches!(turn.place, Place::Folder { mode: ConversationMode::Analyst, web: None, .. }));
+                    assert!(matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, web: None, .. }));
                     seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.http.is_some(), turn.pull_requests.is_some()));
                     Ok(ChatStreamOutcome::Done(crate::domain::chat::turn::ChatDone {
                         result: Default::default(),
@@ -1335,9 +1337,7 @@ mod tests {
             for mode in [ConversationMode::Review, ConversationMode::Explore] {
                 assert_eq!(starts(mode), 0, "{mode:?}");
             }
-            for mode in [ConversationMode::Agent, ConversationMode::Analyst] {
-                assert_eq!(starts(mode), 1, "{mode:?}");
-            }
+            assert_eq!(starts(ConversationMode::Agent), 1);
         });
     }
 

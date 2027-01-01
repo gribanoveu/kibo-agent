@@ -4,7 +4,6 @@ import { COMMIT_REQUEST, type Offer, PULL_REQUEST, PULL_REQUEST_ON_SERVER, REVIE
 import { continueInWorktree, exportChat, moveChatToWorktree } from "../../lib/chat/savedChats";
 import { pickSavePath } from "../../lib/ui/dialog";
 import { withLanguageReminder, type ReplyLanguage } from "../../lib/settings/settings";
-import type { ConversationMode } from "../../lib/chat/chat";
 import { STAY } from "./useSidebarActions";
 import type { useAgentTurn } from "./useAgentTurn";
 import type { useChatHistory } from "./useChatHistory";
@@ -13,7 +12,7 @@ import type { usePlainChat } from "./usePlainChat";
 import type { useWorkspace } from "../workspace/useWorkspace";
 import { errorText, t } from "../../lib/ui/i18n";
 
-/** What "Implement in Agent mode" says on the user's behalf. Shown in the transcript like anything they type. */
+/** What the plan's Implement button says on the user's behalf. Shown in the transcript like anything they type. */
 const IMPLEMENT_PLAN = "Implement the plan above. Work through the checklist in order.";
 
 /** A chat to open once its folder is the active one; `continue` is the press on the worktree offer. */
@@ -31,7 +30,6 @@ export function useChatRouting({
   history,
   workspace,
   folderSwitch,
-  conversation,
   replyLanguage,
   notify,
   focusComposer,
@@ -47,7 +45,6 @@ export function useChatRouting({
   history: Pick<ReturnType<typeof useChatHistory>, "chats" | "folderOf" | "folderlessIds" | "folderlessChats">;
   workspace: Pick<ReturnType<typeof useWorkspace>, "path" | "open" | "pick" | "close">;
   folderSwitch: Pick<ReturnType<typeof useFolderSwitch>, "guard">;
-  conversation: { value: ConversationMode; pick: (mode: ConversationMode) => Promise<string | null> };
   replyLanguage: ReplyLanguage;
   notify: (msg: string) => void;
   focusComposer: () => void;
@@ -199,13 +196,8 @@ export function useChatRouting({
     agent.send(text, sent, images);
   };
 
-  // The mode first, and only then the message: the backend reads the mode
-  // when the turn starts, and a turn sent a moment early would still be a
-  // plan that cannot write.
-  const implement = async () => {
-    const failed = await conversation.pick("agent");
-    if (failed) return notify(failed);
-    // Not `send`: that would drop the checklist the plan came with.
+  // Not `send`: that would drop the checklist the plan came with.
+  const implement = () => {
     agent.send(IMPLEMENT_PLAN, undefined, [], true);
   };
 

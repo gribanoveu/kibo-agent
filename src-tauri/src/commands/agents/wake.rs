@@ -159,7 +159,7 @@ async fn run_turn<R: Runtime>(
 ) -> Result<ChatStreamOutcome, ChatTurnError> {
     let Prepared { record, workspace, worktree_base, session, running } = prepared;
     session.cancel.store(false, Ordering::SeqCst);
-    session.begin_turn(state.mode());
+    session.begin_turn(crate::domain::chat::conversation_mode::ConversationMode::Agent);
     let mut messages = record.messages;
     messages.push(LlmMessage::user(note));
     run_off_the_event_loop(app, state, session, running, turn_id, chat, workspace, worktree_base, record.plan, move |turn| {

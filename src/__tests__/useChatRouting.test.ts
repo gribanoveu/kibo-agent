@@ -54,7 +54,6 @@ type Over = Partial<{
   newChatAnswer: boolean;
   compactResult: true | string | null;
   compacting: boolean;
-  modeFail: string | null;
   worktreeMain: string | null;
   pullRequestsOn: boolean;
   closeAnswer: boolean;
@@ -153,13 +152,6 @@ function setup(over: Over = {}) {
       return Promise.resolve(go());
     },
   };
-  const conversation = {
-    value: "agent" as const,
-    pick: async (mode: string) => {
-      calls.push(`pick:${mode}`);
-      return over.modeFail ?? null;
-    },
-  };
   const view = renderHook(() =>
     useChatRouting({
       agentMode: over.agentMode ?? true,
@@ -168,7 +160,6 @@ function setup(over: Over = {}) {
       history: history as never,
       workspace: workspace as never,
       folderSwitch: folderSwitch as never,
-      conversation,
       replyLanguage: over.replyLanguage ?? "auto",
       notify: (msg) => said.push(msg),
       focusComposer: () => focused++,
@@ -389,18 +380,14 @@ describe("the offers after an answer", () => {
     expect(sent).toEqual([]);
   });
 
-  test("the plan card opens the Plan tab and sends nothing; the tab's own button picks the writing mode first", async () => {
+  test("the plan card opens the Plan tab and sends nothing; the tab's own button starts the work", async () => {
     const { result, calls, sent } = setup();
     await act(async () => result.current.pickOffer({ kind: "plan", reason: "why" }));
     expect(calls).toEqual(["openPlan"]);
     expect(sent).toEqual([]);
     await act(async () => result.current.implement());
-    expect(calls).toEqual(["openPlan", "pick:agent"]);
+    expect(calls).toEqual(["openPlan"]);
     expect(sent).toEqual([["Implement the plan above. Work through the checklist in order.", undefined, [], true]]);
-    const refused = setup({ modeFail: "not now" });
-    await act(async () => refused.result.current.implement());
-    expect(refused.sent).toEqual([]);
-    expect(refused.said).toEqual(["not now"]);
   });
 
   test("worktree moves the chat and opens its folder beside this one; a failure drops the pending chat", async () => {

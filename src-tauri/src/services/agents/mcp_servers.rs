@@ -1,6 +1,6 @@
 //! The MCP servers the app keeps running.
 //!
-//! Started for the first Agent or Analyst turn that needs them and kept between turns —
+//! Started for the first Agent turn that needs them and kept between turns —
 //! a server's start can be a package download. An entry that changes, or is
 //! switched off, stops its server. Each open folder has servers of its own,
 //! started in it (F-8.4): a turn in one folder neither stops nor uses another's,

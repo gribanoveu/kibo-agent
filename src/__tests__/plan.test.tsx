@@ -285,10 +285,10 @@ describe("the Plan tab", () => {
   test("the handover is offered only with a plan to hand over", () => {
     let handed = 0;
     const { unmount } = tab({ plan: null, onImplement: () => handed++ });
-    expect(screen.queryByText("Implement in Agent mode")).toBeNull();
+    expect(screen.queryByText("Implement")).toBeNull();
     unmount();
     tab({ onImplement: () => handed++ });
-    fireEvent.click(screen.getByText("Implement in Agent mode"));
+    fireEvent.click(screen.getByText("Implement"));
     expect(handed).toBe(1);
   });
 

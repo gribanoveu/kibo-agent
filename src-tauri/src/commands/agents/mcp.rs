@@ -80,7 +80,7 @@ fn unless_closed(state: &AgentState, servers: &McpServers, root: &Path) {
 }
 
 /// A change stops what it switched off or changed at once; what it added
-/// starts with the next Agent or Analyst turn. In every open folder: the
+/// starts with the next Agent turn. In every open folder: the
 /// file is one for all of them.
 fn changed(config: McpConfig, servers: &McpServers, cwd: Option<&Path>) -> Result<McpView, UiError> {
     servers.prune(&config);

@@ -75,7 +75,7 @@ beforeEach(() => {
     toolsOn: true,
     layoutSwitchOn: false,
     layoutSwitchSupported: true,
-    places: ["Assistant chat", "Agent", "Analyst"],
+    places: ["Assistant chat", "Agent"],
     data: "~/.kibo/board.db",
     hasData: true,
     within: null,
@@ -102,7 +102,7 @@ describe("features on the catalog page", () => {
     fireEvent.click(panel.getByRole("tab", { name: "Tools" }));
     expect(panel.getByRole("tab", { name: "Tools" }).getAttribute("aria-selected")).toBe("true");
     expect(panel.getByRole("tab", { name: "Settings" }).getAttribute("aria-selected")).toBe("false");
-    expect(panel.getByText("Where: Assistant chat, Agent, Analyst")).toBeTruthy();
+    expect(panel.getByText("Where: Assistant chat, Agent")).toBeTruthy();
     expect(panel.getByText("When the user asks you to remind them…")).toBeTruthy();
     // And the settings are gone: the tab replaced them, rather than stacking on them.
     expect(panel.queryByText("~/.kibo/board.db")).toBeNull();
@@ -188,7 +188,7 @@ describe("features on the catalog page", () => {
       name: "Bitbucket",
       on: true,
       tools: [{ name: "pullRequestStatus", description: "The pull request of a branch" }],
-      places: ["Agent", "Analyst"],
+      places: ["Agent"],
     };
     render(<CatalogPage openPane={() => {}} />);
     await settle();

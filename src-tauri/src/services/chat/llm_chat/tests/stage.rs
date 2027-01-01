@@ -465,7 +465,7 @@ fn parallel_sessions_change_in_notes_not_in_the_frozen_prompt() {
 }
 
 /// The neighbour paragraph names the move only to a mode that can offer it:
-/// a chat frozen in Agent and gone on in Analyst is told the paragraph as it
+/// a chat frozen in Agent and gone on in Review is told the paragraph as it
 /// is now, once, as a note — not left with the offer advice of the frozen one.
 #[test]
 fn a_mode_change_says_the_neighbour_paragraph_as_the_mode_now_has_it() {
@@ -474,14 +474,14 @@ fn a_mode_change_says_the_neighbour_paragraph_as_the_mode_now_has_it() {
     h.frozen = Some(Frozen { rules: Vec::new(), parallel: prompt::parallel_block(&h.parallel, ConversationMode::Agent), folder: place_of(&h.root), ..Frozen::default() });
 
     let one = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
-    h.mode = ConversationMode::Analyst;
+    h.mode = ConversationMode::Review;
     let mut history = one;
     history.push(LlmMessage::user("next"));
     let two = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
     let notes = notes_of(&two, "Parallel sessions");
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("chat \"neighbour\""), "{}", notes[0]);
-    assert!(!notes[0].contains("`offer`"), "the Analyst's paragraph asks for no offer: {}", notes[0]);
+    assert!(!notes[0].contains("`offer`"), "the Review's paragraph asks for no offer: {}", notes[0]);
     for request in h.provider.requests() {
         assert!(system_says(&request, "`offer`, kind `worktree`"), "the prompt stays as the chat began");
     }
