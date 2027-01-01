@@ -197,6 +197,7 @@ pub fn run() {
         // Tauri's to know: the resource directory of the installed app.
         .setup(|app| {
             use tauri::Manager;
+            commands::agents::calendar::install(app);
             // A chat's processes and helper runs are kept in `chats.db` as well,
             // so a chat reopened after a restart still lists them.
             let runs: std::sync::Arc<dyn domain::chat::runs::RunLog> = std::sync::Arc::new(infra::stores::run_store::RunStore);
@@ -371,6 +372,7 @@ pub fn run() {
             commands::window::updates::app_update_check,
             commands::window::updates::app_update_download,
             commands::window::updates::app_update_install,
+            commands::window::notifications::system_notify,
             commands::workspace::workspace::workspaces_restore,
             commands::workspace::workspace::workspace_add,
             commands::workspace::workspace::workspace_close,
@@ -527,8 +529,36 @@ pub fn run() {
             commands::window::processes::processes_running,
             commands::window::processes::process_stop,
             commands::agents::agents::agents_list,
+            commands::pages::mail::mail_cached,
+            commands::pages::mail::mail_autosave,
+            commands::pages::mail::mail_edit_folder,
+            commands::pages::mail::mail_assist,
+            commands::pages::mail::mail_inbox,
+            commands::pages::mail::mail_search,
+            commands::pages::mail::mail_save_attachment,
+            commands::pages::mail::mail_unread,
+            commands::pages::mail::mail_settings,
+            commands::pages::mail::mail_settings_save,
+            commands::pages::mail::mail_preview,
+            commands::pages::mail::mail_send,
+            commands::pages::mail::mail_respond,
+            commands::pages::mail::mail_create_meeting,
+            commands::pages::mail::mail_save_draft,
             commands::pages::board::board_list,
             commands::pages::board::board_change,
+            commands::agents::calendar::meeting_calendar_connect,
+            commands::agents::calendar::meeting_calendar_sync,
+            commands::agents::calendar::meeting_calendar_resume,
+            commands::agents::calendar::meeting_calendar_disconnect,
+            commands::agents::calendar::meeting_calendar_day,
+            commands::agents::calendar::meeting_calendar_exclude,
+            commands::agents::calendar::meeting_calendar_model_access,
+            commands::agents::calendar::meeting_schedule_delay,
+            commands::agents::calendar::meeting_schedule_set,
+            commands::agents::calendar::meeting_schedule_test,
+            commands::agents::calendar::meeting_schedule_settings,
+            commands::agents::calendar::meeting_schedule_permission,
+            commands::agents::calendar::meeting_schedule_active,
             commands::agents::meeting::meeting_list,
             commands::agents::meeting::meeting_get,
             commands::agents::meeting::meeting_delete,
@@ -659,6 +689,8 @@ pub fn run() {
             // and exit, and this does not leave that to them.
             if let tauri::RunEvent::Exit = event {
                 use tauri::Manager;
+                app.state::<std::sync::Arc<services::pages::calendar::scheduler::Background>>().shutdown();
+                app.state::<std::sync::Arc<services::pages::calendar::Calendar>>().set_enabled(false);
                 app.state::<std::sync::Arc<services::agents::mcp_servers::McpServers>>().stop_all();
                 app.state::<std::sync::Arc<infra::process::background::Processes>>().stop_all();
                 app.state::<std::sync::Arc<infra::process::terminal::Terminals>>().close_all();

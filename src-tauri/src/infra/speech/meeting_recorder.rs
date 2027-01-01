@@ -22,7 +22,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::domain::pages::meeting::MeetingError;
-use crate::domain::pages::recording::{self, Levels, RecordingState, Source, CHANNELS, HEADER_BYTES, RATE};
+use crate::domain::pages::recording::{self, Access, CaptureMode, Levels, RecordingState, Source, CHANNELS, HEADER_BYTES, RATE};
 use crate::infra::speech::microphone::{parse_chosen, Input, CHECK};
 
 /// How often what the devices gave is written, and its levels told: ten a
@@ -54,7 +54,15 @@ enum Slot {
     Stopping(String),
 }
 
+struct EnableMicrophone {
+    chosen: Option<cpal::DeviceId>,
+    muted: Arc<AtomicBool>,
+    reply: mpsc::Sender<Result<(), MeetingError>>,
+}
+
 struct Session {
+    enable: mpsc::Sender<EnableMicrophone>,
+    mode: CaptureMode,
     id: String,
     stop: mpsc::Sender<()>,
     thread: JoinHandle<Result<(), MeetingError>>,
@@ -67,11 +75,11 @@ struct Session {
 }
 
 impl Recorder {
-    /// Records into `path` as `id` from now on, once a device is open, from
-    /// `microphone` (a [`Microphone`]'s id) while it is plugged in and the
+    /// Records into `path` as `id`. Only dual capture uses the selected
+    /// `microphone` while it is plugged in and the
     /// default otherwise; how loud each side is goes to `levels` as it
     /// records, and an end without [`stop`](Self::stop) to `ended`.
-    pub fn start(&self, id: &str, path: &Path, microphone: Option<&str>, levels: LevelSink, ended: EndSink) -> Result<(), MeetingError> {
+    pub fn start(&self, id: &str, path: &Path, mode: CaptureMode, microphone: Option<&str>, levels: LevelSink, ended: EndSink) -> Result<(), MeetingError> {
         {
             let mut slot = self.slot();
             if !matches!(*slot, Slot::Free) {
@@ -80,14 +88,18 @@ impl Recorder {
             *slot = Slot::Starting(false);
         }
         let (stop, stopped) = mpsc::channel();
+        let (enable, requests) = mpsc::channel();
         let (ready, opened) = mpsc::sync_channel(1);
         let (path, path_kept) = (path.to_path_buf(), path.to_path_buf());
-        let chosen = parse_chosen(microphone);
-        let (frames, muted, done) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let chosen = match mode {
+            CaptureMode::Both => parse_chosen(microphone),
+            CaptureMode::SystemOnly => None,
+        };
+        let (frames, muted, done) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicBool::new(mode == CaptureMode::SystemOnly)), Arc::new(AtomicBool::new(false)));
         let (written, silent, over) = (frames.clone(), muted.clone(), done.clone());
         let thread = std::thread::spawn(move || {
             let host = cpal::default_host();
-            let (file, mic, call) = match open_all(&host, &path, chosen, silent) {
+            let (file, mic, call) = match open_all(&path, mode, chosen, silent, super::recording_access::call_status, |input| input.connect(&host)) {
                 Ok(opened) => opened,
                 Err(e) => {
                     let _ = ready.send(Err(e));
@@ -95,7 +107,7 @@ impl Recorder {
                 }
             };
             let _ = ready.send(Ok(()));
-            match record(&host, file, mic, call, &stopped, &written, &*levels) {
+            match record(&host, file, mic, call, &stopped, &requests, &written, &*levels) {
                 Ended::Asked(result) => result,
                 Ended::ByItself(e) => {
                     over.store(true, Ordering::Release);
@@ -116,7 +128,7 @@ impl Recorder {
                 Err(MeetingError::Cancelled)
             }
             Ok(Ok(())) => {
-                *slot = Slot::Recording(Session { id: id.to_string(), stop, thread, frames, muted, done });
+                *slot = Slot::Recording(Session { enable, mode, id: id.to_string(), stop, thread, frames, muted, done });
                 Ok(())
             }
             Ok(Err(e)) => {
@@ -132,8 +144,19 @@ impl Recorder {
 
     /// The recording ended and its file whole; its id.
     pub fn stop(&self) -> Result<String, MeetingError> {
+        self.stop_owned(None)
+    }
+
+    /// Ownership and the transition to Stopping share the slot lock. An old
+    /// timer must not even cancel a new session still opening its devices.
+    pub(crate) fn stop_owned(&self, expected: Option<&str>) -> Result<String, MeetingError> {
         let session = {
             let mut slot = self.slot();
+            if let Some(id) = expected {
+                if !matches!(&*slot, Slot::Recording(s) if s.id == id) {
+                    return Err(MeetingError::NotRecording);
+                }
+            }
             match std::mem::take(&mut *slot) {
                 Slot::Recording(session) => {
                     *slot = Slot::Stopping(session.id.clone());
@@ -177,6 +200,8 @@ impl Recorder {
         let (stop, stopped) = mpsc::channel();
         let done = Arc::new(AtomicBool::new(false));
         let session = Session {
+            enable: mpsc::channel().0,
+            mode: CaptureMode::Both,
             id: id.to_string(),
             stop,
             thread: std::thread::spawn(move || thread(stopped)),
@@ -192,6 +217,7 @@ impl Recorder {
     pub fn current(&self) -> Option<RecordingState> {
         match &*self.slot() {
             Slot::Recording(s) => Some(RecordingState {
+                mode: s.mode,
                 id: s.id.clone(),
                 seconds: s.frames.load(Ordering::Relaxed) as f32 / RATE as f32,
                 muted: s.muted.load(Ordering::Relaxed),
@@ -210,26 +236,72 @@ impl Recorder {
         }
     }
 
-    /// The microphone written as silence from now on, or heard again. The
-    /// stream stays open: the two sides stay in step, and unmuting is at once.
-    pub fn mute(&self, on: bool) -> Result<(), MeetingError> {
-        match &*self.slot() {
-            Slot::Recording(s) => {
+    /// Never wait for the capture thread while holding the session lock.
+    /// A permission prompt can outlive the session that requested it.
+    pub fn mute(&self, id: &str, on: bool, microphone: Option<&str>) -> Result<(), MeetingError> {
+        let (reply, result) = mpsc::channel();
+        {
+            let slot = self.slot();
+            let Slot::Recording(s) = &*slot else { return Err(MeetingError::NotRecording) };
+            if s.id != id { return Err(MeetingError::NotRecording); }
+            if on || s.mode == CaptureMode::Both {
                 s.muted.store(on, Ordering::Relaxed);
-                Ok(())
+                return Ok(());
             }
-            _ => Err(MeetingError::NotRecording),
+            s.enable.send(EnableMicrophone {
+                chosen: parse_chosen(microphone),
+                muted: s.muted.clone(),
+                reply,
+            }).map_err(|_| MeetingError::NotRecording)?;
         }
+        result.recv().map_err(|_| MeetingError::NotRecording)?
     }
 }
 
-/// Both sides and the file, once at least one side is open: a call is worth
-/// recording without a microphone, and the other way round. A side that did
-/// not open is tried again each [`CHECK`].
-fn open_all(host: &cpal::Host, path: &Path, chosen: Option<cpal::DeviceId>, muted: Arc<AtomicBool>) -> Result<(WavWriter, Input, Input), MeetingError> {
-    let (mut mic, mut call) = (Input::new(Source::Microphone, muted)?, Input::new(Source::Call, Arc::default())?);
-    mic.chosen = chosen;
-    either(mic.connect(host), call.connect(host))?;
+/// The new track joins at the WAV's current position. Otherwise its first
+/// timestamp would insert the entire elapsed recording as a second gap.
+fn enable_microphone(
+    mic: &mut Option<Input>,
+    written: u64,
+    muted: Arc<AtomicBool>,
+    chosen: Option<cpal::DeviceId>,
+    connect: impl FnOnce(&mut Input) -> Result<(), MeetingError>,
+) -> Result<(), MeetingError> {
+    if mic.is_none() {
+        let mut input = Input::new(Source::Microphone, muted.clone())?;
+        input.chosen = chosen;
+        input.track.take(written as usize);
+        connect(&mut input)?;
+        *mic = Some(input);
+    }
+    muted.store(false, Ordering::Relaxed);
+    Ok(())
+}
+
+fn open_all(
+    path: &Path,
+    mode: CaptureMode,
+    chosen: Option<cpal::DeviceId>,
+    muted: Arc<AtomicBool>,
+    call_access: impl FnOnce() -> Access,
+    mut connect: impl FnMut(&mut Input) -> Result<(), MeetingError>,
+) -> Result<(WavWriter, Option<Input>, Input), MeetingError> {
+    let mut call = Input::new(Source::Call, Arc::default())?;
+    let mic = match mode {
+        CaptureMode::Both => {
+            let mut mic = Input::new(Source::Microphone, muted)?;
+            mic.chosen = chosen;
+            either(connect(&mut mic), connect(&mut call))?;
+            Some(mic)
+        }
+        CaptureMode::SystemOnly => {
+            if matches!(call_access(), Access::Denied | Access::NotAsked) {
+                return Err(MeetingError::CallAccess);
+            }
+            connect(&mut call)?;
+            None
+        }
+    };
     Ok((WavWriter::create(path)?, mic, call))
 }
 
@@ -261,40 +333,75 @@ enum Ended {
 fn record(
     host: &cpal::Host,
     mut file: WavWriter,
-    mut mic: Input,
+    mut mic: Option<Input>,
     mut call: Input,
     stop: &Receiver<()>,
+    requests: &Receiver<EnableMicrophone>,
     frames_written: &AtomicU64,
     levels: &dyn Fn(Levels),
 ) -> Ended {
+    let system_start = mic.is_none();
     let mut origin = None;
+    let started = std::time::Instant::now();
     let mut ticks = 0u32;
     loop {
         let flush = !matches!(stop.recv_timeout(TICK), Err(RecvTimeoutError::Timeout));
         ticks += 1;
         if flush {
             // Closed first: nothing arrives after what is flushed.
-            mic.stream = None;
+            if let Some(m) = &mut mic {
+                m.stream = None;
+            }
             call.stream = None;
-        } else if ticks % CHECK == 0 {
-            mic.follow(host, &mut origin);
-            call.follow(host, &mut origin);
+        } else {
+            if let Ok(request) = requests.try_recv() {
+                let result = enable_microphone(&mut mic, file.frames(), request.muted, request.chosen, |input| input.connect(host));
+                let _ = request.reply.send(result);
+            }
+            if ticks % CHECK == 0 {
+                if let Some(m) = &mut mic {
+                    m.follow(host, &mut origin);
+                }
+                if system_start {
+                    if let Err(e) = call.try_follow(host, &mut origin) {
+                        return file.output_lost(&call.track.pending, e);
+                    }
+                } else {
+                    call.follow(host, &mut origin);
+                }
+            }
         }
-        // From the first sound of either side, whichever is pulled first.
         if origin.is_none() {
-            origin = mic.track.first_at().into_iter().chain(call.track.first_at()).min();
+            // Either track may be the first to deliver after a silent start.
+            let first = mic.as_ref().and_then(|m| m.track.first_at()).into_iter().chain(call.track.first_at()).min();
+            origin = first.map(|at| at.checked_sub(Duration::from_secs_f64(file.frames() as f64 / RATE as f64)).unwrap_or(at));
         }
-        let (mic_level, call_level) = (mic.track.pull(&mut origin, flush), call.track.pull(&mut origin, flush));
-        let muted = mic.is_muted();
-        let (m, c) = (&mut mic.track, &mut call.track);
-        let frames = recording::frames_ready((m.pending.len(), m.end), (c.pending.len(), c.end), MAX_LAG, flush);
-        let full = match file.append(&recording::interleave(&m.pending, &c.pending, frames)) {
+        let call_level = call.track.pull(&mut origin, flush);
+        let c = &mut call.track;
+        let (mic_level, muted, result) = match &mut mic {
+            Some(input) => {
+                let muted = input.is_muted();
+                let m = &mut input.track;
+                let mic_level = m.pull(&mut origin, flush);
+                let frames = recording::frames_ready((m.pending.len(), m.end), (c.pending.len(), c.end), MAX_LAG, flush);
+                let result = file.append(&recording::interleave(&m.pending, &c.pending, frames));
+                m.take(frames);
+                c.take(frames);
+                (mic_level, muted, result)
+            }
+            None => {
+                let slack = if flush { Duration::ZERO } else { TICK };
+                let frames = recording::system_frames(started.elapsed(), file.frames(), c.pending.len(), slack);
+                let result = file.append_system(&c.pending, frames);
+                c.take(frames);
+                (0.0, true, result)
+            }
+        };
+        let full = match result {
             Ok(full) => full,
             Err(e) if flush => return Ended::Asked(Err(e)),
             Err(e) => return Ended::ByItself(e),
         };
-        m.take(frames);
-        c.take(frames);
         let written = file.frames();
         frames_written.store(written, Ordering::Relaxed);
         levels(Levels { seconds: written as f32 / RATE as f32, mic: mic_level, call: call_level, muted });
@@ -315,7 +422,7 @@ struct WavWriter {
 
 impl WavWriter {
     fn create(path: &Path) -> Result<Self, MeetingError> {
-        let mut file = File::create(path).map_err(store)?;
+        let mut file = File::create_new(path).map_err(store)?;
         file.write_all(&recording::wav_header(CHANNELS, 0)).map_err(store)?;
         Ok(WavWriter { file, written: 0 })
     }
@@ -327,6 +434,24 @@ impl WavWriter {
         self.file.write_all(bytes).map_err(store)?;
         self.written += bytes.len() as u32;
         Ok(bytes.len() == room)
+    }
+
+    fn output_lost(mut self, pending: &[f32], error: MeetingError) -> Ended {
+        let saved = self.append_system(pending, pending.len()).and_then(|_| self.finish());
+        Ended::ByItself(saved.err().unwrap_or(error))
+    }
+
+    // Bound the allocation even after a long gap with no callbacks.
+    fn append_system(&mut self, mut call: &[f32], mut frames: usize) -> Result<bool, MeetingError> {
+        while frames > 0 {
+            let count = frames.min(RATE as usize);
+            if self.append(&recording::interleave(&[], call, count))? {
+                return Ok(true);
+            }
+            frames -= count;
+            call = &call[count.min(call.len())..];
+        }
+        Ok(false)
     }
 
     fn frames(&self) -> u64 {
@@ -458,6 +583,7 @@ mod tests {
             .start(
                 "live",
                 &path,
+                CaptureMode::Both,
                 Some(&first.id),
                 Box::new(move |l| {
                     let mut m = told.lock().unwrap();
@@ -466,11 +592,11 @@ mod tests {
                 Box::new(|e| panic!("ended by itself: {e}")),
             )
             .unwrap();
-        assert_eq!(recorder.start("again", &path, None, Box::new(|_| {}), Box::new(|_| {})), Err(MeetingError::AlreadyRecording));
+        assert_eq!(recorder.start("again", &path, CaptureMode::Both, None, Box::new(|_| {}), Box::new(|_| {})), Err(MeetingError::AlreadyRecording));
         let _ = std::process::Command::new("say").args(["-v", "Milena", "Проверка записи созвона, раз, два, три"]).status();
         std::thread::sleep(Duration::from_millis(300));
         // Muted, the microphone's side is silence however loud it is around it.
-        recorder.mute(true).unwrap();
+        recorder.mute("live", true, None).unwrap();
         std::thread::sleep(Duration::from_millis(300)); // what arrived before the mute is written first
         let muted_from = recorder.current().unwrap().seconds;
         let _ = std::process::Command::new("say").args(["-v", "Milena", "Этого не слышно"]).status();
@@ -528,11 +654,124 @@ mod tests {
         if stopped {
             stop.send(()).unwrap();
         }
-        record(&cpal::default_host(), file, mic, call, &asked, &AtomicU64::new(0), &|_| {})
+        record(&cpal::default_host(), file, Some(mic), call, &asked, &mpsc::channel().1, &AtomicU64::new(0), &|_| {})
     }
 
     fn sides() -> (Input, Input) {
         (Input::new(Source::Microphone, Arc::default()).unwrap(), Input::new(Source::Call, Arc::default()).unwrap())
+    }
+
+    #[test]
+    fn system_only_opens_just_loopback_and_writes_silence_on_the_left() {
+        let path = temp("system-only");
+        let mut opened = Vec::new();
+        let (file, mic, call) = open_all(&path, CaptureMode::SystemOnly, None, Arc::default(), || Access::Granted, |input| {
+            opened.push(input.source());
+            Ok(())
+        }).unwrap();
+        assert_eq!(opened, [Source::Call]);
+        assert!(mic.is_none());
+        give(&call.track, 0, std::iter::repeat_n(0.5, 160));
+        give(&call.track, 200, std::iter::repeat_n(-0.5, 160));
+        let (stop, asked) = mpsc::channel();
+        stop.send(()).unwrap();
+        let ended = record(&cpal::default_host(), file, mic, call, &asked, &mpsc::channel().1, &AtomicU64::new(0), &|l| {
+            assert!(l.muted && l.mic == 0.0 && l.call == 0.5);
+        });
+        assert!(matches!(ended, Ended::Asked(Ok(()))));
+        let wav = std::fs::read(path).unwrap();
+        let frames: Vec<_> = wav[HEADER_BYTES as usize..].chunks_exact(4).collect();
+        assert!(frames.iter().all(|f| f[..2] == [0, 0]));
+        let right = |i: usize| i16::from_le_bytes([frames[i][2], frames[i][3]]);
+        assert!(right(0) > 0 && right(1600) == 0 && right(3200) < 0);
+    }
+
+    #[test]
+    fn system_only_fails_without_output_and_a_late_unmute_cannot_affect_another_call() {
+        let path = temp("system-denied");
+        for access in [Access::Denied, Access::NotAsked] {
+            let denied = open_all(&path, CaptureMode::SystemOnly, None, Arc::default(), || access, |_| panic!("device opened"));
+            assert!(matches!(denied, Err(MeetingError::CallAccess)));
+        }
+        let result = open_all(&path, CaptureMode::SystemOnly, None, Arc::default(), || Access::Granted, |input| {
+            assert_eq!(input.source(), Source::Call);
+            Err(MeetingError::CallAccess)
+        });
+        assert!(matches!(result, Err(MeetingError::CallAccess)));
+        assert!(!path.exists());
+        let recorder = Recorder::default();
+        recorder.pretend("r");
+        if let Slot::Recording(session) = &mut *recorder.slot() {
+            session.mode = CaptureMode::SystemOnly;
+            session.muted.store(true, Ordering::Relaxed);
+        }
+        assert_eq!(recorder.mute("previous", false, None), Err(MeetingError::NotRecording));
+        assert!(recorder.current().unwrap().muted);
+        recorder.stop().unwrap();
+    }
+
+    #[test]
+    fn joining_a_microphone_keeps_the_existing_timeline_and_can_retry() {
+        let muted = Arc::new(AtomicBool::new(true));
+        let mut mic = None;
+        let path = temp("late-microphone");
+        let mut file = WavWriter::create(&path).unwrap();
+        let (_, call) = sides();
+        give(&call.track, 0, std::iter::repeat_n(0.5, RATE as usize));
+        let mut origin = call.track.first_at();
+        let mut call = call;
+        call.track.pull(&mut origin, false);
+        file.append_system(&call.track.pending, RATE as usize).unwrap();
+        call.track.take(RATE as usize);
+        let denied = enable_microphone(&mut mic, file.frames(), muted.clone(), None, |_| Err(MeetingError::MicAccess));
+        assert_eq!(denied, Err(MeetingError::MicAccess));
+        assert!(mic.is_none() && muted.load(Ordering::Relaxed));
+        enable_microphone(&mut mic, file.frames(), muted.clone(), None, |_| Ok(())).unwrap();
+        enable_microphone(&mut mic, file.frames(), muted.clone(), None, |_| panic!("already connected")).unwrap();
+        assert!(!muted.load(Ordering::Relaxed));
+        let mut input = mic.unwrap();
+        give(&input.track, 1000, std::iter::repeat_n(0.25, 160));
+        give(&call.track, 1000, std::iter::repeat_n(0.5, 160));
+        input.track.pull(&mut origin, true);
+        call.track.pull(&mut origin, true);
+        assert_eq!(input.track.pending.len(), 160);
+        file.append(&recording::interleave(&input.track.pending, &call.track.pending, 160)).unwrap();
+        file.finish().unwrap();
+        let wav = std::fs::read(path).unwrap();
+        let frames = &wav[HEADER_BYTES as usize..];
+        assert_eq!(frames.len(), (RATE as usize + 160) * 4);
+        for (i, frame) in frames.chunks_exact(4).enumerate() {
+            assert_eq!(frame[..2] == [0, 0], i < RATE as usize);
+            assert_ne!(frame[2..], [0, 0]);
+        }
+    }
+
+    #[test]
+    fn output_loss_finishes_the_last_buffer_and_reports_failure() {
+        let path = temp("output-lost");
+        let mut file = WavWriter::create(&path).unwrap();
+        file.append_system(&[0.5], 1).unwrap();
+        let ended = file.output_lost(&[-0.5], MeetingError::NoDevice("sound output"));
+        assert!(matches!(ended, Ended::ByItself(MeetingError::NoDevice(_))));
+        let wav = std::fs::read(path).unwrap();
+        assert_eq!(wav[..44], recording::wav_header(2, 8));
+        assert_eq!(wav[44..], recording::interleave(&[], &[0.5, -0.5], 2));
+    }
+
+    #[test]
+    fn silent_loopback_keeps_time_and_flushes_the_last_tick() {
+        let path = temp("system-silence");
+        let mut file = WavWriter::create(&path).unwrap();
+        let elapsed = Duration::from_secs(3);
+        let due = recording::system_frames(elapsed, 0, 0, TICK);
+        assert_eq!(due, 46400);
+        file.append_system(&[], due).unwrap();
+        let rest = recording::system_frames(elapsed, file.frames(), 0, Duration::ZERO);
+        file.append_system(&[], rest).unwrap();
+        file.finish().unwrap();
+        let wav = std::fs::read(path).unwrap();
+        assert_eq!(wav[..44], recording::wav_header(2, 48000 * 4));
+        assert!(wav[44..].iter().all(|&b| b == 0));
     }
 
     #[test]
@@ -591,8 +830,8 @@ mod tests {
         *recorder.0.lock().unwrap() = Slot::Starting(false);
         assert_eq!(recorder.current(), None);
         assert!(!recorder.holds("r"));
-        assert_eq!(recorder.mute(true), Err(MeetingError::NotRecording));
-        assert_eq!(recorder.start("again", &temp("recorder-starting"), None, Box::new(|_| {}), Box::new(|_| {})), Err(MeetingError::AlreadyRecording));
+        assert_eq!(recorder.mute("r", true, None), Err(MeetingError::NotRecording));
+        assert_eq!(recorder.start("again", &temp("recorder-starting"), CaptureMode::Both, None, Box::new(|_| {}), Box::new(|_| {})), Err(MeetingError::AlreadyRecording));
         // Turned off meanwhile: it is not to begin.
         assert_eq!(recorder.stop(), Err(MeetingError::NotRecording));
         assert!(matches!(*recorder.0.lock().unwrap(), Slot::Starting(true)));
@@ -634,7 +873,7 @@ mod tests {
         done.store(true, Ordering::Release);
         assert_eq!(recorder.current(), None);
         assert!(!recorder.holds("r"), "its file is listed to transcribe");
-        assert_eq!(recorder.mute(true), Err(MeetingError::NotRecording));
+        assert_eq!(recorder.mute("r", true, None), Err(MeetingError::NotRecording));
         assert_eq!(recorder.stop(), Err(MeetingError::NotRecording));
     }
 
@@ -642,7 +881,19 @@ mod tests {
     fn stopping_with_nothing_recorded_says_so() {
         assert_eq!(Recorder::default().stop(), Err(MeetingError::NotRecording));
         assert_eq!(Recorder::default().current(), None);
-        assert_eq!(Recorder::default().mute(true), Err(MeetingError::NotRecording));
+        assert_eq!(Recorder::default().mute("r", true, None), Err(MeetingError::NotRecording));
+    }
+
+    #[test]
+    fn old_deadline_cannot_stop_a_different_recording_or_replace_a_fragment() {
+        let recorder = Recorder::default();
+        recorder.pretend("manual");
+        assert_eq!(recorder.stop_owned(Some("previous")), Err(MeetingError::NotRecording));
+        assert_eq!(recorder.stop().unwrap(), "manual");
+        let path = written(temp("no-overwrite"), &[], &[0.5]);
+        let before = std::fs::read(&path).unwrap();
+        assert!(WavWriter::create(&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
     #[test]
@@ -650,9 +901,9 @@ mod tests {
         let recorder = Recorder::default();
         recorder.pretend("r");
         assert_eq!(recorder.current().map(|r| r.muted), Some(false));
-        recorder.mute(true).unwrap();
+        recorder.mute("r", true, None).unwrap();
         assert_eq!(recorder.current().map(|r| r.muted), Some(true));
-        recorder.mute(false).unwrap();
+        recorder.mute("r", false, None).unwrap();
         assert_eq!(recorder.current().map(|r| r.muted), Some(false));
     }
 
@@ -669,7 +920,7 @@ mod tests {
         let (stop, asked) = mpsc::channel();
         stop.send(()).unwrap();
         let file = WavWriter::create(&path).unwrap();
-        let ended = record(&cpal::default_host(), file, mic, call, &asked, &AtomicU64::new(0), &|l: Levels| {
+        let ended = record(&cpal::default_host(), file, Some(mic), call, &asked, &mpsc::channel().1, &AtomicU64::new(0), &|l: Levels| {
             *heard.lock().unwrap() = Some(l.muted);
         });
         assert!(matches!(ended, Ended::Asked(Ok(()))));

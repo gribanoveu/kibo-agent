@@ -1,5 +1,5 @@
-import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { inTauri } from "../ui/backend";
+import { systemNotify } from "./notifications";
 import type { TurnStatus } from "../chatTurnReducer";
 import type { Sound } from "../ui/sounds";
 import type { MessageKey } from "../ui/i18n";
@@ -77,7 +77,7 @@ export async function notifyInBackground(title: string, body: string) {
  */
 export async function notify(title: string, body: string) {
   if (!inTauri()) return;
-  let granted = await isPermissionGranted();
-  if (!granted) granted = (await requestPermission()) === "granted";
-  if (granted) sendNotification({ title, body });
+  // The backend posts it — through `UNUserNotificationCenter` on macOS — and
+  // asks the permission when it was never asked. Refused, nothing is shown.
+  await systemNotify(title, body).catch(() => undefined);
 }

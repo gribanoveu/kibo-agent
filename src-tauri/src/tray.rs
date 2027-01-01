@@ -215,6 +215,7 @@ pub fn menu_clicked<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     if !matches!(id, RECORD | RECORD_STOP | MICROPHONE) {
         return false;
     }
+    let target = app.try_state::<Arc<MeetingNotes>>().and_then(|notes| notes.recording());
     let app = app.clone();
     let id = id.to_string();
     tauri::async_runtime::spawn(async move {
@@ -223,18 +224,20 @@ pub fn menu_clicked<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
         };
         match id.as_str() {
             RECORD => {
-                if let Err(e) = crate::commands::agents::meeting::record_start(&app, notes).await {
+                if let Err(e) = crate::commands::agents::meeting::record_start(&app, notes, crate::domain::pages::recording::CaptureMode::Both).await {
                     eprintln!("the recording did not start from the menu bar: {e}");
                 }
             }
             RECORD_STOP => {
-                if let Err(e) = crate::commands::agents::meeting::record_stop(&app, notes).await {
+                let Some(recording) = target else { return };
+                if let Err(e) = crate::commands::agents::meeting::record_stop(&app, notes, recording.id).await {
                     eprintln!("the recording did not stop from the menu bar: {e}");
                 }
             }
             MICROPHONE => {
-                let muted = notes.recording().map(|recording| recording.muted).unwrap_or(false);
-                if let Err(e) = crate::commands::agents::meeting::record_mute(&app, notes, !muted).await {
+                let Some(recording) = target else { return };
+                if let Err(e) = crate::commands::agents::meeting::record_mute(&app, notes, recording.id, !recording.muted).await {
+                    crate::commands::agents::meeting::microphone_failed(&app);
                     eprintln!("the microphone did not switch from the menu bar: {e}");
                 }
             }

@@ -130,6 +130,8 @@ pub struct FolderHandles {
     pub questions: Option<Arc<McpQuestions>>,
     pub terminals: Option<Arc<dyn UserTerminals>>,
     pub board: Option<Arc<dyn TaskBoard>>,
+    pub calendar: Option<crate::domain::pages::calendar::CalendarReader>,
+    pub mail: Option<crate::domain::pages::mail::ModelMailReader>,
     pub mongo: Option<Arc<dyn MongoServers>>,
     pub kafka: Option<Arc<dyn KafkaServers>>,
     pub kafka_waits: Option<Arc<dyn KafkaWaiters>>,
@@ -228,7 +230,8 @@ pub fn run_in_folder(
         Some(model) => web_search::web_for(WebSearchPlace::Agent, model)?,
         None => None,
     };
-    let features = features::enabled();
+    let features = features::enabled().with_calendar_access(app.calendar.is_some())
+        .with_mail_access(app.mail.is_some());
     let board = app.board.filter(|_| features.is_on(Feature::Board));
     let mongo = app.mongo.filter(|_| features.is_on(Feature::Mongodb));
     let kafka = app.kafka.filter(|_| features.is_on(Feature::Kafka));
@@ -295,6 +298,8 @@ pub fn run_in_folder(
         agents: app.agents,
         questions: app.questions,
         board,
+        calendar: app.calendar,
+        mail: app.mail,
         mongo,
         kafka,
         kafka_waits,
@@ -482,6 +487,8 @@ pub struct ChatTurnInput<'a> {
     pub kube: Option<KubePin>,
     pub clusters: Arc<Clusters>,
     pub board: Arc<dyn TaskBoard>,
+    pub calendar: Option<crate::domain::pages::calendar::CalendarReader>,
+    pub mail: Option<crate::domain::pages::mail::ModelMailReader>,
     /// The MongoDB servers; `None` where the app has none.
     pub mongo: Option<Arc<dyn MongoServers>>,
     /// The Kafka connections; `None` where the app has none.
@@ -537,7 +544,8 @@ pub fn run_in_chat(
         None => Vec::new(),
     };
     let web = web_search::web_for(WebSearchPlace::Chat, &chat.embeddings)?;
-    let features = features::enabled();
+    let features = features::enabled().with_calendar_access(chat.calendar.is_some())
+        .with_mail_access(chat.mail.is_some());
     let board = Some(chat.board).filter(|_| features.is_on(Feature::Board));
     let mongo = chat.mongo.filter(|_| features.is_on(Feature::Mongodb));
     let kafka = chat.kafka.filter(|_| features.is_on(Feature::Kafka));
@@ -559,6 +567,8 @@ pub fn run_in_chat(
         cancelled: chat.cancelled,
         log_call: Arc::new(log_call),
         board,
+        calendar: chat.calendar,
+        mail: chat.mail,
         mongo,
         kafka,
         kafka_waits,
@@ -658,6 +668,8 @@ mod tests {
                     kube: None,
                     clusters: Arc::new(Clusters::default()),
                     board: Arc::new(crate::infra::stores::board_store::Board::new(None, Arc::new(|_| {}))),
+                    calendar: None,
+                    mail: None,
                     mongo: Some(Arc::new(crate::services::pages::mongo::Servers(Arc::default()))),
                     kafka: Some(Arc::new(crate::services::pages::kafka::Servers::new(Arc::default(), None))),
                     kafka_waits: None,
@@ -721,6 +733,8 @@ mod tests {
                     kube: None,
                     clusters: Arc::new(Clusters::default()),
                     board: Arc::new(crate::infra::stores::board_store::Board::new(None, Arc::new(|_| {}))),
+                    calendar: None,
+                    mail: None,
                     mongo: None,
                     kafka: None,
                     kafka_waits: None,
@@ -788,6 +802,8 @@ mod tests {
                     kube: None,
                     clusters: Arc::new(Clusters::default()),
                     board: Arc::new(crate::infra::stores::board_store::Board::new(None, Arc::new(|_| {}))),
+                    calendar: None,
+                    mail: None,
                     mongo: None,
                     kafka: None,
                     kafka_waits: None,
@@ -1040,6 +1056,8 @@ mod tests {
                 kube: None,
                 clusters: Arc::new(Clusters::default()),
                 board: Arc::new(crate::infra::stores::board_store::Board::new(None, Arc::new(|_| {}))),
+                calendar: None,
+                mail: None,
                 mongo: None,
                 kafka: None,
                 kafka_waits: None,
@@ -1282,6 +1300,8 @@ mod tests {
                 }
                 let handles = FolderHandles {
                     board: Some(board),
+                    calendar: None,
+                    mail: None,
                     mongo: Some(Arc::new(crate::services::pages::mongo::Servers(Arc::default()))),
                     http: Some(http),
                     pull_requests: Some(Arc::new(NoPullRequests)),

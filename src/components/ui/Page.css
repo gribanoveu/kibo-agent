@@ -38,11 +38,16 @@
   flex: none;
   display: flex;
   align-items: center;
-  height: var(--head-height);
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  /* A head with buttons keeps its height until they must wrap to a line of their own. */
+  min-height: var(--head-height);
   padding: 0 12px;
   border-bottom: 1px solid var(--border-soft);
 }
 .page-sheet-head h2 {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -51,12 +56,20 @@
   font-weight: 500;
   color: var(--text);
 }
+/* What the sheet itself does — its buttons, and the close one at the far end. */
+.page-sheet-tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
 .page-sheet-close {
   display: grid;
   place-items: center;
   width: var(--control-sm);
   height: var(--control-sm);
-  margin-left: auto;
   border: none;
   border-radius: var(--radius-sm);
   background: none;

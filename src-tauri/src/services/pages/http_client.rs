@@ -3412,6 +3412,8 @@ mod tests {
             cancelled: &cancelled,
             log_call: Arc::new(|_| {}),
             board: None,
+            calendar: None,
+            mail: None,
             mongo: None,
             kafka: None,
             http: Some(http),

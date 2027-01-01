@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { withoutTopics, monthDays, type Meeting, type MeetingEvent } from "../lib/pages/meetings/meeting";
 import { localDay } from "../lib/pages/board/board";
 
@@ -8,13 +8,24 @@ import { localDay } from "../lib/pages/board/board";
 // the page follows the one it started and ignores the rest.
 
 let stored: Meeting[];
+let fragments: string[] = [];
+let inProgress = false;
+const opened: string[] = [];
+mock.module("@tauri-apps/plugin-opener", () => ({
+  openUrl: async (url: string) => { opened.push(url); },
+}));
+let scheduledDate: string | null = null;
+let modelAccess = false;
+let autoRecord = false;
+const calendarListeners = new Set<() => void>();
 let calls: { command: string; args?: Record<string, unknown> }[] = [];
 let finishProcess: (result: { id?: string; error?: string }) => void = () => {};
 let voiceMemoryOn = false;
 let voices: { id: string; name: string; meetings: number }[] = [];
 let running: unknown = null;
 let recordings: { id: string; created: string; seconds: number }[] = [];
-let recordingNow: { id: string; seconds: number; muted: boolean } | null = null;
+let recordingNow: { mode: "both" | "systemOnly"; id: string; seconds: number; muted: boolean } | null = null;
+let delayedRecording: Promise<typeof recordingNow> | undefined;
 let autoOn = false;
 let denoiseOn = true;
 let microphone: string | null = null;
@@ -47,7 +58,7 @@ mock.module("@tauri-apps/api/core", () => ({
       return Promise.resolve(structuredClone(voices));
     }
     if (command === "meeting_job") return Promise.resolve(running);
-    if (command === "meeting_recording") return Promise.resolve(recordingNow);
+    if (command === "meeting_recording") return delayedRecording ?? Promise.resolve(recordingNow);
     if (command === "meeting_recording_access") return Promise.resolve({ ...access });
     if (command === "meeting_recording_access_request") {
       access[String(args!.source)] = "granted";
@@ -71,12 +82,14 @@ mock.module("@tauri-apps/api/core", () => ({
       return Promise.resolve(null);
     }
     if (command === "meeting_record_mute") {
-      if (!recordingNow) return Promise.reject("nothing is being recorded");
+      if (!recordingNow || recordingNow.id !== args?.id) return Promise.reject("nothing is being recorded");
+      if (!args.on && access.microphone === "denied") return Promise.reject("meeting.mic_access");
       recordingNow.muted = Boolean(args!.on);
       return Promise.resolve(null);
     }
     if (command === "meeting_record_start") {
-      recordingNow = { id: "r1", seconds: 0, muted: false };
+      const mode = args?.mode === "systemOnly" ? "systemOnly" : "both";
+      recordingNow = { id: "r1", seconds: 0, mode, muted: mode === "systemOnly" };
       return Promise.resolve("r1");
     }
     if (command === "meeting_record_stop") {
@@ -106,6 +119,33 @@ mock.module("@tauri-apps/api/core", () => ({
       m.documents = (m.documents ?? []).filter((d) => d.topic !== args!.topic);
       return Promise.resolve(structuredClone(m));
     }
+    if (command === "meeting_calendar_day") {
+      const start = inProgress ? Date.now() - 60000 : Date.parse(at(1, 15));
+      return Promise.resolve({
+        archive: { "0": { fragments, skipped: null } },
+        connected: !!scheduledDate, marked: scheduledDate ? [scheduledDate] : [],
+        issue: scheduledDate ? "calendar.network" : null, updated: scheduledDate ? Date.now() : null,
+        modelAccess, automatic: autoRecord, active: null, paused: false, delayMinutes: 15, syncing: false, incomplete: false,
+        events: args?.date === scheduledDate ? Array.from({ length: 5 }, (_, i) => ({
+          joinUrl: i === 0 ? "https://corp.ktalk.ru/team" : null,
+          allDay: inProgress && i === 2,
+          id: String(i), subject: "Workshop " + i, start, end: start + 3600000, eligible: i === 0,
+          excluded: calls.some((c) => c.command === "meeting_calendar_exclude" && c.args?.id === String(i)),
+        })) : [],
+      });
+    }
+    if (command === "meeting_calendar_model_access") {
+      modelAccess = Boolean(args!.on);
+      calendarListeners.forEach((f) => f());
+      return Promise.resolve(null);
+    }
+    if (command === "meeting_schedule_set") {
+      autoRecord = Boolean(args!.on);
+      calendarListeners.forEach((f) => f());
+      return Promise.resolve(null);
+    }
+    if (command === "meeting_schedule_permission") return Promise.resolve(["denied", true]);
+    if (command === "meeting_calendar_exclude") calendarListeners.forEach((f) => f());
     if (command === "meeting_list") return Promise.resolve(stored.map(info));
     if (command === "meeting_get") return Promise.resolve(structuredClone(stored.find((m) => m.id === args!.id)));
     if (command === "meeting_delete") {
@@ -133,6 +173,11 @@ mock.module("@tauri-apps/api/core", () => ({
 const listeners = new Set<(event: { payload: MeetingEvent }) => void>();
 mock.module("@tauri-apps/api/event", () => ({
   listen: (channel: string, handler: (event: { payload: MeetingEvent }) => void) => {
+    if (channel === "meeting-calendar:changed") {
+      const changed = () => handler({ payload: {} as MeetingEvent });
+      calendarListeners.add(changed);
+      return Promise.resolve(() => calendarListeners.delete(changed));
+    }
     if (channel === "meeting:event") listeners.add(handler);
     return Promise.resolve(() => listeners.delete(handler));
   },
@@ -187,6 +232,12 @@ const late = (day: number) => {
 };
 
 beforeEach(() => {
+  inProgress = false;
+  opened.length = 0;
+  scheduledDate = null;
+  modelAccess = false;
+  autoRecord = false;
+  fragments = [];
   calls = [];
   stored = [structuredClone(call)];
   voiceMemoryOn = false;
@@ -194,6 +245,7 @@ beforeEach(() => {
   running = null;
   recordings = [];
   recordingNow = null;
+  delayedRecording = undefined;
   autoOn = false;
   denoiseOn = true;
   microphone = null;
@@ -387,6 +439,18 @@ describe("the meetings page", () => {
     expect(screen.getByRole("heading", { name: "Выпуск в пятницу" })).toBeTruthy();
   });
 
+  test("a background transcription leaves another open meeting on screen", async () => {
+    render(<MeetingsPage openPane={() => {}} />);
+    fireEvent.click(await screen.findByText("planning.wav"));
+    await screen.findByRole("article", { name: "planning.wav" });
+    await emit({ kind: "progress", id: "m2", name: "Daily", stage: "speech", done: 1, total: 4 });
+    stored.push({ ...structuredClone(call), id: "m2", name: "Daily" });
+    await emit({ kind: "transcribed", id: "m2" });
+    await emit({ kind: "ended" });
+    expect(screen.getByRole("article", { name: "planning.wav" })).toBeTruthy();
+    expect(calls.some((c) => c.command === "meeting_get" && c.args?.id === "m2")).toBe(false);
+  });
+
   test("a recording added shows its stage, opens on its transcript, and streams only its own notes", async () => {
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
@@ -473,6 +537,42 @@ describe("the meetings page", () => {
     expect(screen.getByRole("status").textContent).toContain("Writing the notes");
   });
 
+  test("one Record button starts muted without microphone permission and denial leaves the call running", async () => {
+    access = { microphone: "denied", call: "granted" };
+    render(<MeetingsPage openPane={() => {}} />);
+    expect(screen.queryByRole("button", { name: "System audio only" })).toBeNull();
+    const record = screen.getByRole("button", { name: "Record" }) as HTMLButtonElement;
+    await waitFor(() => expect(record.disabled).toBe(false));
+    fireEvent.click(record);
+    const card = within(await screen.findByRole("status", { name: "Recording" }));
+    expect(calls.find((c) => c.command === "meeting_record_start")?.args).toEqual({ mode: "systemOnly" });
+    expect(calls.some((c) => ["meeting_recording_access_request", "meeting_microphones", "meeting_record_mute"].includes(c.command))).toBe(false);
+    fireEvent.click(card.getByText("Unmute"));
+    await waitFor(() => expect(calls.some((c) => c.command === "meeting_record_mute")).toBe(true));
+    expect(card.getByText("Muted")).toBeTruthy();
+    expect(card.getByRole("meter", { name: "Call" })).toBeTruthy();
+    expect(calls.some((c) => c.command === "meeting_record_stop")).toBe(false);
+    fireEvent.click(card.getByText("Stop"));
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Recording" })).toBeNull());
+  });
+
+  test("a scheduled session can enable and mute the microphone in the same file after reopening", async () => {
+    recordingNow = { id: "scheduled", mode: "systemOnly", muted: true, seconds: 30 };
+    render(<MeetingsPage openPane={() => {}} />);
+    const card = within(await screen.findByRole("status", { name: "Recording" }));
+    expect(card.getByText("Muted")).toBeTruthy();
+    fireEvent.click(card.getByText("Unmute"));
+    await card.findByText("Mute");
+    await emit({ kind: "recording", mode: "systemOnly", id: "scheduled", seconds: 31, mic: 0.3, call: 0.4, muted: false });
+    expect(card.getByRole("meter", { name: "You" }).getAttribute("aria-valuenow")).toBe("0.3");
+    fireEvent.click(card.getByText("Mute"));
+    await card.findByText("Unmute");
+    expect(calls.filter((c) => c.command === "meeting_record_mute").map((c) => c.args)).toEqual([
+      { id: "scheduled", on: false }, { id: "scheduled", on: true },
+    ]);
+    expect(calls.some((c) => ["meeting_record_start", "meeting_record_stop"].includes(c.command))).toBe(false);
+  });
+
   test("a call recorded shows its length and both sides' levels, and once stopped waits in the list", async () => {
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
@@ -524,7 +624,8 @@ describe("the meetings page", () => {
 
     recordingNow = null;
     recordings = [{ id: "r1", created: "2026-10-21T10:00:00Z", seconds: 40 }];
-    await emit({ kind: "recordingEnded", id: "r1", error: "meeting notes: No space left on device" });
+    // The window reads the code and its params, not the message beside them.
+    await emit({ kind: "recordingEnded", id: "r1", error: { code: "meeting.store", params: { reason: "No space left on device" }, message: "saving failed" } });
     await settle();
     expect(screen.queryByRole("status", { name: "Recording" })).toBeNull();
     expect(screen.getByText("meeting notes: No space left on device")).toBeTruthy();
@@ -532,6 +633,33 @@ describe("the meetings page", () => {
     // Its last level, told late, does not bring it back.
     await emit({ kind: "recording", id: "r1", seconds: 40, mic: 0.1, call: 0.1 });
     expect(screen.queryByRole("status", { name: "Recording" })).toBeNull();
+  });
+
+  test("an old recording snapshot cannot resurrect a call stopped from the tray", async () => {
+    let finish!: (value: typeof recordingNow) => void;
+    delayedRecording = new Promise((resolve) => { finish = resolve; });
+    render(<MeetingsPage openPane={() => {}} />);
+    await waitFor(() => expect(calls.some((c) => c.command === "meeting_recording")).toBe(true));
+    await emit({ kind: "recordingEnded", id: "old", error: null });
+    await act(async () => finish({ id: "old", mode: "systemOnly", seconds: 21, muted: true }));
+    expect(screen.queryByRole("status", { name: "Recording" })).toBeNull();
+  });
+
+  test("focus restores a missed handoff and a missed stop without polling", async () => {
+    recordingNow = { id: "old", mode: "systemOnly", seconds: 62, muted: true };
+    render(<MeetingsPage openPane={() => {}} />);
+    await screen.findByText("1:02");
+    recordingNow = { id: "next", mode: "systemOnly", seconds: 3, muted: true };
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await screen.findByText("0:03");
+    await emit({ kind: "recordingEnded", id: "old", error: null });
+    expect(screen.getByText("0:03")).toBeTruthy();
+    recordingNow = null;
+    recordings = [{ id: "next", created: at(0, 15), seconds: 45 }];
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await screen.findByText("Recorded call");
+    expect(screen.queryByRole("status", { name: "Recording" })).toBeNull();
+    expect(calls.filter((c) => c.command === "meeting_recording")).toHaveLength(3);
   });
 
   test("a recording stopped from the menu bar leaves the page and its file is listed", async () => {
@@ -618,7 +746,7 @@ describe("the meetings page", () => {
     expect(screen.queryByText("Not transcribed")).toBeNull();
   });
 
-  test("with Auto-transcribe on, a recording stopped is transcribed at once", async () => {
+  test("with Auto-transcribe on, a Stop delegates transcription to the backend", async () => {
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
     expect(screen.queryByRole("switch")).toBeNull();
@@ -634,10 +762,10 @@ describe("the meetings page", () => {
     await settle();
     fireEvent.click(within(screen.getByRole("status", { name: "Recording" })).getByText("Stop"));
     await settle();
-    expect(calls.filter((c) => c.command === "meeting_process_recording").map((c) => c.args?.id)).toEqual(["r1"]);
+    expect(calls.filter((c) => c.command === "meeting_process_recording").map((c) => c.args?.id)).toEqual([]);
   });
 
-  test("with Auto-transcribe on, a recording stopped from the menu bar is transcribed; one that failed is not", async () => {
+  test("with Auto-transcribe on, the menu bar event never duplicates the backend job", async () => {
     autoOn = true;
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
@@ -645,12 +773,12 @@ describe("the meetings page", () => {
     await settle();
     await emit({ kind: "recording", id: "r1", seconds: 5, mic: 0.1, call: 0.1, muted: false });
     // One that ended by itself names a failure, not a Stop: nothing to transcribe.
-    await emit({ kind: "recordingEnded", id: "r2", error: "meeting notes: No space left on device" });
+    await emit({ kind: "recordingEnded", id: "r2", error: { code: "meeting.store", params: { reason: "No space left on device" }, message: "meeting notes: No space left on device" } });
     await settle();
     expect(calls.some((c) => c.command === "meeting_process_recording")).toBe(false);
     await emit({ kind: "recordingEnded", id: "r1", error: null });
     await settle();
-    expect(calls.filter((c) => c.command === "meeting_process_recording").map((c) => c.args?.id)).toEqual(["r1"]);
+    expect(calls.filter((c) => c.command === "meeting_process_recording").map((c) => c.args?.id)).toEqual([]);
   });
 
   test("noise reduction on the microphone is on until turned off, and stays as set", async () => {
@@ -683,6 +811,59 @@ describe("the meetings page", () => {
     expect(toggle().getAttribute("aria-checked")).toBe("false");
   });
 
+  test("model access is independent of auto-recording and can be revoked", async () => {
+    scheduledDate = localDay();
+    render(<MeetingsPage openPane={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Recording settings" }));
+    const toggle = screen.getByRole("switch", { name: "Model access to calendar" }) as HTMLButtonElement;
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    for (const on of [true, false]) {
+      fireEvent.click(toggle);
+      await waitFor(() => {
+        expect(toggle.disabled).toBe(false);
+        expect(toggle.getAttribute("aria-checked")).toBe(String(on));
+      });
+    }
+    expect(calls.some((c) => c.command === "meeting_schedule_set")).toBe(false);
+  });
+
+  test("auto-recording sits in the recording settings: off without a calendar, confirmed once when turned on", async () => {
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    const gear = () => screen.getByRole("button", { name: "Recording settings" });
+    fireEvent.click(gear());
+    const off = screen.getByRole("switch", { name: "Record meetings automatically" }) as HTMLButtonElement;
+    expect(off.disabled).toBe(true);
+    expect(screen.getByText("Add an Exchange calendar to enable auto-recording and model access")).toBeTruthy();
+    expect((screen.getByRole("switch", { name: "Model access to calendar" }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+
+    scheduledDate = localDay();
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    fireEvent.click(gear());
+    const toggle = screen.getByRole("switch", { name: "Record meetings automatically" }) as HTMLButtonElement;
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    fireEvent.click(toggle);
+    expect(screen.getByText(/even when you have not joined/)).toBeTruthy();
+    // The confirmation is the short one, as a list of three points; the full note stays in the sheet's tip.
+    const mic = screen.getByText(/you have to do that yourself/);
+    expect(mic.tagName).toBe("LI");
+    expect(mic.parentElement?.children).toHaveLength(3);
+    expect(screen.queryByText(/Check your organization/)).toBeNull();
+    expect(calls.some((c) => c.command === "meeting_schedule_set")).toBe(false);
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(autoRecord).toBe(false);
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByText("Enable auto-recording"));
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
+    expect(calls.filter((c) => c.command === "meeting_schedule_set")).toHaveLength(2);
+    expect(calls.some((c) => c.command === "meeting_recording_access_request")).toBe(false);
+  });
+
   test("the microphone recorded from is chosen in the settings and kept; one unplugged says so", async () => {
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
@@ -710,7 +891,7 @@ describe("the meetings page", () => {
   });
 
   test("a page opened while a call is recorded shows it; a silent call says to check the permission", async () => {
-    recordingNow = { id: "r7", seconds: 30, muted: false };
+    recordingNow = { mode: "both", id: "r7", seconds: 30, muted: false };
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
     const card = () => screen.getByRole("status", { name: "Recording" });
@@ -734,6 +915,7 @@ describe("the meetings page", () => {
     const call = () => screen.queryByRole("note", { name: "System audio permission" });
     const record = () => screen.getByText("Record").closest("button") as HTMLButtonElement;
     expect(record().disabled).toBe(true); // a recording would ask past the notes
+    expect(screen.queryByRole("button", { name: "System audio only" })).toBeNull();
     expect(mic()!.textContent).toContain("macOS asks once");
     expect(call()!.textContent).toContain("Turned off in System Settings");
 
@@ -942,6 +1124,62 @@ describe("the meetings page", () => {
     expect(screen.getByText("planning.wav")).toBeTruthy();
   });
 
+  test("ongoing calls are highlighted and only a click opens a room", async () => {
+    scheduledDate = localDay();
+    inProgress = true;
+    render(<MeetingsPage openPane={() => {}} />);
+    const button = await screen.findByRole("button", { name: "Join" });
+    expect(opened).toEqual([]);
+    for (const i of [0, 1, 2]) {
+      const row = screen.getByText("Workshop " + i).closest("article")!;
+      expect(row.classList.contains("current")).toBe(i !== 2);
+      expect(!!within(row).queryByText("Now")).toBe(i !== 2);
+    }
+    fireEvent.click(button);
+    await waitFor(() => expect(opened).toEqual(["https://corp.ktalk.ru/team"]));
+    expect(calls.some((c) => c.command === "meeting_record_start")).toBe(false);
+  });
+
+  test("the agenda opens the available fragments and ignores deleted results", async () => {
+    scheduledDate = localDay();
+    fragments = ["r1", "m1", "gone"];
+    recordings = [{ id: "r1", created: at(0, 15), seconds: 40 }];
+    stored = [{ ...structuredClone(call), id: "m1" }];
+    render(<MeetingsPage openPane={() => {}} />);
+    fireEvent.click(await screen.findByText(/Listen ·/));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector("audio")?.getAttribute("src")).toContain("/recordings/r1");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByText(/Open transcript ·/));
+    await waitFor(() => expect(calls.some((c) => c.command === "meeting_get" && c.args?.id === "m1")).toBe(true));
+    expect(calls.some((c) => c.args?.id === "gone")).toBe(false);
+  });
+
+  test("an empty archive still shows the selected offline schedule and excludes only one slot", async () => {
+    stored = [];
+    scheduledDate = localDay(new Date(at(1, 15)));
+    render(<MeetingsPage openPane={() => {}} />);
+    const calendar = within(screen.getByRole("group", { name: "Calendar" }));
+    fireEvent.click(calendar.getByRole("button", { name: "Next month" }));
+    const date = await calendar.findByLabelText(/15.*Exchange events/);
+    expect(screen.queryByText("Workshop 0")).toBeNull();
+    fireEvent.click(date);
+    await screen.findByText("Workshop 0");
+    expect(screen.getByRole("alert").textContent).toContain("Cannot reach Exchange");
+    expect(screen.queryByText("Workshop 4")).toBeNull();
+    fireEvent.click(screen.getByText("Show all"));
+    expect(screen.getByText("Workshop 4")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Skip auto-recording" }));
+    expect(await screen.findByText("Skipped in auto-recording")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo exclusion" }).getAttribute("aria-pressed")).toBe("true");
+    expect(calls.find((c) => c.command === "meeting_calendar_exclude")?.args).toEqual({
+      date: scheduledDate, id: "0", excluded: true,
+    });
+    fireEvent.click(date);
+    await waitFor(() => expect(calls.filter((c) => c.command === "meeting_calendar_day").at(-1)?.args?.date).toBe(localDay()));
+    expect(screen.queryByText("Workshop 0")).toBeNull();
+  });
+
   test("the calendar shows the previous, the current or the next month, and keeps the day picked", async () => {
     stored = [
       { ...structuredClone(call), id: "m1", created: at(0, 10) },
@@ -990,13 +1228,37 @@ describe("the meetings page", () => {
     expect(screen.queryByText("retro.wav")).toBeNull();
     expect(within(screen.getByRole("group", { name: "Calendar" })).getByText("10").getAttribute("aria-pressed")).toBe("true");
 
-    // Nothing to filter: the empty page has no calendar either.
+    // The schedule stays available even before the first recording.
     cleanup();
     stored = [];
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
     expect(screen.getByText(/No meetings yet/)).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Calendar" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Calendar" })).toBeTruthy();
+    expect(await screen.findByText("Connect calendar")).toBeTruthy();
+  });
+
+  test("the calendar's settings open as a sheet from the bar, swapping with the voices sheet", async () => {
+    voiceMemoryOn = true;
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    const calendarSheet = () => screen.queryByRole("complementary", { name: "Exchange calendar" });
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    expect(await screen.findByRole("complementary", { name: "Exchange calendar" })).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Voices"));
+    expect(await screen.findByRole("complementary", { name: "Voices" })).toBeTruthy();
+    expect(calendarSheet()).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    expect(await screen.findByRole("complementary", { name: "Exchange calendar" })).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Voices" })).toBeNull();
+
+    // The same button closes it again; the empty agenda's connect button opens it too.
+    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    await waitFor(() => expect(calendarSheet()).toBeNull());
+    fireEvent.click(screen.getByText("Connect calendar"));
+    expect(await screen.findByRole("complementary", { name: "Exchange calendar" })).toBeTruthy();
   });
 
   test("a call stopped while a past day is picked is there to see", async () => {
@@ -1032,6 +1294,30 @@ describe("the meetings page", () => {
       const weekdays = Array.from(calendar().querySelector(".meetings-calendar-week")!.children);
       expect(weekdays[lead].textContent).toBe(first.toLocaleDateString("en-US", { weekday: "short" }));
     }
+  });
+
+  test("Today returns to the current month and picks its day, putting the focus there", async () => {
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    const group = () => within(screen.getByRole("group", { name: "Calendar" }));
+    const today = () => screen.getByRole("button", { name: "Today" }) as HTMLButtonElement;
+    const pickedDay = () => screen.getByRole("group", { name: "Calendar" }).querySelector('[aria-pressed="true"]') as HTMLButtonElement | null;
+    expect(pickedDay()).toBeNull();
+
+    fireEvent.click(today());
+    await settle();
+    expect(pickedDay()?.textContent).toBe(String(new Date().getDate()));
+    expect(document.activeElement).toBe(pickedDay());
+    expect(today().disabled).toBe(true);
+
+    fireEvent.click(group().getByRole("button", { name: "Next month" }));
+    await settle();
+    expect(today().disabled).toBe(false);
+    fireEvent.click(today());
+    await settle();
+    expect(pickedDay()?.textContent).toBe(String(new Date().getDate()));
+    expect(document.activeElement).toBe(pickedDay());
+    expect(today().disabled).toBe(true);
   });
 
   test("a month is laid out from Monday, with its own days only", () => {

@@ -1,0 +1,30 @@
+.mail-people { margin-top: 8px; min-width: 0; color: var(--text-dim); font-size: var(--fs-sm); }
+.mail-people-line, .mail-person, .mail-people-scroll > div { display: flex; align-items: center; gap: 6px; }
+.mail-people-line { flex-wrap: wrap; min-width: 0; }
+.mail-people-list { display: contents; }
+.mail-person {
+  min-width: 0;
+  max-width: min(100%, 22em);
+  padding: 3px 8px;
+  background: var(--bg-panel-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  color: var(--text);
+}
+.mail-person button, .mail-people-toggle {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+.mail-person button:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mail-person button:hover, .mail-people-toggle:hover, .mail-people-toggle:last-child { color: var(--accent); }
+.mail-people-box { border: 1px solid var(--border); padding: 6px 10px; border-radius: var(--radius-md); margin-top: 6px; }
+.mail-people-box input { width: 100%; color: var(--text); background: transparent; padding: 6px 0; border: 0; border-bottom: 1px solid var(--border); font: inherit; }
+.mail-people-scroll { max-height: 12em; overflow-y: auto; user-select: text; }
+.mail-people-scroll > div { justify-content: space-between; padding: 5px 0; overflow-wrap: anywhere; }
+.mail-people-scroll bdi { display: block; }
+.mail-people-scroll bdi:first-child { color: var(--text); }
+.mail-people-scroll button { flex: none; font-size: var(--fs-sm); }

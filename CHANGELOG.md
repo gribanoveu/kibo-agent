@@ -2,6 +2,80 @@
 
 ## Unreleased
 
+- 2027-01-01 Keep the previous message folded in the mail reader and show Kibo at work while the assistant writes.
+- 2027-01-01 Read formatted Markdown summaries in Mail and manage settings and folders in side panels.
+
+- 2027-01-01 Keep the mail list steady during refresh and deletion, and continue working with messages after closing a draft.
+
+- 2027-01-01 Ask the model to read related Exchange messages and optionally search all mail folders with a separate permission.
+- 2027-01-01 Summarize recent Exchange mail, prepare replies, board tasks and meeting agendas, and review suggested draft edits before applying them.
+- 2026-12-31 Click a link in a formatted Exchange message — it opens in the browser.
+- 2026-12-31 See Exchange messages in their own formatting — fonts, colours, spacing and table layout — while styles that reach past the letter stay dropped.
+- 2026-12-31 Keep the selected email’s plain text and attachments when a formatted response does not match it after a deletion.
+- 2026-12-31 Read more of each email with one compact toolbar, smaller attachments and less blank space in Outlook messages.
+- 2026-12-31 Separate quoted Outlook messages into collapsible sections in formatted and plain text mail.
+- 2026-12-31 See branches in Exchange conversations and jump from a reply to its parent message.
+- 2026-12-31 Open Exchange messages in formatted view by default, group messages by day and switch between All and Unread tabs.
+
+- 2026-12-31 Refresh the Exchange Mail layout, controls, dialogs and feedback to match the rest of Kibo.
+
+- 2026-12-31 Allow the model to list and read recent Exchange inbox messages with a separate opt-in in Mail settings.
+
+- 2026-12-31 Create one-time Exchange calendar events from Mail and review attendees before sending invitations.
+
+- 2026-12-31 Create nested Exchange mail folders, rename user-created folders and confirm deletion from the folder menu.
+- 2026-12-31 Format Exchange messages with bold, italics, lists and links, then review the rendered email before sending.
+- 2026-12-31 Automatically save an encrypted local Exchange draft, including replies, forwards and attachments, and resume it after restarting Kibo.
+- 2026-12-31 Reply, forward and save attachments from Exchange search results and open the source folder to move a message.
+- 2026-12-31 Mark up to 50 Exchange messages as read or unread and add or remove follow-up flags in one action.
+- 2026-12-31 Respond to Exchange meeting invitations from the inbox and choose whether to notify the organizer.
+- 2026-12-31 Save and edit plain text Exchange drafts on servers supporting ActiveSync 16.0 or 16.1.
+- 2026-12-31 Search all Exchange mail folders and choose recipients from the company directory while composing.
+- 2026-12-31 Read and search up to 100 recent Exchange inbox messages offline with optional encrypted local storage.
+- 2026-12-31 Check Exchange inbox in the background, see unread counts for the last seven days and opt into private new mail alerts.
+- 2026-12-30 Choose when Exchange marks mail as read, set a starting date range and add an editable signature per account.
+
+- 2026-12-30 Expand Exchange conversations, read formatted messages and preview sanitized inline images on demand.
+
+- 2026-12-30 Flag Exchange messages for follow-up and filter the message list by flag.
+
+- 2026-12-30 Move up to 50 Exchange messages between folders or to Deleted Items and restore them from there.
+
+- 2026-12-30 Compose, reply, reply all and forward Exchange mail with attachments. Search long recipient lists and reply to a single participant.
+
+- 2026-12-30 Mark Exchange messages as read or unread from the message header.
+
+- 2026-12-30 Open Mail above Meetings in the sidebar and switch folders above the two-column mail view.
+
+- 2026-12-30 View Exchange mail attachments and save individual files up to 25 MiB.
+
+- 2026-12-30 Browse Exchange mail folders by period, load more messages and read full text alongside the list.
+- 2026-12-30 Enable Exchange Mail in the Catalog to read and search a week of incoming mail without changing read status.
+- 2026-12-30 Join calls from the Exchange agenda, see ongoing meetings highlighted and include events with conference links in auto-recording.
+- 2026-12-30 Allow the assistant to read Exchange meeting titles and times for a day from Recording settings in Meetings.
+- 2026-12-30 Meetings refreshes the active recording when the window regains focus. Auto-recording stays paused after Exchange denies access until a sync succeeds.
+- 2026-12-30 On Windows the calendar sheet shows the real notification state from the system's registry switches instead of «Unknown».
+- 2026-12-30 On macOS Kibo posts notifications through `UNUserNotificationCenter` and asks permission when it first needs it, so the calendar sheet shows the real system permission instead of «Unknown».
+- 2026-12-30 A recording that fails to stop says why in the interface language instead of an English message.
+- 2026-12-30 Skipping a meeting from auto-recording is an icon in the meeting's row, with a note under its title once skipped.
+- 2026-12-30 The meetings calendar has a Today button under its grid: it returns to the current month, picks today and puts the focus on that day.
+- 2026-12-30 Turning automatic meeting recording on confirms with three short points: system audio is recorded, the microphone will not be turned on and that is up to you, recording starts with the next eligible meeting.
+- 2026-12-30 The Exchange calendar settings open as a page sheet like Voices; «Disconnect calendar» and «Refresh calendar» sit in its head beside the close button.
+- 2026-12-30 The Exchange calendar dialog shows «Not asked» for notifications the OS was never asked about, apart from «Unknown» when the OS does not say, and its info tip says to turn them on in System Settings.
+- 2026-12-30 The Exchange calendar dialog is shorter and easier to scan: notifications and auto-recording are titled sections with a short state, while the intro, policy and notes live in ⓘ tips.
+- 2026-12-30 Sending a test notification from the Exchange calendar dialog no longer reloads the calendar or makes the dialog jump, and a blocked notification says so in the dialog.
+- 2026-12-30 Turn automatic meeting recording on in the recording settings beside Record, with a reminder to add an Exchange calendar while none is connected.
+- 2026-12-30 The Exchange calendar dialog holds only connection and recording settings: today's event list stays in the schedule under the month.
+- 2026-12-30 Use one Record button and turn the microphone on during a scheduled recording from Meetings or the macOS menu bar without starting a new file.
+- 2026-12-30 On a narrow Meetings page the calendar and the Exchange agenda share one row, as wide as the archive below, instead of the agenda dropping under the calendar in a 264px column.
+- 2026-12-30 Play recorded fragments and open transcripts from Exchange events. Automatic transcription waits for busy jobs and resumes after restarting Kibo.
+
+- 2026-12-30 Enable background recording of Exchange meetings with system audio only, receive notifications and stop from the window or the macOS menu bar.
+
+- 2026-12-30 Set the extra recording time for future scheduled meetings in the Exchange calendar dialog. Automatic recording remains off.
+- 2026-12-30 Record system audio from Meetings with the microphone disabled or disconnected.
+- 2026-12-29 Browse Exchange events by date alongside the Meetings archive and exclude individual occurrences from future auto-recording.
+- 2026-12-29 Connect an Exchange ActiveSync calendar from Meetings, view today’s events, refresh or disconnect without removing recordings.
 - 2026-12-29 Meeting notes, voice input and keyboard layout correction are on for everyone and no longer have a card in the Catalog; keyboard layout correction switches to the corrected text's layout after Fix by default, its switch lives in Settings → Language, and Remember voices has a card of its own in the Catalog.
 - 2026-12-29 The tab bar stays aligned when switching between a chat and the Catalog or another page, and restores the scroll position when returning from a wider page.
 - 2026-12-29 The model panel now refreshes the provider's quota or balance every time it is opened, even mid-turn, so a quota window that reset between turns shows current figures without polling on a timer.

@@ -1,5 +1,5 @@
 //! `meeting://`: a meeting's recording for the page's player — `/<id>` is
-//! that meeting's `audio.wav` (`meeting_store`), nothing else. A media element
+//! that meeting's `audio.wav`, `/recordings/<id>` a stopped call. A media element
 //! asks for byte ranges as it plays and seeks, and is answered in them.
 
 use std::fs::File;
@@ -20,9 +20,14 @@ const CHUNK: u64 = 1 << 20;
 
 /// The response to a request for `path`, with its `Range` header if it had one:
 /// without one, the whole file — what a media element never asks for.
-pub fn respond(path: &str, range: Option<&str>) -> Response<Vec<u8>> {
+pub fn respond(path: &str, range: Option<&str>, active: Option<&str>) -> Response<Vec<u8>> {
     let id = path.trim_start_matches('/');
-    let Some((mut file, total)) = meeting_store::audio(id)
+    let source = match id.strip_prefix("recordings/") {
+        Some(raw) if Some(raw) == active => return plain(404, "not found"),
+        Some(raw) => meeting_store::recording(raw),
+        None => meeting_store::audio(id),
+    };
+    let Some((mut file, total)) = source
         .ok()
         .and_then(|path| File::open(path).ok())
         .and_then(|file| file.metadata().ok().map(|meta| (file, meta.len())))
@@ -114,6 +119,11 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, b"RIFF0123456789").unwrap();
 
+            std::fs::write(meeting_store::recording("cd").unwrap(), b"RIFF0123").unwrap();
+            assert_eq!(respond("/recordings/cd", None, Some("cd")).status(), 404);
+            let respond = |path: &str, range: Option<&str>| respond(path, range, None);
+            assert_eq!(respond("/recordings/cd", Some("bytes=4-7")).body(), b"0123");
+            assert_eq!(respond("/recordings/../ab", None).status(), 404);
             let part = respond("/ab", Some("bytes=4-7"));
             assert_eq!(part.status(), 206);
             assert_eq!(part.body(), b"0123");

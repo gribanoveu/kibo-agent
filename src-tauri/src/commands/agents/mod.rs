@@ -5,6 +5,8 @@ pub mod dictation;
 pub mod hooks;
 pub mod mcp;
 pub mod meeting;
+pub mod calendar;
 pub mod prototype;
 pub mod skills;
 pub mod wake;
+mod schedule_notifications;

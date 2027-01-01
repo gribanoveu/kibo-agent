@@ -154,6 +154,9 @@ fn redact_in_place(value: &mut Value) {
 }
 
 pub fn redact_args(call: &ToolCall) -> Value {
+    if matches!(call, ToolCall::MailInbox(_) | ToolCall::MailRead(_)) {
+        return serde_json::json!({"tool": call.name().wire_name(), "args": REDACTED});
+    }
     // A foreign tool's fields have names nobody here chose — `query`,
     // `body`, `sql` — so redacting by field name would let them through.
     // What is kept is their shape: which fields, and how big.
@@ -434,6 +437,9 @@ mod tests {
             // their servers say they do, nobody's content.
             // Like the checklist: a card's words are what the user asked
             // to keep, not file content.
+            ToolName::MailInbox => (Some(ToolCall::MailInbox(MailInboxArgs { all_folders: Some(true), query: Some(LEAK.into()), unread_only: None })), ToolResult::MailInbox { content: LEAK.into() }),
+            ToolName::MailRead => (Some(ToolCall::MailRead(MailReadArgs { thread: Some(true), id: LEAK.into() })), ToolResult::MailRead { content: LEAK.into() }),
+            ToolName::CalendarDay => (None, ToolResult::CalendarDay { content: LEAK.into() }),
             ToolName::Board => (None, ToolResult::Board { cards: vec![] }),
             // The query is what the log is for; what the server answered goes as `text`.
             ToolName::Mongo => (

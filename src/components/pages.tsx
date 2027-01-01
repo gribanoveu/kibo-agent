@@ -1,11 +1,12 @@
 import type { ComponentType, ReactNode } from "react";
-import { AudioLines, FolderOpen, Globe, LayoutGrid, Radio, SquareKanban, Store } from "./icons";
+import { AudioLines, FolderOpen, Globe, Mail, LayoutGrid, Radio, SquareKanban, Store } from "./icons";
 import { ArtifactsPage } from "./pages/artifacts/ArtifactsPage";
 import { BoardPage } from "./pages/board/BoardPage";
 import { CatalogPage } from "./pages/catalog/CatalogPage";
 import { HttpPage } from "./pages/http/HttpPage";
 import { KubePage } from "./pages/kube/KubePage";
 import { KubernetesIcon } from "./pages/kube/KubernetesIcon";
+import { MailPage } from "./pages/mail/MailPage";
 import { MeetingsPage } from "./pages/meetings/MeetingsPage";
 import { KafkaPage } from "./pages/kafka/KafkaPage";
 import { MongoPage } from "./pages/mongo/MongoPage";
@@ -69,6 +70,7 @@ export type PageDef = {
 export const PAGES = [
   { id: "catalog", label: "ui.page.catalog", title: "ui.page.catalog.title", icon: Store, dock: false, Component: CatalogPage },
   { id: "board", label: "ui.page.board", title: "ui.page.board.title", icon: SquareKanban, dock: false, feature: "board", Component: BoardPage },
+  { id: "mail", label: "ui.page.mail", title: "ui.page.mail.title", icon: Mail, dock: false, feature: "mail", Component: MailPage },
   { id: "meetings", label: "ui.page.meetings", title: "ui.page.meetings.title", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
   { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", group: "tools", Component: HttpPage },
   { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: MongoIcon, dock: false, feature: "mongodb", group: "tools", keep: true, Component: MongoPage },

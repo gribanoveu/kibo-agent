@@ -19,6 +19,21 @@ const tool = (over: Partial<Extract<Block, { kind: "tool" }>>): Extract<Block, {
 });
 
 describe("what each call shows", () => {
+  test("mail search and conversation rows hide arguments even when the request failed", () => {
+    for (const [name, label] of [["mailInbox", "Search Exchange mail"], ["mailRead", "Read conversation"]]) {
+      const row = tool({ name, arguments: '{"allFolders":true,"thread":true,"query":"secret","id":"private"}', error: "Unavailable" });
+      expect(describeTool(row)).toMatchObject({ name: label, arg: "", detail: "Unavailable" });
+      expect(describeActive(row)).not.toContain("secret");
+    }
+  });
+
+  test("mail calls keep private filters, message ids and text out of the tool row", () => {
+    for (const [name, label] of [["mailInbox", "Exchange inbox"], ["mailRead", "Read email"]]) {
+      const shown = describeTool(tool({ name, arguments: '{"query":"private","id":"secret"}', result: { content: "body" } }));
+      expect(shown).toMatchObject({ name: label, arg: "", detail: "" });
+    }
+  });
+
   test("a send shows what the call changed, the request it went from, its status and what came back", () => {
     const done = tool({ name: "httpSend", arguments: '{"request":"r1","method":"post","path":"/orders/2","query":"?a=1","environment":"Stage"}', result: { summary: "201 · 12 ms", text: "POST /orders/2 → 201" } });
     expect(describeTool(done)).toMatchObject({ name: "HTTP", arg: "POST /orders/2?a=1 from r1 on Stage", meta: "201 · 12 ms", detail: "POST /orders/2 → 201" });

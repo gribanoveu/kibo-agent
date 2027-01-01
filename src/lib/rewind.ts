@@ -31,6 +31,9 @@ const ACCOUNTED = new Set([
   "toolSearch",
   // The app's own board, not the folder.
   "board",
+  "calendarDay",
+  "mailInbox",
+  "mailRead",
   // MongoDB, read.
   "mongo",
   // Kafka, read: no group is made and nothing is committed.

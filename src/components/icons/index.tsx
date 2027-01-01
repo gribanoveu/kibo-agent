@@ -109,6 +109,14 @@ export const Hand = sized(lun.HandIcon, "hand");
 export const HardDrive = sized(lun.HardDriveIcon, "hard-drive");
 export const History = sized(lun.HistoryIcon, "history");
 export const Hourglass = sized(lun.HourglassIcon, "hourglass");
+// The bundled subset has no envelope. Match its outline and rounded corners.
+export const Mail = sized((props) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+    strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <rect x="2" y="4" width="20" height="16" rx="4" />
+    <path d="m3 7 7.8 5.85a2 2 0 0 0 2.4 0L21 7" />
+  </svg>
+), "mail");
 export const Inbox = sized(lun.InboxIcon, "inbox");
 export const Image = sized(lun.ImageIcon, "image");
 export const ImageOff = sized(lun.ImageOffIcon, "image-off");

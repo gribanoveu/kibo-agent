@@ -26,7 +26,7 @@ pub fn features_list() -> Vec<FeatureView> {
 
 /// Takes effect from the next turn: a running one keeps what it started with.
 #[tauri::command]
-pub fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Result<Vec<FeatureView>, UiError> {
+pub async fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Result<Vec<FeatureView>, UiError> {
     features::set(&id, on).map_err(UiError::raw)?;
     // Off, its clients go: each keeps a pool and a heartbeat to the user's servers. Off the main
     // thread: the lock waits on a client being made, which can be an SRV lookup.
@@ -46,11 +46,23 @@ pub fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Resu
         });
     }
     // A kill and a wait for the recognition process: off the main thread.
+    let driver = app.state::<Arc<crate::services::pages::calendar::scheduler::Background>>().inner().clone();
+    let calendar = app.state::<Arc<crate::services::pages::calendar::Calendar>>().inner().clone();
     let notes = app.state::<Arc<MeetingNotes>>().inner().clone();
     let dictation = app.state::<Arc<Dictation>>().inner().clone();
     #[cfg(target_os = "macos")]
     let tray_app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let applied = crate::commands::blocking(move || {
+        if id == Feature::Mail.manifest().id {
+            calendar.set_mail_enabled(on);
+        }
+        if id == Feature::MeetingNotes.manifest().id {
+            let enabled = features::enabled().is_on(Feature::MeetingNotes);
+            if !enabled {
+                let _ = driver.set(false, crate::domain::pages::recording::Access::Unknown);
+            }
+            calendar.set_enabled(enabled);
+        }
         notes.feature_set(&id, on);
         dictation.feature_set(&id, on);
         // Turning Meeting notes off stops its recording: the menu bar icon
@@ -64,8 +76,13 @@ pub fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Resu
                 crate::tray::recording(&tray_app, false);
             }
         }
-    });
+        if !on && (id == Feature::Mail.manifest().id || id == Feature::MeetingNotes.manifest().id) {
+            calendar.clear_offline_mail()?;
+        }
+        Ok::<_, UiError>(())
+    }).await;
     let _ = app.emit(FEATURES_EVENT, ());
+    applied?;
     Ok(features::list())
 }
 

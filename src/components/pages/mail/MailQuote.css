@@ -1,0 +1,26 @@
+.mail-quote {
+  margin-block-start: 1em;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.mail-quote > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  width: 100%;
+  border: 0;
+  background: var(--bg-panel-soft);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.mail-quote > button:hover { color: var(--text); background: var(--bg-hover); }
+.mail-quote > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mail-quote-body { padding: 10px 12px; border-top: 1px solid var(--border-soft); overflow-x: auto; }
+.mail-quote-body > :first-child { margin-top: 0; }
+.mail-quote-body > :last-child { margin-bottom: 0; }
+.mail-text { margin-top: 20px; font-size: var(--fs-md); line-height: 1.6; white-space: pre-wrap; }

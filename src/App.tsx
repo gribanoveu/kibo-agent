@@ -1,4 +1,7 @@
 import { Activity, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ScheduledStop } from "./components/pages/meetings/ScheduledStop";
+import { useMailBadge } from "./hooks/pages/useMailBadge";
+import { useCalendarResume } from "./hooks/pages/meetings/useMeetingCalendar";
 import { Sidebar } from "./components/window/Sidebar";
 import { ChatPanel } from "./components/chat/thread/ChatPanel";
 import { UpdateNotice } from "./components/window/UpdateNotice";
@@ -118,6 +121,8 @@ export default function App() {
   const ide = agentMode && ideLayout && !tourOpen;
   // A sidebar page in the chat's place; picking a mode or a chat leaves it.
   const features = useFeatures();
+  const mailUnread = useMailBadge(features.isOn("mail") && features.isOn("meeting-notes"));
+  useCalendarResume(features.isOn("meeting-notes"));
   const pages = pagesShown(features.isOn);
   const pageTabs = usePages(ide, pages);
   const { onPage, pageItem, openPages, openPage, leavePage } = pageTabs;
@@ -916,6 +921,7 @@ export default function App() {
         }
         leading={
           <>
+            {features.isOn("meeting-notes") && <ScheduledStop onError={toast.show} />}
             {toggleCompact && (
               <button type="button" className="iconbtn" title={t(compactSidebar ? "ui.shell.expand_nav" : "ui.shell.compact_nav")}
                 aria-expanded={!compactSidebar} onClick={toggleCompact}>
@@ -951,6 +957,7 @@ export default function App() {
             setHistoryOpen(false);
             setMode(next);
           }}
+          mailUnread={mailUnread}
           pages={pages}
           page={onPage?.id ?? null}
           onPage={openPage}

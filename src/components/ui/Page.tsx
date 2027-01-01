@@ -1,6 +1,7 @@
 import { t } from "../../lib/ui/i18n";
 import { useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { X } from "../icons";
+import { InfoTip } from "./InfoTip";
 import { matches } from "../../lib/shortcuts";
 import "./Page.css";
 
@@ -38,6 +39,10 @@ type PanelProps = {
   title: ReactNode;
   /** What a screen reader calls the panel — the thing it is about. */
   label: string;
+  /** A sentence about the sheet, in an ⓘ beside the heading. */
+  info?: string;
+  /** The sheet's own buttons, in the head beside the close one. */
+  actions?: ReactNode;
   onClose: () => void;
   children: ReactNode;
 };
@@ -63,17 +68,19 @@ export function PageEmpty({ icon: Icon, action, children }: { icon: ComponentTyp
  * the field's; a click on what opens things in the sheet (`data-sheet-opener`:
  * a card, a row, a toggle) is that one's to handle.
  */
-export function PageSheet({ icon: Icon, title, label, onClose, children }: PanelProps) {
+export function PageSheet({ icon: Icon, title, label, info, actions, onClose, children }: PanelProps) {
   const box = useRef<HTMLElement>(null);
   useEffect(() => {
     const layered = () => document.querySelector('.dropdown-menu, [role="menu"], [role="dialog"]') !== null;
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]");
-      if (matches(e, "close") && !typing && !layered()) onClose();
+      // A tip's Escape is the tip's (it says so by handling the event).
+      if (matches(e, "close") && !typing && !e.defaultPrevented && !layered()) onClose();
     };
     const onDown = (e: PointerEvent) => {
       const at = e.target instanceof Element ? e.target : null;
-      if (at && (box.current?.contains(at) || at.closest("[data-sheet-opener]"))) return;
+      // A tip is drawn in the body, outside the sheet's box, but it is the sheet's own.
+      if (at && (box.current?.contains(at) || at.closest("[data-sheet-opener]") || at.closest(".info-tip-pop"))) return;
       if (!layered()) onClose();
     };
     document.addEventListener("keydown", onKey);
@@ -89,10 +96,14 @@ export function PageSheet({ icon: Icon, title, label, onClose, children }: Panel
         <h2>
           <Icon size={14} />
           {title}
+          {info && <InfoTip below text={info} />}
         </h2>
-        <button type="button" className="page-sheet-close" title={t("ui.panel.close")} aria-label={t("ui.panel.close")} onClick={onClose}>
-          <X size={14} />
-        </button>
+        <div className="page-sheet-tools">
+          {actions}
+          <button type="button" className="page-sheet-close" title={t("ui.panel.close")} aria-label={t("ui.panel.close")} onClick={onClose}>
+            <X size={14} />
+          </button>
+        </div>
       </div>
       {/* `text-scale`: what a sheet holds reads at the user's text size, as the chat does. */}
       <div className="page-sheet-body text-scale">{children}</div>

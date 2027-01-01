@@ -1,10 +1,12 @@
 pub mod stores;
+pub mod exchange;
 pub mod git;
 pub mod http;
 pub mod kafka;
 pub mod kube;
 pub mod mongo;
 pub mod mcp;
+pub mod notifications;
 pub mod prototype;
 pub mod speech;
 pub mod process;

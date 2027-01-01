@@ -131,6 +131,7 @@ impl ChatRole {
                 ToolName::DeepseekSearch,
                 ToolName::DeepseekFetch,
                 ToolName::Board,
+                ToolName::CalendarDay, ToolName::MailInbox, ToolName::MailRead,
                 // Reads, while the user has MongoDB on.
                 ToolName::Mongo,
                 // Reads, while the user has Kafka on.
@@ -354,6 +355,7 @@ mod tests {
                 ToolName::DeepseekSearch,
                 ToolName::DeepseekFetch,
                 ToolName::Board,
+                ToolName::CalendarDay, ToolName::MailInbox, ToolName::MailRead,
                 ToolName::Mongo,
                 ToolName::Kafka,
                 ToolName::KafkaProduce

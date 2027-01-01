@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Builder, Emitter, Manager, Runtime, State};
 
 use crate::domain::pages::meeting::{JobState, Meeting, MeetingEvent, MeetingEventSink, MeetingInfo};
-use crate::domain::pages::recording::{Access, Microphone, RecordingAccess, RecordingInfo, RecordingState, Source};
+use crate::domain::pages::recording::{Access, CaptureMode, Microphone, RecordingAccess, RecordingInfo, RecordingState, Source};
 use crate::domain::chat::voices::VoiceInfo;
 use crate::infra::speech::meeting_audio;
 use crate::infra::speech::meeting_store;
@@ -23,14 +23,17 @@ use crate::commands::blocking;
 /// A meeting's progress, its transcript saved, a piece of its summary.
 pub const MEETING_EVENT: &str = "meeting:event";
 
-fn meeting_event_sink<R: Runtime>(app: &AppHandle<R>) -> MeetingEventSink {
+pub(super) fn meeting_event_sink<R: Runtime>(app: &AppHandle<R>) -> MeetingEventSink {
     let app = app.clone();
     Arc::new(move |event: MeetingEvent| {
         // A recording that ended by itself is no longer one: the menu bar
         // icon stops its recording dot.
         #[cfg(target_os = "macos")]
         if matches!(event, MeetingEvent::RecordingEnded { .. }) {
-            crate::tray::recording(&app, false);
+            crate::tray::recording(&app, app.state::<Arc<MeetingNotes>>().recording().is_some());
+        }
+        if matches!(event, MeetingEvent::AutoFailed { .. }) {
+            let _ = super::schedule_notifications::send(&app, "ui.calendar.autoFailed");
         }
         let _ = app.emit(MEETING_EVENT, event);
     })
@@ -115,37 +118,30 @@ pub async fn meeting_stop(notes: State<'_, Arc<MeetingNotes>>) -> Result<(), UiE
 
 /// Starts a recording — from the Meetings page or the menu bar item; the
 /// recording's id.
-pub(crate) async fn record_start<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>) -> Result<String, UiError> {
+pub(crate) async fn record_start<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>, mode: CaptureMode) -> Result<String, UiError> {
     let sink = meeting_event_sink(app);
-    let id = blocking(move || notes.record_start(&sink)).await?;
+    let id = blocking(move || notes.record_start(mode, &sink)).await?;
     #[cfg(target_os = "macos")]
     crate::tray::recording(app, true);
     Ok(id)
 }
 
 /// Stops the recording under way, its file whole; its id.
-pub(crate) async fn record_stop<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>) -> Result<String, UiError> {
+pub(crate) async fn record_stop<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>, id: String) -> Result<String, UiError> {
+    let driver = app.state::<Arc<crate::services::pages::calendar::scheduler::Background>>().inner().clone();
     let sink = meeting_event_sink(app);
-    let result = blocking(move || notes.record_stop()).await;
-    // A stop asked for — the page's button or the menu bar's — tells the
-    // page what a recording ending by itself tells it; `error: None` says
-    // no failure is to be shown.
-    if let Ok(id) = &result {
-        sink(MeetingEvent::RecordingEnded { id: id.clone(), error: None });
-    }
-    // Nothing of the recording is left recording whether it stopped cleanly
-    // or was already over: the menu bar icon goes back.
-    #[cfg(target_os = "macos")]
-    crate::tray::recording(app, false);
-    #[cfg(not(target_os = "macos"))]
-    let _ = app;
-    result
+    blocking(move || notes.stop_requested(&driver, id, &sink).map_err(super::calendar::schedule_error)).await
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn microphone_failed<R: Runtime>(app: &AppHandle<R>) {
+    let _ = super::schedule_notifications::send(app, "ui.calendar.noticeMic");
 }
 
 /// Your microphone written as silence (`muted`) in the recording, or heard
 /// again — from the Meetings page or the menu bar item.
-pub(crate) async fn record_mute<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>, muted: bool) -> Result<(), UiError> {
-    blocking(move || notes.record_mute(muted)).await?;
+pub(crate) async fn record_mute<R: Runtime>(app: &AppHandle<R>, notes: Arc<MeetingNotes>, id: String, muted: bool) -> Result<(), UiError> {
+    blocking(move || notes.record_mute(&id, muted)).await?;
     // The menu bar item follows the microphone.
     #[cfg(target_os = "macos")]
     let _ = crate::tray::rebuild(app);
@@ -154,17 +150,17 @@ pub(crate) async fn record_mute<R: Runtime>(app: &AppHandle<R>, notes: Arc<Meeti
     Ok(())
 }
 
-/// The call recorded from now on, both devices open once this resolves; the
+/// The call recorded from now on in the requested capture mode; the
 /// recording's id. Its length and levels report on [`MEETING_EVENT`].
 #[tauri::command]
-pub async fn meeting_record_start<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>) -> Result<String, UiError> {
-    record_start(&app, notes.inner().clone()).await
+pub async fn meeting_record_start<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>, mode: CaptureMode) -> Result<String, UiError> {
+    record_start(&app, notes.inner().clone(), mode).await
 }
 
 /// Your microphone written as silence in the recording from now on, or heard again.
 #[tauri::command]
-pub async fn meeting_record_mute<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>, on: bool) -> Result<(), UiError> {
-    record_mute(&app, notes.inner().clone(), on).await
+pub async fn meeting_record_mute<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>, id: String, on: bool) -> Result<(), UiError> {
+    record_mute(&app, notes.inner().clone(), id, on).await
 }
 
 /// The call being recorded now, if one is — for the page opened while it records.
@@ -257,8 +253,8 @@ pub fn meeting_auto_process_set(on: bool) -> Result<(), UiError> {
 
 /// The recording stopped and its file whole; its id.
 #[tauri::command]
-pub async fn meeting_record_stop<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>) -> Result<String, UiError> {
-    record_stop(&app, notes.inner().clone()).await
+pub async fn meeting_record_stop<R: Runtime>(app: AppHandle<R>, notes: State<'_, Arc<MeetingNotes>>, id: String) -> Result<String, UiError> {
+    record_stop(&app, notes.inner().clone(), id).await
 }
 
 /// The job running now, if one is — for the page opened while it runs.
@@ -269,11 +265,15 @@ pub fn meeting_job(notes: State<'_, Arc<MeetingNotes>>) -> Option<JobState> {
 
 /// `meeting://<id>`: the meeting's recording for the page's player.
 pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    builder.register_asynchronous_uri_scheme_protocol(meeting_audio::SCHEME, |_ctx, request, responder| {
+    builder.register_asynchronous_uri_scheme_protocol(meeting_audio::SCHEME, |ctx, request, responder| {
         let path = request.uri().path().to_string();
+        let notes = ctx.app_handle().state::<Arc<MeetingNotes>>().inner().clone();
         let range = request.headers().get("range").and_then(|v| v.to_str().ok()).map(str::to_string);
         // Off the webview's thread: a range is a read from disk.
-        tauri::async_runtime::spawn_blocking(move || responder.respond(meeting_audio::respond(&path, range.as_deref())));
+        tauri::async_runtime::spawn_blocking(move || {
+            let active = notes.recording();
+            responder.respond(meeting_audio::respond(&path, range.as_deref(), active.as_ref().map(|r| r.id.as_str())));
+        });
     })
 }
 

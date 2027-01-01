@@ -932,7 +932,9 @@ textarea,
 
 /* One narrow scrollbar for the whole app. The thumb stays visible: WebKit
    does not reliably repaint a scrollbar thumb restyled on :hover, so a
-   hide-until-hover thumb can read as no scrollbar at all. */
+   hide-until-hover thumb can read as no scrollbar at all. The gutter is 6px,
+   the thumb drawn 4px of it with a transparent border and `background-clip`:
+   WebKit paints that, a `width` on the thumb itself it ignores. */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -944,6 +946,8 @@ textarea,
 ::-webkit-scrollbar-thumb {
   background: var(--bg-active);
   border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background-clip: padding-box;
 }
 
 .btn {

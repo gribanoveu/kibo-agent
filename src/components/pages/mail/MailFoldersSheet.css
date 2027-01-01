@@ -1,0 +1,31 @@
+.mail-folders { font-size: var(--fs-md); color: var(--text); overflow-wrap: anywhere; }
+.mail-folders > p { margin: 0 0 10px; line-height: 1.5; }
+.mail-folder-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.mail-folder-row > svg, .mail-folder-parent > span { color: var(--text-dim); }
+.mail-folder-parent { margin-bottom: 14px; }
+.mail-folder-parent .chip { font-size: inherit; max-width: 100%; color: var(--text); margin-top: 4px; }
+.mail-folder-parent .chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mail-folders input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px 10px;
+  font: inherit;
+  color: inherit;
+  background: var(--bg-field);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  outline: none;
+}
+.mail-folders input:focus { border-color: var(--border-box-focus); }
+.btn.mail-folder-delete { background: transparent; color: var(--red); border: 1px solid var(--red); }
+.btn.mail-folder-delete:disabled { opacity: 0.45; cursor: default; }
+.btn.mail-folder-delete:enabled:hover { background: color-mix(in srgb, var(--red) 12%, transparent); }
+.mail-folders > .error-note { margin-top: 12px; }

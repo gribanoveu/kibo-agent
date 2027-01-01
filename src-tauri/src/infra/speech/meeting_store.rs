@@ -73,12 +73,62 @@ pub fn recordings() -> Result<Vec<(String, PathBuf)>, MeetingError> {
         .collect())
 }
 
-/// The recording `id`, gone; none is no failure.
-pub fn delete_recording(id: &str) -> Result<(), MeetingError> {
-    match fs::remove_file(recording(id)?) {
+/// A scheduled WAV carries its original display name until the transcript
+/// takes it over. An empty name still identifies a private calendar recording.
+pub fn set_subject(id: &str, subject: &str) -> Result<(), MeetingError> {
+    app_dir::write_private(&recording(id)?.with_extension("subject"), subject.as_bytes()).map_err(store)
+}
+
+pub fn subject(id: &str) -> Result<Option<String>, MeetingError> {
+    match fs::read_to_string(recording(id)?.with_extension("subject")) {
+        Ok(title) => Ok(Some(title)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(store(e)),
+    }
+}
+
+pub fn enqueue(id: &str) -> Result<(), MeetingError> {
+    let path = recording(id)?;
+    if !path.is_file() { return Err(MeetingError::NotFound(id.into())); }
+    let marker = path.with_extension("pending");
+    if !marker.try_exists().map_err(store)? {
+        app_dir::write_private(&marker, &[]).map_err(store)?;
+    }
+    Ok(())
+}
+
+pub fn queued(id: &str) -> bool {
+    recording(id).is_ok_and(|path| path.with_extension("pending").is_file())
+}
+
+pub fn pending() -> Result<Vec<String>, MeetingError> {
+    let mut items = Vec::new();
+    for (id, path) in recordings()? {
+        if let Ok(meta) = path.with_extension("pending").metadata() {
+            items.push((meta.modified().map_err(store)?, id));
+        }
+    }
+    items.sort();
+    Ok(items.into_iter().map(|(_, id)| id).collect())
+}
+
+pub fn dequeue(id: &str) -> Result<(), MeetingError> {
+    remove(recording(id)?.with_extension("pending"))
+}
+
+fn remove(path: PathBuf) -> Result<(), MeetingError> {
+    match fs::remove_file(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(store(e)),
         _ => Ok(()),
     }
+}
+
+/// The recording `id`, gone; none is no failure.
+pub fn delete_recording(id: &str) -> Result<(), MeetingError> {
+    let path = recording(id)?;
+    remove(path.clone())?;
+    remove(path.with_extension("pending"))?;
+    remove(path.with_extension("subject"))
 }
 
 /// Newest first. A meeting that does not read is skipped, not the list.

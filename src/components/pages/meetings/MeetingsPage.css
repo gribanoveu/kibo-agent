@@ -204,6 +204,39 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-popover);
 }
+/* The options' long notes wrap inside the menu rather than widening it. */
+.meetings-options-note,
+.meetings-options-hint {
+  max-width: 240px;
+  margin: 0;
+  white-space: normal;
+  line-height: 1.45;
+}
+.meetings-options-note {
+  display: grid;
+  gap: 2px;
+  padding-left: 1.1em;
+  list-style: disc;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+.meetings-options-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+.meetings-options [role="alert"] {
+  color: var(--red);
+}
+.meetings-options-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* A switch the page cannot honour yet — no calendar to read meetings from. */
+.meetings-auto.off {
+  cursor: default;
+  color: var(--text-faint);
+}
 /* Record is the page's main action: red, the colour of recording. */
 .meetings-record {
   background: var(--red);
@@ -278,6 +311,17 @@
   flex-direction: column;
   gap: 5px;
 }
+@container (max-width: 580px) {
+  .meetings-recorder {
+    flex-wrap: wrap;
+  }
+  .meetings-recorder-body {
+    flex: 1 0 calc(100% - 44px);
+  }
+  .meetings-recorder .btn {
+    flex: 1 1 auto;
+  }
+}
 /* A grid of two columns, so the meters start their bars at one line whatever
    their labels are called: a fixed 36px held "You" and overflowed "Собеседник",
    which ran into the bar beside it. The label carries the muted word, which is
@@ -291,6 +335,10 @@
 }
 .meetings-meter {
   display: contents;
+}
+.meetings-recorder .meetings-job-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .meetings-recorder-time {
   flex: none;
@@ -393,6 +441,9 @@
   align-items: start;
   margin-top: 16px;
 }
+.meetings-sidebar {
+  min-width: 0;
+}
 .meetings-calendar {
   padding: 10px 12px 12px;
   border: 1px solid var(--border-soft);
@@ -413,6 +464,28 @@
   font-size: var(--fs-md);
   font-weight: 500;
   color: var(--text);
+}
+/* Under the grid: back to today's month and day, with the focus on it. */
+.meetings-calendar-today {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 4px 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.meetings-calendar-today:hover {
+  background: var(--bg-hover);
+}
+.meetings-calendar-today:disabled {
+  background: none;
+  color: var(--text-faint);
+  cursor: default;
 }
 .meetings-calendar-week,
 .meetings-calendar-days {
@@ -452,6 +525,7 @@
   color: var(--text);
   font-weight: 500;
 }
+.meetings-calendar-day.scheduled::before,
 .meetings-calendar-day.has::after {
   content: "";
   position: absolute;
@@ -463,6 +537,16 @@
   border-radius: 50%;
   background: var(--accent);
 }
+.meetings-calendar-day.scheduled::before {
+  background: currentColor;
+  border-radius: 0;
+}
+.meetings-calendar-day.has.scheduled::before {
+  transform: translateX(4px);
+}
+.meetings-calendar-day.has.scheduled::after {
+  transform: translateX(-4px);
+}
 .meetings-calendar-day[aria-pressed="true"],
 .meetings-calendar-day[aria-pressed="true"]:hover {
   background: var(--accent);
@@ -471,17 +555,37 @@
 .meetings-calendar-day[aria-pressed="true"]::after {
   background: currentColor;
 }
-/* A narrow page: the calendar goes over the list, and the blocks are as wide as the page again. */
+/* A narrow page: one row of month and agenda, and the list under both of
+   them, so the row is as wide as the list. The month keeps a column of its
+   own on the left, shrinking with the page so a 400px one still leaves room
+   for the agenda beside it. The sidebar's box goes away so its two children
+   place in that grid. Blocks over it are as wide as the page again. */
 @container (max-width: 900px) {
   .meetings-body.listing > * {
     --meetings-blocks: 820px;
   }
   .meetings-layout {
-    grid-template-columns: minmax(0, 1fr);
+    /* The list's own ceiling, so the row over it ends where it ends. */
+    max-width: 820px;
+    grid-template-columns: min(var(--meetings-calendar), 42%) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 16px;
+    row-gap: 12px;
+  }
+  .meetings-sidebar {
+    display: contents;
   }
   .meetings-calendar {
-    order: -1;
-    width: var(--meetings-calendar);
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .meeting-agenda {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .meetings-days {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }
 .meetings-days {

@@ -49,6 +49,8 @@ pub struct ChatTurn<'a> {
     pub log_call: Arc<dyn Fn(ToolCallLogEntry) + Send + Sync>,
     /// The board the Assistant's `board` keeps cards on.
     pub board: Option<std::sync::Arc<dyn crate::domain::pages::board::TaskBoard>>,
+    pub calendar: Option<crate::domain::pages::calendar::CalendarReader>,
+    pub mail: Option<crate::domain::pages::mail::ModelMailReader>,
     /// The MongoDB servers `mongo` reads, while that feature is on.
     pub mongo: Option<std::sync::Arc<dyn crate::domain::pages::mongo::MongoServers>>,
     /// The Kafka connections `kafka` reads, while that feature is on.
@@ -174,6 +176,8 @@ fn in_place<T>(chat: &ChatTurn, run: impl FnOnce(&Turn) -> T) -> T {
         agents: None,
         questions: None,
         board: chat.board.clone(),
+        calendar: chat.calendar.clone(),
+        mail: chat.mail.clone(),
         mongo: chat.mongo.clone(),
         kafka: chat.kafka.clone(),
         kafka_waits: chat.kafka_waits.clone(),
@@ -256,6 +260,8 @@ mod tests {
         approval: ApprovalPolicy,
         seen: Arc<Mutex<Vec<ChatTurnEvent>>>,
         board: Option<Arc<dyn crate::domain::pages::board::TaskBoard>>,
+        calendar: Option<crate::domain::pages::calendar::CalendarReader>,
+        mail: Option<crate::domain::pages::mail::ModelMailReader>,
         mongo: Option<Arc<dyn crate::domain::pages::mongo::MongoServers>>,
         kafka: Option<Arc<dyn crate::domain::pages::kafka::KafkaServers>>,
         kafka_waits: Option<Arc<dyn crate::domain::pages::kafka::KafkaWaiters>>,
@@ -287,6 +293,8 @@ mod tests {
             approval: ApprovalPolicy::default(),
             seen: Arc::default(),
             board: None,
+            calendar: None,
+            mail: None,
             mongo: None,
             kafka: None,
             kafka_waits: None,
@@ -316,6 +324,8 @@ mod tests {
                 cancelled: &stop,
                 log_call: Arc::new(log),
                 board: self.board.clone(),
+                calendar: self.calendar.clone(),
+                mail: self.mail.clone(),
                 mongo: self.mongo.clone(),
                 kafka: self.kafka.clone(),
                 kafka_waits: self.kafka_waits.clone(),
@@ -344,6 +354,118 @@ mod tests {
     /// The last tool result the model was given.
     fn tool_result(history: &[LlmMessage]) -> String {
         history.iter().rev().find(|m| m.role == LlmRole::Tool).and_then(|m| m.content.clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn mail_tools_have_their_own_gate_and_list_only_headers() {
+        use crate::domain::pages::mail::{ModelInbox, ModelMessage};
+        use crate::domain::ui::features::{Feature, Features};
+        for allowed in [false, true] {
+            for (name, args) in [("mailInbox", r#"{"query":"aleX","unreadOnly":true}"#), ("mailRead", r#"{"id":"one"}"#)] {
+                let mut chat = chat(vec![calls(name, args), said("ok")], None);
+                chat.features = Features::only(Feature::Mail).with_mail_access(allowed);
+                chat.mail = Some(Arc::new(move |_| {
+                    assert!(allowed);
+                    Ok(Arc::new(ModelInbox {
+                        partial: true,
+                        messages: vec![ModelMessage {
+                            conversation: None,
+                            id:"one".into(), subject:"Agenda".into(), sender:"Alex".into(),
+                            received: 1800000000000, read:Some(false), text:"private body".into(), truncated:true,
+                        }],
+                    }))
+                }));
+                let done = done(chat.start(ChatRole::Assistant, vec![LlmMessage::user("My inbox")]));
+                assert_eq!(chat.asked()[0].tools.iter().any(|t| t.name == name), allowed);
+                let result = tool_result(&done.history);
+                if !allowed {
+                    assert!(result.contains("Mail settings"), "{result}");
+                } else if name == "mailInbox" {
+                    assert!(result.contains("Agenda") && result.contains("partial"), "{result}");
+                    assert!(!result.contains("private body"));
+                } else {
+                    assert!(result.contains("private body") && result.contains("truncated"), "{result}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mailbox_search_keeps_body_matches_and_never_exposes_server_ids() {
+        use crate::domain::pages::mail::{ModelInbox, ModelMailQuery, ModelMessage};
+        use crate::domain::ui::features::{Feature, Features};
+        let mut chat = chat(vec![
+            calls("mailInbox", r#"{"query":"invoice","allFolders":true}"#),
+            calls("mailRead", r#"{"id":"one","thread":true}"#),
+            said("ok"),
+        ], None);
+        chat.features = Features::only(Feature::Mail).with_mail_access(true);
+        chat.mail = Some(Arc::new(|query| {
+            match query {
+                ModelMailQuery::Search(q) => assert_eq!(q, "invoice"),
+                ModelMailQuery::Listed(id) => assert_eq!(id, "one"),
+                ModelMailQuery::Inbox => panic!("search is not the recent inbox"),
+            }
+            Ok(Arc::new(ModelInbox {
+                partial: false,
+                messages: ["one", "two"].into_iter().map(|id| ModelMessage {
+                    id: id.into(), conversation: Some("private-conversation".into()),
+                    subject: "Plan".into(), sender: "Alex".into(), received: 123000, read: Some(false),
+                    text: format!("invoice {id}"), truncated: false,
+                }).collect(),
+            }))
+        }));
+        let done = done(chat.start(ChatRole::Assistant, vec![LlmMessage::user("Find the invoice thread")]));
+        let results: Vec<_> = done.history.iter().filter(|m| m.role == LlmRole::Tool)
+            .map(|m| m.content.as_deref().unwrap_or_default()).collect();
+        assert_eq!(results.len(), 2);
+        assert!(results[0].contains("Plan") && !results[0].contains("invoice"));
+        assert!(results[1].contains("invoice one") && results[1].contains("invoice two"));
+        assert!(results.iter().all(|text| !text.contains("private-conversation")));
+    }
+
+    #[test]
+    fn calendar_day_is_off_by_default_and_only_returns_the_agenda_when_enabled() {
+        use crate::domain::pages::calendar::{CalendarDay, Occurrence};
+        for allowed in [false, true] {
+            let mut chat = chat(vec![calls("calendarDay", r#"{"date":"2026-12-30"}"#), said("ok")], None);
+            chat.features = chat.features.with_calendar_access(allowed);
+            chat.calendar = Some(Arc::new(move |date| {
+                assert!(allowed, "the gate must reject a remembered call before reading");
+                assert_eq!(date.to_string(), "2026-12-30");
+                Ok(CalendarDay {
+                    connected: true,
+                    incomplete: true,
+                    events: vec![Occurrence {
+                        join_url: Some("https://zoom.us/j/private".into()),
+                        id: "private-id".into(),
+                        version: "private-version".into(),
+                        subject: "Planning".into(),
+                        start: 1_798_632_000_000,
+                        end: 1_798_635_600_000,
+                        meeting: true,
+                        eligible: true,
+                        excluded: false,
+                        all_day: false,
+                        recurring: true,
+                    }],
+                    ..Default::default()
+                })
+            }));
+            let done = done(chat.start(ChatRole::Assistant, vec![LlmMessage::user("My meetings on December 30?")]));
+            assert_eq!(chat.asked()[0].tools.iter().any(|t| t.name == "calendarDay"), allowed);
+            let result = tool_result(&done.history);
+            if allowed {
+                let agenda: serde_json::Value = serde_json::from_str(&result).unwrap();
+                assert_eq!(agenda["events"][0]["title"], "Planning");
+                assert_eq!(agenda["events"][0].as_object().unwrap().len(), 4);
+                assert_eq!(agenda["incomplete"], true);
+                assert_eq!(agenda["stale"], true);
+                assert!(!result.contains("private"));
+            } else {
+                assert!(result.contains("Recording settings"), "{result}");
+            }
+        }
     }
 
     /// "Remind me to…" in the Assistant: the card is on the board, with no

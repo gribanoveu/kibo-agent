@@ -35,14 +35,14 @@ toml = "1.2.2"
 globset = "0.4.20"
 similar = "3.2.0"
 git2 = { version = "0.21.0", default-features = false, features = ["vendored-libgit2"] }
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std", "serde"] }
 serde_path_to_error = "0.1.20"
 aes-gcm = "0.10"
 zeroize = "1"
 rand = "0.8"
 dirs = "7.0.0"
 keyring = "3"
-ureq = { version = "3", features = ["json"] }
+ureq = { version = "3", features = ["json", "platform-verifier"] }
 cookie_store = { version = "0.22", default-features = false, features = ["serde_json"] }
 md-5 = "0.11"
 # SHA-256 for a certificate's fingerprint (`infra/http_agent::fetch_cert`): the
@@ -134,6 +134,7 @@ rquickjs = "0.14"
 x509-parser = "0.18.1"
 sys-locale = "0.3.2"
 tauri-plugin-updater = "2"
+tempfile = "3.27.0"
 
 
 # The C of QuickJS as release has it: unoptimized, MSVC's frames take the sandbox's bundle past

@@ -4,17 +4,20 @@
 //! takes the cores, and the page has one Stop. A call is recorded beside it,
 //! one at a time too, into a file of its own until it is made into a meeting.
 
+mod queue;
+
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::domain::ui::features::Feature;
+use crate::domain::ui::ui_error::UiError;
 use crate::domain::llm::llm::{ChatRequest, LlmMessage, StreamEvent};
 use crate::domain::pages::meeting::{self, JobKind, JobState, Meeting, MeetingError, MeetingEvent, MeetingEventSink, Sound, Stage};
-use crate::domain::pages::recording::{self, RecordingInfo, RecordingState};
+use crate::domain::pages::recording::{self, CaptureMode, RecordingInfo, RecordingState};
 use crate::domain::chat::voices::VoiceInfo;
 use crate::infra::speech::meeting_process::{self, Running};
 use crate::infra::speech::meeting_recorder::{self, Recorder};
-use crate::infra::speech::meeting_store;
+use crate::infra::speech::{meeting_store, recording_access};
 use crate::infra::stores::settings_store;
 use crate::infra::speech::speech;
 use crate::infra::speech::voices_store;
@@ -23,6 +26,8 @@ use crate::services::chat::llm_session::{self, LlmSession};
 
 #[derive(Default)]
 pub struct MeetingNotes {
+    paused: std::sync::atomic::AtomicBool,
+    wake: std::sync::OnceLock<std::sync::mpsc::SyncSender<()>>,
     /// The job running now, as its events have told it; `None` is a free slot.
     job: Mutex<Option<JobState>>,
     /// The recognition process, and whether the job was stopped.
@@ -31,10 +36,40 @@ pub struct MeetingNotes {
     recorder: Recorder,
 }
 
+impl super::calendar::scheduler::ScheduledRecorder for MeetingNotes {
+    fn current_id(&self) -> Option<String> {
+        self.recording().map(|state| state.id)
+    }
+
+    fn start_system(&self, id: &str, subject: &str, sink: &MeetingEventSink) -> Result<(), MeetingError> {
+        meeting_store::set_subject(id, subject)?;
+        if let Err(error) = self.record_named(id.to_owned(), CaptureMode::SystemOnly, sink) {
+            let _ = meeting_store::delete_recording(id);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn stop_owned(&self, id: &str) -> Result<(), MeetingError> {
+        self.recorder.stop_owned(Some(id))?;
+        if self.fragment_present(id)? { Ok(()) } else { Err(MeetingError::Silent) }
+    }
+
+    fn fragment_present(&self, id: &str) -> Result<bool, MeetingError> {
+        let path = meeting_store::recording(id)?;
+        if self.recorder.holds(id) || !path.try_exists().map_err(|e| MeetingError::Store(e.to_string()))? {
+            return Ok(false);
+        }
+        meeting_recorder::repair(&path)?;
+        let meta = std::fs::metadata(path).map_err(|e| MeetingError::Store(e.to_string()))?;
+        Ok(length(&meta) > 0.0)
+    }
+}
+
 /// What a level of a recording tells the page: the length, both sides and
 /// whether the microphone is written as silence right now.
-fn recording_event(id: &str, l: recording::Levels) -> MeetingEvent {
-    MeetingEvent::Recording { id: id.to_string(), seconds: l.seconds, mic: l.mic, call: l.call, muted: l.muted }
+fn recording_event(id: &str, mode: CaptureMode, l: recording::Levels) -> MeetingEvent {
+    MeetingEvent::Recording { mode, id: id.to_string(), seconds: l.seconds, mic: l.mic, call: l.call, muted: l.muted }
 }
 
 /// How long the recording whose file is `meta` is.
@@ -60,6 +95,7 @@ struct Audio<'a> {
 /// The job slot, freed when the job ends however it ends — and the page told so.
 struct Job<'a> {
     notes: &'a MeetingNotes,
+    wake_queue: bool,
     sink: &'a MeetingEventSink,
 }
 
@@ -77,6 +113,7 @@ impl Drop for Job<'_> {
     fn drop(&mut self) {
         *self.notes.slot() = None;
         (self.sink)(MeetingEvent::Ended);
+        if self.wake_queue { self.notes.wake_queue(); }
     }
 }
 
@@ -92,7 +129,7 @@ impl MeetingNotes {
         }
         *slot = Some(state);
         self.running.reset();
-        Ok(Job { notes: self, sink })
+        Ok(Job { notes: self, sink, wake_queue: true })
     }
 
     /// The job running now, for a page opened while it runs.
@@ -119,6 +156,7 @@ impl MeetingNotes {
     /// The job stopped and the recording ended, its file whole — the app is
     /// quitting, or the feature went off.
     pub fn stop_all(&self) {
+        self.paused.store(true, std::sync::atomic::Ordering::Release);
         self.stop();
         let _ = self.recorder.stop();
     }
@@ -126,35 +164,80 @@ impl MeetingNotes {
     /// Feature `id` turned on or off. Meeting notes off stops its job and its
     /// recording: the page and its Stop are gone, and "Delete data" may follow.
     pub fn feature_set(&self, id: &str, on: bool) {
-        if !on && Feature::from_id(id) == Some(Feature::MeetingNotes) {
-            self.stop_all();
+        if Feature::from_id(id) == Some(Feature::MeetingNotes) {
+            if on {
+                self.paused.store(false, std::sync::atomic::Ordering::Release);
+                self.wake_queue();
+            } else {
+                self.stop_all();
+            }
         }
     }
 
-    /// The call recorded from now on — the microphone chosen and what the computer
+    /// The call recorded from now on — optionally with the microphone and what the computer
     /// plays — into `meetings/recordings/<id>.wav`; its id. Only while Meeting
     /// notes is on. How long and how loud it is goes to `sink` as it records,
     /// and an end without a Stop.
-    pub fn record_start(&self, sink: &MeetingEventSink) -> Result<String, MeetingError> {
+    pub fn record_start(&self, mode: CaptureMode, sink: &MeetingEventSink) -> Result<String, MeetingError> {
+        let mode = match mode {
+            CaptureMode::Both => mode.with_microphone_access(recording_access::status().microphone),
+            CaptureMode::SystemOnly => mode,
+        };
+        self.record_named(uuid::Uuid::new_v4().to_string(), mode, sink)
+    }
+
+    fn record_named(&self, id: String, mode: CaptureMode, sink: &MeetingEventSink) -> Result<String, MeetingError> {
         still_on()?;
-        let id = uuid::Uuid::new_v4().to_string();
         let (told, named) = (sink.clone(), id.clone());
-        let levels = Box::new(move |l: recording::Levels| told(recording_event(&named, l)));
+        let levels = Box::new(move |l: recording::Levels| told(recording_event(&named, mode, l)));
         let (told, named) = (sink.clone(), id.clone());
-        let ended = Box::new(move |e: MeetingError| told(MeetingEvent::RecordingEnded { id: named, error: Some(e.to_string()) }));
-        let microphone = settings_store::load().unwrap_or_default().meeting_microphone;
-        self.recorder.start(&id, &meeting_store::recording(&id)?, microphone.as_deref(), levels, ended)?;
+        let ended = Box::new(move |e: MeetingError| told(MeetingEvent::RecordingEnded { id: named, error: Some(UiError::of(&e)) }));
+        let microphone = match mode {
+            CaptureMode::Both => settings_store::load().unwrap_or_default().meeting_microphone,
+            CaptureMode::SystemOnly => None,
+        };
+        self.recorder.start(&id, &meeting_store::recording(&id)?, mode, microphone.as_deref(), levels, ended)?;
         Ok(id)
     }
 
     /// The recording stopped and its file whole; its id.
+    pub fn stop_requested(
+        &self,
+        driver: &super::calendar::scheduler::Background,
+        id: String,
+        sink: &MeetingEventSink,
+    ) -> Result<String, super::calendar::scheduler::ScheduleError> {
+        if driver.stop(&id)? {
+            return Ok(id);
+        }
+        let result = self.recorder.stop_owned(Some(&id));
+        if result.is_ok() { self.saved(&id, sink); }
+        if !matches!(result, Err(MeetingError::NotRecording)) {
+            sink(MeetingEvent::RecordingEnded { id, error: result.as_ref().err().map(UiError::of) });
+        }
+        Ok(result?)
+    }
+
     pub fn record_stop(&self) -> Result<String, MeetingError> {
         self.recorder.stop()
     }
 
     /// Your microphone muted in the recording, or heard again.
-    pub fn record_mute(&self, on: bool) -> Result<(), MeetingError> {
-        self.recorder.mute(on)
+    pub fn record_mute(&self, id: &str, on: bool) -> Result<(), MeetingError> {
+        let current = self.recording().filter(|s| s.id == id).ok_or(MeetingError::NotRecording)?;
+        let microphone = if !on && current.mode == CaptureMode::SystemOnly {
+            let mut access = recording_access::status().microphone;
+            if access == recording::Access::NotAsked {
+                access = recording_access::request(recording::Source::Microphone);
+            }
+            if matches!(access, recording::Access::Denied | recording::Access::NotAsked) {
+                return Err(MeetingError::MicAccess);
+            }
+            settings_store::load().unwrap_or_default().meeting_microphone
+        } else {
+            None
+        };
+        self.recorder.mute(id, on, microphone.as_deref())
     }
 
     /// The call being recorded now, for a page opened while it records.
@@ -174,7 +257,9 @@ impl MeetingNotes {
                 meeting_recorder::repair(&path).ok()?;
                 let meta = std::fs::metadata(&path).ok()?;
                 let created = chrono::DateTime::<chrono::Utc>::from(began(&meta)?).to_rfc3339();
-                Some(RecordingInfo { id, created, seconds: length(&meta) })
+                let title = meeting_store::subject(&id).ok().flatten().filter(|s| !s.trim().is_empty());
+                let queued = meeting_store::queued(&id);
+                Some(RecordingInfo { id, created, seconds: length(&meta), title, queued })
             })
             .collect();
         rows.sort_by(|a, b| b.created.cmp(&a.created));
@@ -187,19 +272,37 @@ impl MeetingNotes {
         if self.recorder.holds(id) {
             return Err(MeetingError::StillRecording);
         }
+        let job = self.begin(JobState::new(JobKind::Process, Some(id.into())), sink)?;
+        self.process_call(exe, models, id, job)
+    }
+
+    fn process_call(&self, exe: &Path, models: &Path, id: &str, job: Job<'_>) -> Result<String, MeetingError> {
         let path = meeting_store::recording(id)?;
         let began = std::fs::metadata(&path).ok().and_then(|m| began(&m)).ok_or_else(|| MeetingError::NotFound(id.to_string()))?;
-        let name = chrono::DateTime::<chrono::Local>::from(began).format("Call %Y-%m-%d %H:%M").to_string();
+        match meeting_store::get(id) {
+            Ok(_) => {
+                meeting_store::delete_recording(id)?;
+                return Ok(id.into());
+            }
+            Err(MeetingError::NotFound(_)) => {}
+            Err(error) => return Err(error),
+        }
+        let subject = meeting_store::subject(id)?;
+        let scheduled = subject.is_some();
+        let name = subject.filter(|s| !s.trim().is_empty()).unwrap_or_else(||
+            chrono::DateTime::<chrono::Local>::from(began).format("Call %Y-%m-%d %H:%M").to_string());
         let sound = Sound::Call { denoise_mic: settings_store::load().unwrap_or_default().meeting_denoise() };
-        self.process_as(exe, models, Audio { path: &path, name, sound, began: Some(began) }, sink, &|| {
-            let _ = meeting_store::delete_recording(id);
-        })
+        self.process_as(exe, models, Audio { path: &path, name, sound, began: Some(began) }, job, id.to_owned(), scheduled)
     }
 
     /// The recording `id` thrown away — not the one being recorded.
     pub fn delete_recording(&self, id: &str) -> Result<(), MeetingError> {
         if self.recorder.holds(id) {
             return Err(MeetingError::StillRecording);
+        }
+        let slot = self.slot();
+        if slot.as_ref().is_some_and(|job| job.id.as_deref() == Some(id)) {
+            return Err(MeetingError::InUse);
         }
         meeting_store::delete_recording(id)
     }
@@ -212,13 +315,14 @@ impl MeetingNotes {
     pub fn process(&self, exe: &Path, models: &Path, audio: &Path, sink: &MeetingEventSink) -> Result<String, MeetingError> {
         let name = audio.file_name().map_or_else(|| audio.display().to_string(), |n| n.to_string_lossy().into_owned());
         // An import has no microphone of ours: whatever it holds is one sound.
-        self.process_as(exe, models, Audio { path: audio, name, sound: Sound::Import, began: None }, sink, &|| {})
+        let job = self.begin(JobState::new(JobKind::Process, None), sink)?;
+        self.process_as(exe, models, Audio { path: audio, name, sound: Sound::Import, began: None }, job, uuid::Uuid::new_v4().to_string(), false)
     }
 
-    /// [`process`](Self::process) of `audio`, and `saved` called once the
-    /// meeting is saved — before its notes, which may fail.
-    fn process_as(&self, exe: &Path, models: &Path, audio: Audio, sink: &MeetingEventSink, saved: &dyn Fn()) -> Result<String, MeetingError> {
-        let job = self.begin(JobState::new(JobKind::Process, None), sink)?;
+    /// A recorded call keeps its ID through transcription. The durable link
+    /// in the calendar journal is valid before the original WAV is removed.
+    fn process_as(&self, exe: &Path, models: &Path, audio: Audio, job: Job<'_>, id: String, scheduled: bool) -> Result<String, MeetingError> {
+        let recorded = audio.began.is_some();
         if !speech::has_models(models) {
             return Err(MeetingError::ModelsMissing);
         }
@@ -227,7 +331,6 @@ impl MeetingNotes {
         for left in meeting_store::unfinished()? {
             let _ = remove_meeting(&left);
         }
-        let id = uuid::Uuid::new_v4().to_string();
         let meeting = match self.transcribe(exe, models, audio, &id, &|e| job.tell(e)) {
             Ok(meeting) => meeting,
             Err(e) => {
@@ -236,9 +339,10 @@ impl MeetingNotes {
                 return Err(e);
             }
         };
-        saved();
+        if recorded { meeting_store::delete_recording(&id)?; }
         job.tell(MeetingEvent::Transcribed { id: id.clone() });
-        self.summarize_into(&meeting, &|e| job.tell(e))?;
+        // Calendar capture never authorizes sending a transcript to a model.
+        if !scheduled { self.summarize_into(&meeting, &|e| job.tell(e))?; }
         Ok(id)
     }
 
@@ -770,10 +874,10 @@ mod tests {
 
     #[test]
     fn a_recording_level_tells_whether_the_microphone_is_muted() {
-        let event = recording_event("m", recording::Levels { seconds: 12.5, mic: 0.2, call: 0.1, muted: true });
-        assert_eq!(event, MeetingEvent::Recording { id: "m".to_string(), seconds: 12.5, mic: 0.2, call: 0.1, muted: true });
-        let heard = recording_event("m", recording::Levels { seconds: 13.0, mic: 0.2, call: 0.1, muted: false });
-        assert_eq!(heard, MeetingEvent::Recording { id: "m".to_string(), seconds: 13.0, mic: 0.2, call: 0.1, muted: false });
+        let event = recording_event("m", CaptureMode::Both, recording::Levels { seconds: 12.5, mic: 0.2, call: 0.1, muted: true });
+        assert_eq!(event, MeetingEvent::Recording { mode: CaptureMode::Both, id: "m".to_string(), seconds: 12.5, mic: 0.2, call: 0.1, muted: true });
+        let heard = recording_event("m", CaptureMode::Both, recording::Levels { seconds: 13.0, mic: 0.2, call: 0.1, muted: false });
+        assert_eq!(heard, MeetingEvent::Recording { mode: CaptureMode::Both, id: "m".to_string(), seconds: 13.0, mic: 0.2, call: 0.1, muted: false });
     }
 
     #[test]
@@ -841,6 +945,45 @@ mod tests {
         bytes.extend(recording::interleave(&vec![0.1; frames], &vec![0.2; frames], frames));
         std::fs::write(&path, bytes).unwrap();
         path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scheduled_queue_waits_survives_restart_and_publishes_one_local_transcript() {
+        crate::testing::with_app_dir("scheduled-queue", || {
+            let (sink, events) = recorder();
+            let (exe, models) = sidecar("scheduled", r#"{"type":"result","utterances":[{"speaker":0,"start":0.0,"end":1.0,"text":"yes"}],"seconds":1.0}"#);
+            let path = recorded("ab", 16000, true);
+            meeting_store::set_subject("ab", "Planning").unwrap();
+            let notes = MeetingNotes::default();
+            notes.saved("ab", &sink);
+            assert!(meeting_store::pending().unwrap().is_empty());
+            settings_store::update(|s| s.meeting_auto_process = true).unwrap();
+            let job = notes.begin(JobState::new(JobKind::Process, None), &sink).unwrap();
+            notes.saved("ab", &sink);
+            notes.saved("ab", &sink);
+            notes.drain_queue(&exe, &models, &sink);
+            assert_eq!(meeting_store::pending().unwrap(), ["ab"]);
+            assert!(path.exists());
+            drop(job);
+            let restarted = MeetingNotes::default();
+            restarted.drain_queue(&exe, &models, &sink);
+            assert!(!path.exists());
+            let m = meeting_store::get("ab").unwrap();
+            assert_eq!(m.name, "Planning");
+            assert!(m.summary.is_none());
+            recorded("ab", 16000, true);
+            meeting_store::enqueue("ab").unwrap();
+            restarted.drain_queue(&exe, &models, &sink);
+            assert!(!path.exists());
+            assert_eq!(events.lock().unwrap().iter().filter(|e| matches!(e, MeetingEvent::Transcribed { .. })).count(), 1);
+            recorded("cd", 16000, true);
+            restarted.saved("cd", &sink);
+            restarted.drain_queue(&exe, Path::new("missing"), &sink);
+            assert!(meeting_store::pending().unwrap().is_empty());
+            assert!(matches!(events.lock().unwrap().last(), Some(MeetingEvent::AutoFailed { id }) if id == "cd"));
+            assert_eq!(restarted.recordings().unwrap()[0].id, "cd");
+        });
     }
 
     #[test]

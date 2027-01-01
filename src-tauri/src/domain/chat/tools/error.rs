@@ -245,6 +245,20 @@ pub enum ToolError {
     #[error(transparent)]
     Board(#[from] crate::domain::pages::board::BoardError),
     #[error(transparent)]
+    Calendar(#[from] crate::domain::pages::calendar::CalendarError),
+    #[error("Calendar access is off. The user can enable it in Meetings → Recording settings.")]
+    CalendarOff,
+    #[error("Mail access is off. The user can enable inbox access in Mail settings.")]
+    MailOff,
+    #[error("Mailbox search requires separate permission in Mail settings. Do not retry with another query.")]
+    MailSearchOff,
+    #[error("Search all folders with 2 to 256 characters of plain text.")]
+    MailQuery,
+    #[error("Use a message id returned by mailInbox in this turn.")]
+    MailId,
+    #[error("Could not read the Exchange inbox. Check the Mail page.")]
+    MailUnavailable,
+    #[error(transparent)]
     Mongo(#[from] crate::domain::pages::mongo::MongoError),
     #[error(transparent)]
     Kafka(#[from] crate::domain::pages::kafka::KafkaError),

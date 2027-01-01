@@ -1,5 +1,6 @@
 pub mod app_update;
 pub mod artifacts;
+pub mod calendar;
 pub mod catalog;
 pub mod features;
 pub mod http_client;

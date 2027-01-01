@@ -137,6 +137,7 @@ pub fn for_model(result: &ToolResult) -> String {
         ToolResult::WebResults { hits } => web_results(hits),
         ToolResult::WebPage { page } => web_page(page),
         ToolResult::ToolsFound { tools } => found_tools(tools),
+        ToolResult::MailInbox { content } | ToolResult::MailRead { content } | ToolResult::CalendarDay { content } => content.clone(),
         ToolResult::Board { cards } => board(cards),
         ToolResult::Presented { path, title, version, .. } => {
             format!("Presented {path} as \"{title}\", version {version}. The user sees it beside the chat; say in a line or two what to look at.")

@@ -132,6 +132,11 @@ pub(crate) struct Input {
 }
 
 impl Input {
+    #[cfg(test)]
+    pub(crate) fn source(&self) -> Source {
+        self.source
+    }
+
     /// Whether the side is written as silence right now.
     pub(crate) fn is_muted(&self) -> bool {
         self.muted.load(Ordering::Relaxed)
@@ -193,20 +198,23 @@ impl Input {
     /// the default, or the chosen one plugged in or out — or it is not open;
     /// what the old one gave goes first, at its own rate.
     pub(crate) fn follow(&mut self, host: &cpal::Host, origin: &mut Option<StreamInstant>) {
+        if let Err(e) = self.try_follow(host, origin) {
+            eprintln!("audio input: {:?} not open again: {e}", self.source);
+        }
+    }
+
+    pub(crate) fn try_follow(&mut self, host: &cpal::Host, origin: &mut Option<StreamInstant>) -> Result<(), MeetingError> {
         let wanted = match self.chosen_device(host) {
             Some(device) => device.id().ok(),
             None => default_device(host, self.source).ok().and_then(|d| d.id().ok()),
         };
         if self.stream.is_some() && wanted == self.device && !self.broken.load(Ordering::Relaxed) {
-            return;
+            return Ok(());
         }
         self.stream = None;
         self.device = None;
         self.track.pull(origin, true);
-        // ponytail: a side that does not open is tried again each second, logged each time.
-        if let Err(e) = self.connect(host) {
-            eprintln!("audio input: {:?} not open again: {e}", self.source);
-        }
+        self.connect(host)
     }
 }
 
