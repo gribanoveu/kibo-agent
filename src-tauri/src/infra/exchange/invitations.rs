@@ -155,7 +155,7 @@ pub fn respond(
     confirm(&bytes, &reply.id)
 }
 
-fn delete_request(folder: &str, key: &str, id: &str) -> Vec<u8> {
+pub(super) fn delete_request(folder: &str, key: &str, id: &str) -> Vec<u8> {
     let mut b = HEADER.to_vec();
     b.extend([0x45, 0x5c, 0x4f]);
     field(&mut b, 11, key);
@@ -167,7 +167,7 @@ fn delete_request(folder: &str, key: &str, id: &str) -> Vec<u8> {
     b
 }
 
-fn deleted(bytes: &[u8], folder: &str, key: &str) -> super::Result<String> {
+pub(super) fn deleted(bytes: &[u8], folder: &str, key: &str) -> super::Result<String> {
     let root = wbxml::decode(bytes)?;
     let c = super::collection(&root, folder)?;
     let next = c.value(11)?;

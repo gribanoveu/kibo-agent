@@ -545,6 +545,8 @@ pub fn run() {
             commands::pages::mail::mail_respond,
             commands::pages::mail::mail_remove_cancelled,
             commands::pages::mail::mail_create_meeting,
+            commands::pages::mail::meeting_calendar_edit,
+            commands::pages::mail::meeting_calendar_revise,
             commands::pages::mail::mail_save_draft,
             commands::pages::board::board_list,
             commands::pages::board::board_change,

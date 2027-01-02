@@ -1,14 +1,16 @@
 //! ActiveSync 14.1 requires a separate SendMail after a successful calendar Add.
-use super::{collection, field, items, mail, outgoing, transport, wbxml, HEADER, STANDARD};
+use super::{
+    collection, field, invitations, items, mail, outgoing, transport, wbxml, HEADER, STANDARD,
+};
 use crate::domain::pages::{
     calendar::{Account, Result as CalendarResult},
     mail::{
-        meeting::{Created, Delivery, Meeting},
+        meeting::{Created, Delivery, Frequency, Meeting, Repeat},
         MailError,
     },
 };
 use base64::Engine;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Utc};
 use std::sync::atomic::AtomicBool;
 
 fn line(out: &mut String, mut text: &str) {
@@ -43,15 +45,30 @@ fn address(s: &str) -> String {
 struct Event<'a> {
     draft: &'a Meeting,
     uid: String,
+    sequence: u32,
     stamp: String,
     start: String,
     end: String,
 }
 
 impl Event<'_> {
-    fn invitation(&self, organizer: &str) -> Vec<u8> {
+    fn invitation(&self, organizer: &str, cancel: bool) -> Vec<u8> {
         let d = self.draft;
-        let mut ics = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Kibo//Mail//EN\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nSEQUENCE:0\r\n");
+        let method = if cancel { "CANCEL" } else { "REQUEST" };
+        let mut ics = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Kibo//Mail//EN\r\nMETHOD:{method}\r\nBEGIN:VEVENT\r\nSEQUENCE:{}\r\n", self.sequence);
+        if cancel {
+            line(&mut ics, "STATUS:CANCELLED");
+        }
+        if let Some(repeat) = d.repeat {
+            let frequency = match repeat.frequency {
+                Frequency::Daily => "DAILY",
+                Frequency::Weekly => "WEEKLY",
+            };
+            line(
+                &mut ics,
+                &format!("RRULE:FREQ={frequency};COUNT={}", repeat.count),
+            );
+        }
         for (key, value) in [
             ("UID", &self.uid),
             ("DTSTAMP", &self.stamp),
@@ -72,6 +89,10 @@ impl Event<'_> {
             &format!("ORGANIZER:mailto:{}", address(organizer)),
         );
         for guest in &d.attendees {
+            if cancel {
+                line(&mut ics, &format!("ATTENDEE:mailto:{}", address(guest)));
+                continue;
+            }
             line(
                 &mut ics,
                 &format!(
@@ -83,25 +104,30 @@ impl Event<'_> {
         ics.push_str("END:VEVENT\r\nEND:VCALENDAR\r\n");
         let mut mime = format!("To: {}\r\n", d.attendees.join(",\r\n "));
         outgoing::subject_header(&mut mime, &d.subject);
-        mime.push_str("Content-Type: text/calendar; charset=UTF-8; method=REQUEST\r\nContent-Transfer-Encoding: base64\r\n\r\n");
+        mime.push_str(&format!("Content-Type: text/calendar; charset=UTF-8; method={method}\r\nContent-Transfer-Encoding: base64\r\n\r\n"));
         outgoing::encoded_lines(&mut mime, &STANDARD.encode(ics));
         let mut b = HEADER.to_vec();
         b.extend([0, 21, 0x45]);
-        field(&mut b, 17, &self.uid);
+        field(&mut b, 17, &uuid::Uuid::new_v4().simple().to_string());
         b.push(8);
         outgoing::append_mime(&mut b, &mime);
         b
     }
 
-    fn add(&self, folder: &str, key: &str) -> Vec<u8> {
+    fn sync(&self, folder: &str, key: &str, change: Option<&str>) -> Vec<u8> {
         let d = self.draft;
         let mut b = HEADER.to_vec();
         b.extend([0x45, 0x5c, 0x4f]);
         field(&mut b, 11, key);
         field(&mut b, 18, folder);
         field(&mut b, 19, "0");
-        b.extend([0x56, 0x47]);
-        field(&mut b, 12, &self.uid);
+        if let Some(id) = change {
+            b.extend([0x56, 0x48]);
+            field(&mut b, 13, id);
+        } else {
+            b.extend([0x56, 0x47]);
+            field(&mut b, 12, &self.uid);
+        }
         b.extend([0x5d, 0, 4]);
         field(&mut b, 5, &STANDARD.encode([0u8; 172]));
         field(&mut b, 6, "0");
@@ -123,6 +149,20 @@ impl Event<'_> {
             field(&mut b, 0x17, &d.location);
         }
         field(&mut b, 0x18, if d.attendees.is_empty() { "0" } else { "1" });
+        if let Some(repeat) = d.repeat {
+            b.push(0x5b);
+            let weekly = repeat.frequency == Frequency::Weekly;
+            field(&mut b, 0x1c, if weekly { "1" } else { "0" });
+            field(&mut b, 0x1e, &repeat.count.to_string());
+            field(&mut b, 0x1f, "1");
+            if weekly {
+                if let Some(start) = DateTime::<Utc>::from_timestamp_millis(d.start) {
+                    let mask = 1u32 << start.weekday().num_days_from_sunday();
+                    field(&mut b, 0x20, &mask.to_string());
+                }
+            }
+            b.push(1);
+        }
         field(&mut b, 0x26, &d.subject);
         field(&mut b, 0x27, &self.start);
         field(&mut b, 0x28, &self.uid);
@@ -134,6 +174,22 @@ impl Event<'_> {
     }
 }
 
+fn event_for(draft: &Meeting, uid: String, sequence: u32) -> Result<Event<'_>, MailError> {
+    let time = |ms| {
+        DateTime::<Utc>::from_timestamp_millis(ms)
+            .map(|t| t.format("%Y%m%dT%H%M%SZ").to_string())
+            .ok_or(MailError::MeetingInput)
+    };
+    Ok(Event {
+        draft,
+        uid,
+        sequence,
+        stamp: time(Utc::now().timestamp_millis())?,
+        start: time(draft.start)?,
+        end: time(draft.end)?,
+    })
+}
+
 fn submit(
     draft: &Meeting,
     folder: &str,
@@ -143,25 +199,14 @@ fn submit(
     if folder.is_empty() || key.is_empty() || key == "0" {
         return Err(MailError::MeetingBusy);
     }
-    let time = |ms| {
-        DateTime::<Utc>::from_timestamp_millis(ms)
-            .map(|t| t.format("%Y%m%dT%H%M%SZ").to_string())
-            .ok_or(MailError::MeetingInput)
-    };
-    let event = Event {
-        draft,
-        uid: uuid::Uuid::new_v4().simple().to_string(),
-        stamp: time(Utc::now().timestamp_millis())?,
-        start: time(draft.start)?,
-        end: time(draft.end)?,
-    };
+    let event = event_for(draft, uuid::Uuid::new_v4().simple().to_string(), 0)?;
     let invitation = if draft.attendees.is_empty() {
         None
     } else {
         let addresses = mail::addresses(&mut post)?;
-        Some(event.invitation(draft.organizer(&addresses)?))
+        Some(event.invitation(draft.organizer(&addresses)?, false))
     };
-    let add = event.add(folder, key);
+    let add = event.sync(folder, key, None);
     let root = wbxml::decode(&add)?;
     let entry = items::entry(
         root.require(28)?
@@ -197,6 +242,128 @@ fn submit(
     })
 }
 
+// Fetch on demand. A Sync projection omits body and participants, so it
+// cannot serve as the source for a destructive replacement.
+pub fn read(account: &Account, token: &AtomicBool, id: &str) -> Result<Meeting, MailError> {
+    let cache = &account.cache;
+    let marker = cache.owned.get(id).ok_or(MailError::MeetingChanged)?;
+    if account.policy_key.is_empty() {
+        return Err(MailError::Access);
+    }
+    let post = transport(&account.credentials, &account.device, token, 1_048_576)?;
+    let bytes = post(
+        "ItemOperations",
+        &mail::fetch(&cache.folder, id, "1"),
+        &account.policy_key,
+    )?;
+    let root = wbxml::decode(&bytes)?;
+    let data = mail::properties(&root, &cache.folder, id).map_err(|_| MailError::MeetingChanged)?;
+    let entry = items::entry(data)?;
+    let changed = MailError::MeetingChanged;
+    if entry.participation.uid.as_ref() != Some(&marker.uid)
+        || entry.participation.status.unwrap_or(0) > 1
+        || !entry.exceptions.is_empty()
+        || data.get(0x40e).is_some_and(|n| !n.children.is_empty())
+        || data.get(0x40d).is_some_and(|n| n.text != "2")
+        || data.get(0x110e).is_some_and(|n| !n.children.is_empty())
+        || data.get(0x425).is_some_and(|n| n.text != "0")
+        || entry.participation.all_day == Some(true)
+        || data
+            .get(0x110a)
+            .is_some_and(|body| body.get(0x110c).is_some_and(|n| n.text == "1"))
+    {
+        return Err(changed);
+    }
+    let mut attendees = Vec::new();
+    if let Some(list) = data.get(0x407) {
+        for guest in &list.children {
+            if guest.tag != 0x408 || guest.get(0x42a).is_some_and(|n| n.text != "1") {
+                return Err(changed);
+            }
+            attendees.push(guest.value(0x409)?.to_owned());
+        }
+    }
+    let repeat = match entry.rule {
+        None => None,
+        Some(rule) if rule.interval == 1 && rule.until.is_none() => Some(Repeat {
+            frequency: match rule.kind {
+                0 => Frequency::Daily,
+                1 if rule.days == 1 << entry.start.weekday().num_days_from_sunday() => {
+                    Frequency::Weekly
+                }
+                _ => return Err(changed),
+            },
+            count: rule.limit.ok_or(MailError::MeetingChanged)?,
+        }),
+        _ => return Err(changed),
+    };
+    Ok(Meeting {
+        session: marker.revision.clone(),
+        subject: data.value(0x426)?.into(),
+        location: data.get(0x417).map(|n| n.text.clone()).unwrap_or_default(),
+        body: data
+            .get(0x110a)
+            .and_then(|b| b.get(0x110b))
+            .map(|n| n.text.clone())
+            .unwrap_or_default(),
+        start: entry.start.and_utc().timestamp_millis(),
+        end: entry.end.and_utc().timestamp_millis(),
+        attendees,
+        repeat,
+    })
+}
+
+pub fn revise(
+    account: &Account,
+    token: &AtomicBool,
+    id: &str,
+    draft: &Meeting,
+    cancel: bool,
+) -> Result<Created, MailError> {
+    let cache = &account.cache;
+    let marker = cache.owned.get(id).ok_or(MailError::MeetingChanged)?;
+    let post = transport(&account.credentials, &account.device, token, 65536)?;
+    let send = |cmd: &str, data: &[u8]| post(cmd, data, &account.policy_key);
+    let event = event_for(draft, marker.uid.clone(), marker.sequence + 1)?;
+    let notice = if draft.attendees.is_empty() {
+        None
+    } else {
+        let addresses = mail::addresses(send)?;
+        Some(event.invitation(draft.organizer(&addresses)?, cancel))
+    };
+    let change = event.sync(&cache.folder, &cache.cursor, Some(id));
+    let root = wbxml::decode(&change)?;
+    let entry = items::entry(
+        root.require(28)?
+            .require(15)?
+            .require(22)?
+            .require(8)?
+            .require(29)?,
+    )?;
+    let request = if cancel {
+        invitations::delete_request(&cache.folder, &cache.cursor, id)
+    } else {
+        change
+    };
+    // Without a confirmed SyncKey advance never send a notice or retry.
+    let cursor = send("Sync", &request)
+        .and_then(|reply| invitations::deleted(&reply, &cache.folder, &cache.cursor))
+        .map_err(|_| MailError::MeetingUnconfirmed)?;
+    let delivery = match notice {
+        None => Delivery::Personal,
+        Some(bytes) => match send("SendMail", &bytes) {
+            Ok(reply) if outgoing::confirm(&reply, 0x1505).is_ok() => Delivery::Sent,
+            _ => Delivery::Unconfirmed,
+        },
+    };
+    Ok(Created {
+        cursor,
+        id: id.into(),
+        entry,
+        delivery,
+    })
+}
+
 pub fn create(
     account: &Account,
     token: &AtomicBool,
@@ -220,6 +387,7 @@ mod tests {
     fn draft() -> Meeting {
         Meeting {
             session: "test".into(),
+            repeat: None,
             subject: "Тема".repeat(32),
             location: "Room 1".into(),
             body: "a,b;\nATTENDEE:bad".into(),
@@ -297,6 +465,52 @@ mod tests {
             simulate(&d, false, false).unwrap().delivery,
             Delivery::Personal
         );
+    }
+    #[test]
+    fn repeat_and_cancellation_share_the_uid_and_rule() {
+        let mut d = draft();
+        d.repeat = Some(Repeat {
+            frequency: Frequency::Weekly,
+            count: 6,
+        });
+        let saved = simulate(&d, false, false).unwrap();
+        let rule = saved.entry.rule.unwrap();
+        assert_eq!((rule.kind, rule.limit, rule.days), (1, Some(6), 4));
+        let event = event_for(&d, "original".into(), 2).unwrap();
+        let sync = wbxml::decode(&event.sync("cal", "4", Some("id"))).unwrap();
+        let change = sync
+            .require(28)
+            .unwrap()
+            .require(15)
+            .unwrap()
+            .require(22)
+            .unwrap()
+            .require(8)
+            .unwrap();
+        assert_eq!(change.value(13).unwrap(), "id");
+        assert_eq!(
+            change.require(29).unwrap().value(0x428).unwrap(),
+            "original"
+        );
+        let notice = wbxml::decode(&event.invitation("owner@example.org", true)).unwrap();
+        let mime = notice.value(0x1510).unwrap();
+        assert!(mime.contains("method=CANCEL"));
+        let encoded = mime.split_once("\r\n\r\n").unwrap().1.replace("\r\n", "");
+        let ics = String::from_utf8(STANDARD.decode(encoded).unwrap()).unwrap();
+        for field in [
+            "METHOD:CANCEL",
+            "STATUS:CANCELLED",
+            "SEQUENCE:2",
+            "UID:original",
+            "RRULE:FREQ=WEEKLY;COUNT=6",
+        ] {
+            assert!(ics.contains(field));
+        }
+        d.repeat = Some(Repeat {
+            frequency: Frequency::Daily,
+            count: 53,
+        });
+        assert!(d.validate(0).is_err());
     }
     #[test]
     fn rejects_self_duplicates_and_injection() {

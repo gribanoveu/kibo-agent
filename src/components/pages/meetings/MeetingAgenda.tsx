@@ -4,13 +4,14 @@ import { CircleX, ExternalLink, RefreshCw, Undo2 } from "../../icons";
 import { MeetingCalendar } from "./MeetingCalendar";
 import "./MeetingAgenda.css";
 
-export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar, onWeek, focusId }: {
+export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar, onWeek, focusId, onManage }: {
   agenda: ReturnType<typeof useMeetingAgenda>;
   onOpen: (id: string) => void;
   onListen: (id: string) => void;
   onOpenCalendar: () => void;
   onWeek: (selection: { date: string; id?: string }) => void;
   focusId?: string;
+  onManage?: (revision: string, cancel: boolean) => void;
 }) {
   const t = useT();
   const { date, day, error, rows, pending } = agenda;
@@ -49,6 +50,7 @@ export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar, onWeek
         </button>
       )}
       {(focused ? [focused] : rows).map(({ event, future, current, crosses, fragments, skipped, planned, overlap }) => {
+        const revision = day?.managed?.[event.id];
         const format = crosses ? full : time;
         const { joinUrl } = event;
         const subject = event.subject || t("ui.calendar.untitled");
@@ -87,6 +89,14 @@ export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar, onWeek
             {day?.active?.occurrence === event.id && (
               <strong>{t("ui.calendar.until", { time: time.format(day.active.deadline) })}</strong>
             )}
+            {focused && future && revision && onManage && <div className="meeting-agenda-manage">
+              <button type="button" className="btn btn-ghost" onClick={() => onManage(revision, false)}>
+                {t(event.recurring ? "ui.mail.editSeries" : "ui.mail.editEvent")}
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => onManage(revision, true)}>
+                {t(event.recurring ? "ui.mail.cancelSeries" : "ui.mail.cancelEvent")}
+              </button>
+            </div>}
             {fragments.map((part) => (
               <button type="button" className="btn btn-ghost" key={part.id}
                 onClick={() => part.transcript ? onOpen(part.id) : onListen(part.id)}>

@@ -267,6 +267,7 @@ export const mailRemoveCancelled = (session: string, id: string) =>
 export const mailRespond = (request: MeetingReply) => invoke<void>("mail_respond", { request });
 
 export type NewMeeting = {
+  repeat?: { frequency: "daily" | "weekly"; count: number };
   session: string;
   subject: string;
   location: string;
@@ -276,6 +277,10 @@ export type NewMeeting = {
   attendees: string[];
 };
 export type MeetingDelivery = "personal" | "sent" | "unconfirmed";
+export const meetingCalendarEdit = (revision: string) =>
+  invoke<NewMeeting>("meeting_calendar_edit", { revision });
+export const meetingCalendarRevise = (request: NewMeeting, cancel: boolean) =>
+  invoke<MeetingDelivery>("meeting_calendar_revise", { request, cancel });
 export const mailCreateMeeting = (request: NewMeeting) =>
   invoke<MeetingDelivery>("mail_create_meeting", { request });
 

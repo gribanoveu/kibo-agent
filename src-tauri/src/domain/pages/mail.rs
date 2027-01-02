@@ -364,6 +364,8 @@ pub trait MailSource {
 pub enum MailError {
     #[error("Check the date, time and email addresses. Choose a future start time and remove duplicate addresses.")]
     MeetingInput,
+    #[error("The meeting changed or can no longer be managed here. Refresh the calendar and check Exchange.")]
+    MeetingChanged,
     #[error("Check your Exchange email address and remove any of your own addresses from the attendee list.")]
     MeetingOrganizer,
     #[error("Wait for the calendar to sync and try again.")]
@@ -456,6 +458,7 @@ impl From<CalendarError> for MailError {
 impl UiText for MailError {
     fn code(&self) -> &'static str {
         match self {
+            Self::MeetingChanged => "mail.meetingChanged",
             Self::MeetingInput => "mail.meetingInput",
             Self::MeetingOrganizer => "mail.meetingOrganizer",
             Self::MeetingBusy => "mail.meetingBusy",
@@ -501,6 +504,7 @@ impl UiText for MailError {
 impl MailError {
     pub fn ui_samples() -> Vec<Self> {
         vec![
+            Self::MeetingChanged,
             Self::MeetingInput,
             Self::MeetingOrganizer,
             Self::MeetingBusy,

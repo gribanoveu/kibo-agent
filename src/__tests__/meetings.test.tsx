@@ -12,6 +12,7 @@ import { localDay } from "../lib/pages/board/board";
 let stored: Meeting[];
 let fragments: string[] = [];
 let inProgress = false;
+let managed = false;
 const opened: string[] = [];
 mock.module("@tauri-apps/plugin-opener", () => ({
   openUrl: async (url: string) => { opened.push(url); },
@@ -54,7 +55,7 @@ const info = (m: Meeting) => ({
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: Record<string, unknown>) => {
     calls.push({ command, args });
-    if (command === "features_list") return Promise.resolve(voiceMemoryOn ? [{ id: "voice-memory", on: true }] : []);
+    if (command === "features_list") return Promise.resolve(managed ? [{ id: "mail", on: true }] : voiceMemoryOn ? [{ id: "voice-memory", on: true }] : []);
     if (command === "meeting_voices") return Promise.resolve(structuredClone(voices));
     if (command === "meeting_voice_delete") {
       voices = voices.filter((v) => v.id !== args!.id);
@@ -122,9 +123,16 @@ mock.module("@tauri-apps/api/core", () => ({
       m.documents = (m.documents ?? []).filter((d) => d.topic !== args!.topic);
       return Promise.resolve(structuredClone(m));
     }
+    if (command === "meeting_calendar_edit") return Promise.resolve({
+      subject: "Workshop 0", session: args?.revision, start: Date.parse(at(1, 15)),
+      end: Date.parse(at(1, 15)) + 3600000, attendees: ["guest@org.com"], body: "", location: "",
+      repeat: { frequency: "weekly", count: 6 },
+    });
+    if (command === "meeting_calendar_revise") return Promise.resolve("sent");
     if (command === "meeting_calendar_day") {
       const start = inProgress ? Date.now() - 60000 : Date.parse(at(1, 15));
       return Promise.resolve({
+        managed: managed ? { "0": "revision" } : {},
         archive: { "0": { fragments, skipped: null } },
         connected: !!scheduledDate, marked: scheduledDate ? [scheduledDate] : [],
         issue: scheduledDate ? "calendar.network" : null, updated: scheduledDate ? Date.now() : null,
@@ -132,7 +140,7 @@ mock.module("@tauri-apps/api/core", () => ({
         events: args?.date === scheduledDate ? Array.from({ length: 5 }, (_, i) => ({
           joinUrl: i === 0 ? "https://corp.ktalk.ru/team" : null,
           allDay: inProgress && i === 2,
-          id: String(i), subject: "Workshop " + i, start, end: start + 3600000, eligible: i === 0 || (overlap && i === 1),
+          recurring: managed, id: String(i), subject: "Workshop " + i, start, end: start + 3600000, eligible: i === 0 || (overlap && i === 1),
           excluded: calls.some((c) => c.command === "meeting_calendar_exclude" && c.args?.id === String(i)),
         })) : [],
       });
@@ -236,6 +244,7 @@ const late = (day: number) => {
 
 beforeEach(() => {
   inProgress = false;
+  managed = false;
   opened.length = 0;
   scheduledDate = null;
   modelAccess = false;
@@ -1179,6 +1188,38 @@ describe("the meetings page", () => {
     fireEvent.click(screen.getByText(/Open transcript ·/));
     await waitFor(() => expect(calls.some((c) => c.command === "meeting_get" && c.args?.id === "m1")).toBe(true));
     expect(calls.some((c) => c.args?.id === "gone")).toBe(false);
+  });
+
+  test("an organizer explicitly reviews changes and cancellations of a whole series", async () => {
+    scheduledDate = localDay(new Date(at(1, 15)));
+    managed = true;
+    render(<MeetingsPage openPane={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    fireEvent.click(await screen.findByLabelText(/15.*Exchange events/));
+    fireEvent.click(await screen.findByText("Workshop 0"));
+    const writes = () => calls.filter((c) => c.command === "meeting_calendar_revise");
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel entire series" }));
+    fireEvent.click(await screen.findByText("Keep meeting"));
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Edit entire series" }));
+    const time = await screen.findByLabelText("Start (HH:MM)");
+    fireEvent.click(screen.getByText("Review meeting"));
+    expect(screen.getByText(/meeting has not changed/)).toBeTruthy();
+    fireEvent.change(time, { target: { value: "16:30" } });
+    expect((screen.getByLabelText("Attendees") as HTMLTextAreaElement).readOnly).toBe(true);
+    fireEvent.click(screen.getByText("Review meeting"));
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(screen.getByText("Save and notify"));
+    await screen.findByText(/Calendar updated/);
+    expect(writes()[0].args).toMatchObject({ cancel: false, request: {
+      session: "revision", start: new Date(at(1, 15)).setHours(16, 30), repeat: { frequency: "weekly", count: 6 },
+    } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("Close"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel entire series" }));
+    fireEvent.click(await screen.findByText("Cancel and notify"));
+    await screen.findByText(/Meeting cancelled/);
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1].args).toMatchObject({ cancel: true, request: { session: "revision" } });
   });
 
   test("the week opens one event, resolves overlapping recordings and navigates without a network sync", async () => {

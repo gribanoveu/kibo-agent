@@ -163,6 +163,9 @@ impl CalendarSource for ActiveSync {
             account.cache = Cache::default();
         }
         refresh_cache(&mut account.cache, &mut send)?;
+        let cache = &mut account.cache;
+        cache.owned.retain(|id, marker| cache.entries.get(id).is_some_and(|e|
+            e.participation.uid.as_ref() == Some(&marker.uid)));
         account.cache.links_loaded = true;
         account.cache.uids_loaded = true;
         Ok(())

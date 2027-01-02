@@ -95,3 +95,8 @@
 .meeting-agenda header strong {
   margin-right: auto;
 }
+.meeting-agenda-manage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

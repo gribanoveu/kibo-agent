@@ -1,3 +1,6 @@
+import { useMailMeeting } from "../../../hooks/pages/useMailMeeting";
+import { useFeatures } from "../../../hooks/pages/catalog/useFeatures";
+import { MailMeetingDialog } from "../mail/MailMeetingDialog";
 import { useState } from "react";
 import { MeetingGrid } from "./MeetingGrid";
 import { useMeetingAgenda } from "../../../hooks/pages/meetings/useMeetingAgenda";
@@ -21,6 +24,8 @@ export function MeetingWeek({ selection, onSelect, list, recordings, onOpen, onL
   onClose: () => void;
 }) {
   const t = useT();
+  const planner = useMailMeeting();
+  const mailEnabled = useFeatures().isOn("mail");
   const [grid, setGrid] = useState(false);
   const agenda = useMeetingAgenda(selection.date, 0, list, recordings, true);
   const { days, previous, next } = agenda.week;
@@ -64,10 +69,11 @@ export function MeetingWeek({ selection, onSelect, list, recordings, onOpen, onL
               );
             })}
           </div>
-          <MeetingAgenda agenda={agenda} focusId={selection.id} onWeek={onSelect}
+          <MeetingAgenda onManage={mailEnabled ? planner.manage : undefined} agenda={agenda} focusId={selection.id} onWeek={onSelect}
             onOpen={onOpen} onListen={onListen} onOpenCalendar={onOpenCalendar} />
         </>}
       </div>
+      <MailMeetingDialog planner={planner} />
     </PageSheet>
   );
 }

@@ -1,4 +1,4 @@
-use super::{revoked, Account, Arc, AtomicBool, Calendar, Ordering, Utc};
+use super::{revoked, Account, Arc, AtomicBool, Cache, Calendar, Ordering, State, Utc};
 use crate::domain::pages::mail::{
     meeting::{Created, Delivery, Meeting, Removal},
     MailCursor, MailError,
@@ -20,6 +20,12 @@ impl Calendar {
             |_| Ok(()),
             |account, token, ()| {
                 let created = create(account, token, &meeting)?;
+                if let Some(uid) = created.entry.participation.uid.clone() {
+                    account
+                        .cache
+                        .owned
+                        .insert(created.id.clone(), meeting.ownership(uid, 0)?);
+                }
                 account.cache.cursor = created.cursor;
                 account.cache.entries.insert(created.id, created.entry);
                 Ok(created.delivery)
@@ -85,18 +91,106 @@ impl Calendar {
         authorize: impl FnOnce(&MailCursor) -> Result<A, MailError>,
         write: impl FnOnce(&mut Account, &AtomicBool, A) -> Result<T, MailError>,
     ) -> Result<T, MailError> {
+        self.reserve_calendar(
+            |state| {
+                let cursor = state
+                    .mail_cursor
+                    .as_ref()
+                    .filter(|c| c.session == session)
+                    .ok_or(MailError::Detached)?;
+                authorize(cursor)
+            },
+            write,
+        )
+    }
+
+    pub fn edit_meeting(
+        &self,
+        enabled: bool,
+        revision: &str,
+        read: impl FnOnce(&Account, &AtomicBool, &str) -> Result<Meeting, MailError>,
+    ) -> Result<Meeting, MailError> {
+        if !enabled {
+            return Err(MailError::Disabled);
+        }
+        let device = authorized(&self.lock(), revision)?;
+        let account = self.store.load()?.ok_or(MailError::Detached)?;
+        if account.device != device {
+            return Err(MailError::Detached);
+        }
+        let (id, _) = owned(&account.cache, revision)?;
+        let meeting = read(&account, &AtomicBool::new(false), id)?;
+        verify(&account.cache, id, &meeting)?;
+        if authorized(&self.lock(), revision)? != device {
+            return Err(MailError::Detached);
+        }
+        Ok(meeting)
+    }
+
+    pub fn revise_meeting(
+        &self,
+        enabled: bool,
+        draft: Meeting,
+        cancel: bool,
+        read: impl FnOnce(&Account, &AtomicBool, &str) -> Result<Meeting, MailError>,
+        revise: impl FnOnce(&Account, &AtomicBool, &str, &Meeting, bool) -> Result<Created, MailError>,
+    ) -> Result<Delivery, MailError> {
+        if !enabled {
+            return Err(MailError::Disabled);
+        }
+        draft.validate(Utc::now().timestamp_millis())?;
+        self.reserve_calendar(
+            |state| authorized(state, &draft.session),
+            |account, token, device| {
+                if device != account.device {
+                    return Err(MailError::Detached);
+                }
+                self.source.refresh(account, token)?;
+                account.cache.updated = Utc::now().timestamp_millis();
+                let (id, marker) = owned(&account.cache, &draft.session)?;
+                let current = read(account, token, id)?;
+                verify(&account.cache, id, &current)?;
+                if draft.attendees != current.attendees
+                    || draft.repeat != current.repeat
+                    || (cancel && draft.digest()? != marker.digest)
+                {
+                    return Err(MailError::MeetingChanged);
+                }
+                let sequence = marker
+                    .sequence
+                    .checked_add(1)
+                    .ok_or(MailError::MeetingChanged)?;
+                let next = draft.ownership(marker.uid.clone(), sequence)?;
+                if token.load(Ordering::Acquire) {
+                    return Err(MailError::Detached);
+                }
+                let changed = revise(account, token, id, &draft, cancel)?;
+                let id = id.to_owned();
+                account.cache.cursor = changed.cursor;
+                if cancel {
+                    account.cache.entries.remove(&id);
+                    account.cache.owned.remove(&id);
+                } else {
+                    account.cache.owned.insert(id.clone(), next);
+                    account.cache.entries.insert(id, changed.entry);
+                }
+                Ok(changed.delivery)
+            },
+        )
+    }
+
+    fn reserve_calendar<A, T>(
+        &self,
+        authorize: impl FnOnce(&State) -> Result<A, MailError>,
+        write: impl FnOnce(&mut Account, &AtomicBool, A) -> Result<T, MailError>,
+    ) -> Result<T, MailError> {
         let token = Arc::new(AtomicBool::new(false));
         let (device, grant) = {
             let mut state = self.lock();
             if !state.enabled || revoked(state.issue) {
                 return Err(MailError::Access);
             }
-            let cursor = state
-                .mail_cursor
-                .as_ref()
-                .filter(|c| c.session == session)
-                .ok_or(MailError::Detached)?;
-            let grant = authorize(cursor)?;
+            let grant = authorize(&state)?;
             if state.active.is_some() || state.mail_request.is_some() || !state.synced {
                 return Err(MailError::MeetingBusy);
             }
@@ -161,6 +255,43 @@ impl Calendar {
         self.changed();
         outcome
     }
+}
+
+fn authorized(state: &State, revision: &str) -> Result<String, MailError> {
+    if !state.enabled || revoked(state.issue) {
+        return Err(MailError::Access);
+    }
+    let (device, cache) = state.snapshot.as_ref().ok_or(MailError::Detached)?;
+    owned(cache, revision)?;
+    Ok(device.clone())
+}
+
+fn owned<'a>(
+    cache: &'a Cache,
+    revision: &str,
+) -> Result<(&'a str, &'a crate::domain::pages::mail::meeting::Owned), MailError> {
+    let (id, marker) = cache
+        .owned
+        .iter()
+        .find(|(_, m)| m.revision == revision)
+        .ok_or(MailError::MeetingChanged)?;
+    let entry = cache.entries.get(id).ok_or(MailError::MeetingChanged)?;
+    if entry.participation.uid.as_ref() != Some(&marker.uid)
+        || entry.participation.status.unwrap_or(0) > 1
+        || !entry.exceptions.is_empty()
+        || entry.start <= Utc::now().naive_utc()
+    {
+        return Err(MailError::MeetingChanged);
+    }
+    Ok((id, marker))
+}
+
+fn verify(cache: &Cache, id: &str, meeting: &Meeting) -> Result<(), MailError> {
+    let (target, marker) = owned(cache, &meeting.session)?;
+    if target != id || marker.digest != meeting.digest()? {
+        return Err(MailError::MeetingChanged);
+    }
+    meeting.validate(Utc::now().timestamp_millis())
 }
 
 #[cfg(test)]
@@ -260,6 +391,7 @@ mod tests {
         let now = Utc::now();
         let meeting = |session: &str| Meeting {
             session: session.into(),
+            repeat: None,
             subject: "Test".into(),
             body: String::new(),
             location: String::new(),
@@ -283,7 +415,10 @@ mod tests {
                     subject: draft.subject.clone(),
                     start,
                     end: start + chrono::Duration::minutes(1),
-                    participation: Default::default(),
+                    participation: crate::domain::pages::calendar::Participation {
+                        uid: Some("uid".into()),
+                        ..Default::default()
+                    },
                     zone: None,
                     rule: None,
                     exceptions: vec![],
@@ -294,5 +429,79 @@ mod tests {
         let account = store.load().unwrap().unwrap();
         assert_eq!(account.cache.cursor, "new");
         assert_eq!(account.cache.entries["event"].subject, "Test");
+        let revision = &account.cache.owned["event"].revision;
+        let mut moved = meeting(revision);
+        moved.start += 60_000;
+        moved.end += 60_000;
+        assert!(calendar
+            .edit_meeting(true, "stale", |_, _, _| panic!())
+            .is_err());
+        assert!(calendar
+            .revise_meeting(
+                true,
+                meeting(revision),
+                true,
+                |_, _, _| Ok(moved),
+                |_, _, _, _, _| panic!()
+            )
+            .is_err());
+        let mut edit = meeting(revision);
+        edit.subject = "Updated".into();
+        calendar
+            .revise_meeting(
+                true,
+                edit,
+                false,
+                |_, _, _| Ok(meeting(revision)),
+                |_, _, id, draft, cancel| {
+                    assert!(!cancel);
+                    assert_eq!(draft.subject, "Updated");
+                    let mut entry: Entry = serde_json::from_value(
+                        serde_json::to_value(&account.cache.entries[id]).unwrap(),
+                    )
+                    .unwrap();
+                    entry.subject = draft.subject.clone();
+                    Ok(Created {
+                        cursor: "changed".into(),
+                        id: id.into(),
+                        delivery: Delivery::Personal,
+                        entry,
+                    })
+                },
+            )
+            .unwrap();
+        assert!(calendar
+            .edit_meeting(true, revision, |_, _, _| panic!())
+            .is_err());
+        let updated = store.load().unwrap().unwrap();
+        let marker = &updated.cache.owned["event"];
+        assert_eq!(marker.sequence, 1);
+        let revised = || Meeting {
+            subject: "Updated".into(),
+            ..meeting(&marker.revision)
+        };
+        calendar
+            .revise_meeting(
+                true,
+                revised(),
+                true,
+                |_, _, _| Ok(revised()),
+                |_, _, id, _, cancel| {
+                    assert!(cancel);
+                    let entry = serde_json::from_value(
+                        serde_json::to_value(&updated.cache.entries[id]).unwrap(),
+                    )
+                    .unwrap();
+                    Ok(Created {
+                        cursor: "cancelled".into(),
+                        id: id.into(),
+                        delivery: Delivery::Personal,
+                        entry,
+                    })
+                },
+            )
+            .unwrap();
+        assert!(store.load().unwrap().unwrap().cache.owned.is_empty());
+        assert!(store.load().unwrap().unwrap().cache.entries.is_empty());
     }
 }

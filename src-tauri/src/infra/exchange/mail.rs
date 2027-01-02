@@ -305,7 +305,7 @@ fn folders(root: &Node) -> Result<Vec<MailFolder>> {
     Ok(list)
 }
 
-fn fetch(folder: &str, id: &str, kind: &str) -> Vec<u8> {
+pub(super) fn fetch(folder: &str, id: &str, kind: &str) -> Vec<u8> {
     let mut b = HEADER.to_vec();
     b.extend([0, 20, 0x45, 0x46]); // ItemOperations / Fetch
     field(&mut b, 7, "Mailbox");
@@ -318,7 +318,7 @@ fn fetch(folder: &str, id: &str, kind: &str) -> Vec<u8> {
     b
 }
 
-fn properties<'a>(root: &'a Node, folder: &str, id: &str) -> Result<&'a Node> {
+pub(super) fn properties<'a>(root: &'a Node, folder: &str, id: &str) -> Result<&'a Node> {
     if root.tag != 0x1405 || root.value(0x140d)? != "1" {
         return Err(BAD);
     }

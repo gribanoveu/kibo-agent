@@ -120,6 +120,8 @@ impl Drop for Account {
 #[derive(Default, Serialize, Deserialize)]
 pub struct Cache {
     #[serde(default)]
+    pub owned: BTreeMap<String, super::mail::meeting::Owned>,
+    #[serde(default)]
     pub mail: super::mail::MailSettings,
     #[serde(default)]
     pub schedule: schedule::Schedule,
@@ -200,6 +202,7 @@ pub struct Occurrence {
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarDay {
+    pub managed: BTreeMap<String, String>,
     pub model_access: bool,
     pub delay_minutes: u8,
     pub automatic: bool,

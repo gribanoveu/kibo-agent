@@ -1898,6 +1898,28 @@ test("meeting preview validates local dates and addresses and a partial send can
     body: "", location: "", start: new Date(2098, 1, 28, 23, 45).getTime(), end: new Date(2098, 2, 1, 0, 15).getTime() }]);
 });
 
+test("weekly meetings require a bounded count and a review before creating the series", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("New meeting"));
+  const fill = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  fill("Subject", "Weekly demo");
+  fill("Date (DD.MM.YYYY)", "15.03.2098");
+  fireEvent.click(screen.getByTitle("Repeat"));
+  fireEvent.click(await screen.findByRole("option", { name: "Weekly" }));
+  fill("Total events (2–52)", "53");
+  fireEvent.click(screen.getByRole("button", { name: "Review meeting" }));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  fill("Total events (2–52)", "8");
+  fireEvent.click(screen.getByRole("button", { name: "Review meeting" }));
+  expect(screen.getByText(/Total events — 8/)).toBeTruthy();
+  expect(meetings).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Add to calendar" }));
+  await waitFor(() => expect(meetings).toHaveLength(1));
+  expect(meetings[0]).toMatchObject({ repeat: { frequency: "weekly", count: 8 } });
+});
+
 test("an initial settings error can be retried without reopening Mail", async () => {
   connected = true;
   settingsUnavailable = true;

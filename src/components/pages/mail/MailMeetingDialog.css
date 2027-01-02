@@ -28,3 +28,6 @@
 .mail-planner-range, .mail-planner-guests { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .mail-planner-guests span { padding: 4px 8px; border-radius: var(--radius-md); background: var(--bg-field); }
 .mail-planner-body { white-space: pre-wrap; line-height: 1.5; }
+.btn.mail-planner-cancel { color: var(--red); border: 1px solid var(--red); background: transparent; }
+.btn.mail-planner-cancel:enabled:hover { background: color-mix(in srgb, var(--red) 12%, transparent); }
+.mail-planner textarea[readonly] { color: var(--text-dim); }

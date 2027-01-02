@@ -3,7 +3,29 @@ use crate::domain::pages::calendar::Entry;
 use chrono::{DateTime, Datelike, Utc};
 use std::collections::HashSet;
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Frequency {
+    Daily,
+    Weekly,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Repeat {
+    pub frequency: Frequency,
+    pub count: u32,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct Owned {
+    pub uid: String,
+    pub revision: String,
+    pub sequence: u32,
+    pub digest: String,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Meeting {
     pub session: String,
@@ -13,6 +35,8 @@ pub struct Meeting {
     pub start: i64,
     pub end: i64,
     pub attendees: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<Repeat>,
 }
 
 #[derive(serde::Serialize, PartialEq, Debug)]
@@ -40,14 +64,17 @@ pub enum Removal {
 
 impl Cancellation {
     pub fn target(&self, cache: &crate::domain::pages::calendar::Cache) -> Result<String, Removal> {
-        let mut matches = cache.entries.iter().filter(|(_, entry)| {
-            entry.participation.uid.as_deref() == Some(self.uid.as_str())
-        });
+        let mut matches = cache
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.participation.uid.as_deref() == Some(self.uid.as_str()));
         let (id, entry) = matches.next().ok_or(Removal::Missing)?;
         // MeetingStatus 7 is a cancelled meeting received as an attendee.
         // Never delete an organizer's copy, a live event or a series for one occurrence.
-        if matches.next().is_some() || entry.participation.status != Some(7)
-            || entry.rule.is_some() != self.series || entry.start.and_utc().timestamp_millis() != self.start
+        if matches.next().is_some()
+            || entry.participation.status != Some(7)
+            || entry.rule.is_some() != self.series
+            || entry.start.and_utc().timestamp_millis() != self.start
         {
             return Err(Removal::Unmatched);
         }
@@ -63,6 +90,38 @@ pub struct Created {
 }
 
 impl Meeting {
+    // Keep only a fingerprint in the encrypted calendar. Re-read the actual
+    // attendee list, location and text from Exchange for each edit.
+    pub fn digest(&self) -> Result<String, MailError> {
+        let mut guests: Vec<_> = self
+            .attendees
+            .iter()
+            .map(|a| a.to_ascii_lowercase())
+            .collect();
+        guests.sort();
+        let body = self.body.replace("\r\n", "\n").replace('\r', "\n");
+        let bytes = serde_json::to_vec(&(
+            self.start,
+            self.end,
+            &self.subject,
+            &self.location,
+            body.trim_end_matches('\n'),
+            guests,
+            self.repeat,
+        ))
+        .map_err(|_| MailError::MeetingInput)?;
+        Ok(blake3::hash(&bytes).to_hex().to_string())
+    }
+
+    pub fn ownership(&self, uid: String, sequence: u32) -> Result<Owned, MailError> {
+        Ok(Owned {
+            uid,
+            revision: uuid::Uuid::new_v4().to_string(),
+            sequence,
+            digest: self.digest()?,
+        })
+    }
+
     pub fn validate(&self, now: i64) -> Result<(), MailError> {
         let mut seen = HashSet::new();
         if self.subject.trim().is_empty()
@@ -74,6 +133,11 @@ impl Meeting {
                 .body
                 .chars()
                 .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+            || self.repeat.is_some_and(|r| {
+                !(2..=52).contains(&r.count)
+                    || DateTime::<Utc>::from_timestamp_millis(self.end)
+                        .is_none_or(|t| t.year() >= 9999)
+            })
             || self.start <= now
             || self.end <= self.start
             || self.end - self.start > 86_400_000

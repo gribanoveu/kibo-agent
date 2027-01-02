@@ -284,6 +284,14 @@ impl Calendar {
         let mut day = match snapshot {
             Some((device, cache)) => {
                 let mut day = cache.day(&device, date);
+                for (id, marker) in &cache.owned {
+                    let Some(entry) = cache.entries.get(id) else { continue; };
+                    if entry.start <= Utc::now().naive_utc() || !entry.exceptions.is_empty()
+                        || entry.participation.status.unwrap_or(0) > 1 { continue; }
+                    if let Ok(items) = entry.occurrences((&device, &cache.folder, id), date) {
+                        for item in items { day.managed.insert(item.id, marker.revision.clone()); }
+                    }
+                }
                 for event in &day.events {
                     if let Some(row) = cache.schedule.archive(&event.id) {
                         day.archive.insert(event.id.clone(), row);

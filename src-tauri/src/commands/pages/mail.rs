@@ -242,3 +242,32 @@ pub async fn mail_group_members(
         ).map(|hits| hits.contacts)
     }).await
 }
+
+#[tauri::command]
+pub async fn meeting_calendar_edit(
+    calendar: State<'_, Arc<Calendar>>,
+    revision: String,
+) -> Result<crate::domain::pages::mail::meeting::Meeting, UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || calendar.edit_meeting(
+        features::enabled().is_on(Feature::Mail),
+        &revision,
+        crate::infra::exchange::meeting::read,
+    )).await
+}
+
+#[tauri::command]
+pub async fn meeting_calendar_revise(
+    calendar: State<'_, Arc<Calendar>>,
+    request: crate::domain::pages::mail::meeting::Meeting,
+    cancel: bool,
+) -> Result<crate::domain::pages::mail::meeting::Delivery, UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || calendar.revise_meeting(
+        features::enabled().is_on(Feature::Mail),
+        request,
+        cancel,
+        crate::infra::exchange::meeting::read,
+        crate::infra::exchange::meeting::revise,
+    )).await
+}
