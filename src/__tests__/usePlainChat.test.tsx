@@ -315,6 +315,7 @@ describe("a turn in a role", () => {
     });
     const notice = result.current.turn.blocks.find((b) => b.kind === "notice") as { text: string } | undefined;
     expect(notice?.text).toBe("The turn failed: no provider");
+    expect(result.current.error).toBeNull();
     expect(result.current.busy).toBe(false);
   });
 });

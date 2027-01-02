@@ -329,7 +329,8 @@ export function usePlainChat(
   const failed = useCallback(
     (session: Session, e: unknown) => {
       session.stopRequested = false;
-      session.error = errorText(e);
+      // The transcript carries the reason. Reserve the separate error line
+      // for operations without a notice, such as a refused resume.
       stopListening(session);
       setTurn(session, (state) => appendNotice(endTurn(state), { code: "ui.chat.turn_failed", params: { reason: errorText(e) } }));
     },

@@ -57,7 +57,7 @@ import { CopyAction } from "../../ui/CopyAction";
 import { ImageThumbs } from "../cards/ImageThumbs";
 import { McpQuestionCard } from "../cards/McpQuestionCard";
 import { Markdown } from "../../ui/Markdown";
-import { describeActive, describeHelperStep, describeRun, describeTool, diffStatOf, type AgentFocus } from "../../../lib/chat/describeTool";
+import { describeActive, describeHelperStep, describeRun, describeTool, diffStatOf, unsuccessfulAttempt, type AgentFocus } from "../../../lib/chat/describeTool";
 import { highlight, splitLines, type Token } from "../../../lib/ui/highlight";
 import { type AgentInfo, type AgentTokens, agentSpeed, tokensLive, tokensSpent } from "../../../lib/agents/agents";
 import { compactTokens } from "../../../lib/usage";
@@ -247,8 +247,7 @@ function CompactionCard({ block }: { block: Extract<Block, { kind: "compaction" 
   );
 }
 
-/** A diff stat read as colour: added green, removed muted, and a zero
- * removed left unsaid — the row carries the fact, not the arithmetic. */
+/** Keep the signs visible and omit the deletion count when it is zero. */
 function metaStat(meta: string) {
   const stat = /^\+(\d+) -(\d+)$/.exec(meta);
   if (!stat) return meta;
@@ -913,7 +912,7 @@ function activity(run: Run): string {
 }
 
 function RunStats({ tools }: { tools: Tool[] }) {
-  const failed = tools.filter((t) => t.status === "failed").length;
+  const failed = tools.filter(unsuccessfulAttempt).length;
   // The run's diff arithmetic, summed beside the summary that folds it —
   // the "+20 -6" Claude Code shows against the group, not per row only.
   const stat = tools.reduce(
@@ -951,7 +950,7 @@ function WorkHistory({ work, renderRow }: {
     if (!node || end <= folded || open) return;
     // A streaming update must not pull the text out from under a reader.
     const selection = window.getSelection();
-    const thread = node.closest(".thread");
+    const thread = node.closest(".thread, .plain-thread");
     if (
       (node.contains(document.activeElement) && !document.activeElement?.matches(".work-summary")) ||
       node.querySelector("details[open]") ||
@@ -1561,7 +1560,8 @@ function renderBlock(
       // one the backend wrote out whole — a record from before the codes — is
       // shown as it was saved.
       return (
-        <p className="notice" key={block.id}>
+        <p className={block.code === "ui.chat.turn_failed" ? "notice turn-failed" : "notice"} key={block.id}>
+          {block.code === "ui.chat.turn_failed" && <CircleX size={15} aria-hidden />}
           {block.code
             ? t(block.code, { ...block.params, ...(block.count !== undefined ? { count: block.count } : {}) })
             : block.text}

@@ -977,6 +977,16 @@ const runPhrase = (wireName: string, n: number) => {
  * an edit the agent then checked. */
 const CHANGES = new Set(["editFile", "writeFile", "deleteFile", "delete", "fileEdit", "fileChange"]);
 
+/** The tool can deliver a command result successfully even if the command
+ * itself failed. A stop request or a move to the background isn't a failure. */
+export function unsuccessfulAttempt(block: Extract<Block, { kind: "tool" }>): boolean {
+  if (block.status === "failed") return true;
+  if (block.status !== "done" || block.name !== "runCommand") return false;
+  const result = asObject(block.result);
+  if (result.stopped || result.result === "commandMoved") return false;
+  return result.timedOut === true || (num(result.exitCode) ?? 0) !== 0;
+}
+
 /** A call's diff arithmetic from its result, not from the row's wording: the
  * added and removed lines, or `null` when the call carries no diff. Summing
  * this keeps the group's stat honest however the row's meta is phrased. */

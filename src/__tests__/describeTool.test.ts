@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { collapseRedraws, describeActive, describeRun, describeTool, diffStatOf } from "../lib/chat/describeTool";
+import { collapseRedraws, describeActive, describeRun, describeTool, diffStatOf, unsuccessfulAttempt } from "../lib/chat/describeTool";
 import type { Block } from "../lib/chatTurnReducer";
 import { briefTitle } from "../lib/agents/agents";
 
@@ -951,3 +951,21 @@ describe("collapseRedraws", () => {
   });
 });
 
+
+describe("unsuccessful attempts in the chat summary", () => {
+  const command = (result: object) => unsuccessfulAttempt(tool({ name: "runCommand", result }));
+  test("counts a failed tool or command once, including a timeout", () => {
+    expect(unsuccessfulAttempt(tool({ status: "failed" }))).toBe(true);
+    expect(command({ exitCode: 1 })).toBe(true);
+    expect(command({ timedOut: true, exitCode: null })).toBe(true);
+  });
+
+  test("does not count stops, background work or an absent exit code", () => {
+    expect(command({ exitCode: 0 })).toBe(false);
+    expect(command({ stopped: true, exitCode: 130 })).toBe(false);
+    expect(command({ result: "commandMoved", id: 2 })).toBe(false);
+    expect(command({ exitCode: null })).toBe(false);
+    expect(unsuccessfulAttempt(tool({ name: "runCommand", status: "running" }))).toBe(false);
+    expect(unsuccessfulAttempt(tool({ result: { exitCode: 1 } }))).toBe(false);
+  });
+});

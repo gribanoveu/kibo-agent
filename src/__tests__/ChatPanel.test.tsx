@@ -1815,3 +1815,38 @@ describe("work history across agent comments", () => {
     });
   }
 });
+
+describe("unsuccessful calls and a failed turn", () => {
+  const attempt: Block = {
+    kind: "tool", id: "c1", round: 1, name: "runCommand", arguments: '{"command":"bun test"}',
+    status: "done", output: "", result: { exitCode: 1, stderr: "Expected 3, received 4" },
+  };
+  const retry: Block = { ...attempt, id: "c2", round: 2, result: { exitCode: 0 } };
+  const blocks: Block[] = [
+    { kind: "message", id: "m1", round: 1, text: "Check" }, attempt,
+    { kind: "message", id: "m2", round: 2, text: "Retry" }, retry,
+    { kind: "message", id: "m3", round: 3, text: "Done" },
+  ];
+
+  test("a later success keeps the first attempt and its output available", () => {
+    const { container } = panel(state(blocks, { status: "running" }));
+    const summary = screen.getByRole("button", { name: /Work history/ });
+    expect(summary.textContent).toContain("1 unsuccessful attempt");
+    expect(container.querySelector(".turn-failed")).toBeNull();
+    fireEvent.click(summary);
+    openRuns();
+    fireEvent.click(screen.getByText("exit 1"));
+    expect(screen.getByText("Expected 3, received 4")).toBeTruthy();
+    expect(screen.getByText("exit 0")).toBeTruthy();
+  });
+
+  test("only the coded turn failure highlights the reason outside closed history", () => {
+    const { container } = panel(state([...blocks,
+      { kind: "notice", id: "n1", text: "Stopped by user" },
+      { kind: "notice", id: "n2", text: "", code: "ui.chat.turn_failed", params: { reason: "provider unavailable" } },
+    ], { status: "done" }));
+    expect(container.querySelector(".work-summary")?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelectorAll(".turn-failed")).toHaveLength(1);
+    expect(container.querySelector(".turn-failed")?.textContent).toContain("provider unavailable");
+  });
+});

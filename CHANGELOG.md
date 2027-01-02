@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-02 Chat shows unsuccessful attempts and line counts in muted colours and highlights the reason when an error stops the turn.
+
 - 2027-01-02 Long agent replies now group earlier comments and tool calls under an expandable work history, keeping the latest message in view.
 
 - 2027-01-02 Overview reads more plainly: its section headings keep their capitals but sit in the secondary grey instead of the faintest one, the numbers under them are dimmed so the heading is what the column is scanned by, and a working MCP server says so with its dot rather than a green label beside it.
