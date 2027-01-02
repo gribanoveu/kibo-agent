@@ -562,6 +562,7 @@ button.turn-processes:hover {
 .tool-run {
   margin: 4px 0 14px;
 }
+.work-summary,
 .tool-run > summary {
   display: flex;
   align-items: center;
@@ -575,6 +576,20 @@ button.turn-processes:hover {
 .tool-run > summary::-webkit-details-marker {
   display: none;
 }
+.work-summary {
+  max-width: 100%;
+  margin: 4px 0 14px;
+  background: transparent;
+  border: none;
+  flex-wrap: wrap;
+}
+.work-summary[aria-expanded="true"] .chev {
+  transform: rotate(90deg);
+}
+.work-history > .msg:has(+ .tool-run) {
+  color: var(--text-dim);
+}
+.work-summary:hover,
 .tool-run > summary:hover {
   color: var(--text-dim);
 }

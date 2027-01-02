@@ -751,6 +751,7 @@
   "ui.chat.task.pending": "To do",
   "ui.chat.terminal.hide": "Hide terminal",
   "ui.chat.terminal.show": "Show terminal",
+  "ui.chat.work_history": "Work history",
   "ui.chat.thinking": "Thinking",
   "ui.chat.thoughts": "Thoughts",
   "ui.chat.turn_failed": "The turn failed: {reason}",

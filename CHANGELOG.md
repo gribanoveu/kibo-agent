@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-02 Long agent replies now group earlier comments and tool calls under an expandable work history, keeping the latest message in view.
+
 - 2027-01-02 Overview reads more plainly: its section headings keep their capitals but sit in the secondary grey instead of the faintest one, the numbers under them are dimmed so the heading is what the column is scanned by, and a working MCP server says so with its dot rather than a green label beside it.
 - 2027-01-01 In Overview, the context card is one row — the tokens used and a bar — that opens to the fill in tokens and percent, the parts the window is spent on, the cache hit, the session's tokens and the helpers' share.
 - 2027-01-01 Overview is open by default beside a chat under way, and cannot be opened on a new chat's screen until its first message.

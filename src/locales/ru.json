@@ -753,6 +753,7 @@
   "ui.chat.task.pending": "К выполнению",
   "ui.chat.terminal.hide": "Скрыть терминал",
   "ui.chat.terminal.show": "Показать терминал",
+  "ui.chat.work_history": "Ход работы",
   "ui.chat.thinking": "Размышляю",
   "ui.chat.thoughts": "Мысли",
   "ui.chat.turn_failed": "Ход завершился ошибкой: {reason}",
