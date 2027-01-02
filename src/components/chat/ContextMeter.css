@@ -129,7 +129,7 @@
   background: none;
   color: inherit;
   font: inherit;
-  text-decoration: underline dotted var(--text-box-hint);
+  text-decoration: underline dotted var(--text-faint);
   text-underline-offset: 3px;
   cursor: pointer;
 }

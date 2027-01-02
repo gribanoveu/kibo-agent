@@ -36,11 +36,9 @@
   gap: 6px;
   margin: 0 0 6px;
   padding: 0 6px;
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-xs);
   font-weight: 500;
-  color: var(--text-box-hint);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
+  color: var(--text-dim);
 }
 .overview-count {
   font-weight: 400;
@@ -141,8 +139,11 @@
   border-radius: 50%;
   background: currentColor;
 }
-.overview-status.ok {
-  color: var(--green);
+/* A server that is simply working says it with its dot, not with a green line
+   beside a green dot: the label stays the column's quiet grey. A warning keeps
+   its word in colour — it is the one status worth stopping on. */
+.overview-status.ok::before {
+  background: var(--green);
 }
 .overview-status.warn {
   color: var(--amber);
@@ -181,15 +182,13 @@
 .overview-ctx .overview-ctx-row .overview-chev {
   margin-left: 0;
 }
-/* The used count reads as a number, not a caption: no capitals, the text's own
-   case. */
+/* The used count reads as a number beside the heading, not as the card's
+   headline: the heading is what the column is scanned by. */
 .overview-ctx-used {
   margin-left: auto;
   font-size: var(--fs-xs);
   font-weight: 500;
-  color: var(--text);
-  letter-spacing: normal;
-  text-transform: none;
+  color: var(--text-dim);
 }
 /* The bar in the row is a short pill beside the numbers, not the card's full
    width bar. */
@@ -219,6 +218,11 @@
 }
 .overview-ctx .ctx-rows > div {
   padding: 4px 0;
+}
+/* The rows are read with the heading, not louder than it: the values were `--text`
+   — the brightest thing in the column. */
+.overview-ctx .ctx-rows dd {
+  color: var(--text-dim);
 }
 .overview-ctx .ctx-note {
   margin-bottom: 4px;
