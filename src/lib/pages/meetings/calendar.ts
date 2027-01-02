@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { localDay } from "../board/board";
 import type { Access } from "./meeting";
 import type { MessageKey } from "../../ui/i18n";
 
@@ -57,3 +58,19 @@ export const meetingScheduleActive = () => invoke<ActiveRecording | null>("meeti
 export const meetingScheduleTest = () => invoke<void>("meeting_schedule_test");
 export const meetingScheduleSettings = () => invoke<void>("meeting_schedule_settings");
 export const meetingSchedulePermission = () => invoke<[Access, boolean]>("meeting_schedule_permission");
+
+// Use local noon across daylight saving transitions. Match the calendar's three-month window.
+export function calendarWeek(date: string, today: string) {
+  const selected = new Date(date + "T12:00:00");
+  const now = new Date(today + "T12:00:00");
+  const monday = selected.getDate() - (selected.getDay() + 6) % 7;
+  const slot = (offset: number) => {
+    const day = new Date(selected.getFullYear(), selected.getMonth(), monday + offset, 12);
+    const delta = 12 * (day.getFullYear() - now.getFullYear()) + day.getMonth() - now.getMonth();
+    return { day, key: localDay(day), allowed: Math.abs(delta) <= 1 };
+  };
+  return {
+    days: Array.from({ length: 7 }, (_, i) => slot(i)),
+    previous: slot(-1), next: slot(7),
+  };
+}

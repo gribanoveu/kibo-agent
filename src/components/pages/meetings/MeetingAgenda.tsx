@@ -4,14 +4,17 @@ import { CircleX, ExternalLink, RefreshCw, Undo2 } from "../../icons";
 import { MeetingCalendar } from "./MeetingCalendar";
 import "./MeetingAgenda.css";
 
-export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar }: {
+export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar, onWeek, focusId }: {
   agenda: ReturnType<typeof useMeetingAgenda>;
   onOpen: (id: string) => void;
   onListen: (id: string) => void;
   onOpenCalendar: () => void;
+  onWeek: (selection: { date: string; id?: string }) => void;
+  focusId?: string;
 }) {
   const t = useT();
   const { date, day, error, rows, pending } = agenda;
+  const focused = rows.find(({ event }) => event.id === focusId);
   const issue = error ?? (day?.issue && t(day.issue));
   const when = new Date(date + "T12:00:00").toLocaleDateString(locale(), { day: "numeric", month: "long" });
   const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" });
@@ -20,6 +23,11 @@ export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar }: {
     <section className="meeting-agenda" aria-label={t("ui.calendar.title")}>
       <header>
         <strong>{agenda.today ? t("ui.meet.today") + ", " : ""}{when}</strong>
+        {day?.connected && !agenda.weekly && (
+          <button type="button" className="btn btn-ghost" data-sheet-opener onClick={() => onWeek({ date })}>
+            {t("ui.calendar.week")}
+          </button>
+        )}
         {day?.connected && (
           <button type="button" className="iconbtn" aria-label={t("ui.calendar.refresh")} title={t("ui.calendar.refresh")}
             disabled={pending || day.syncing} onClick={agenda.refresh}>
@@ -35,7 +43,12 @@ export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar }: {
       {day && !day.connected && !day.syncing && <MeetingCalendar connect onOpen={onOpenCalendar} />}
       {day?.connected && !day.syncing && !issue && !day.incomplete && !rows.length &&
         <p>{t(agenda.today ? "ui.calendar.empty" : "ui.calendar.emptyDay")}</p>}
-      {rows.map(({ event, future, current, crosses, fragments, skipped }) => {
+      {focused && (
+        <button type="button" className="btn btn-ghost" onClick={() => onWeek({ date })}>
+          {t("ui.calendar.allEvents")}
+        </button>
+      )}
+      {(focused ? [focused] : rows).map(({ event, future, current, crosses, fragments, skipped, planned, overlap }) => {
         const format = crosses ? full : time;
         const { joinUrl } = event;
         const subject = event.subject || t("ui.calendar.untitled");
@@ -64,7 +77,13 @@ export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar }: {
                 )}
               </span>
             </div>
-            <span>{subject}</span>
+            {focused ? <strong>{subject}</strong> : (
+              <button type="button" className="meeting-agenda-subject" data-sheet-opener
+                onClick={() => onWeek({ date, id: event.id })}>{subject}</button>
+            )}
+            {agenda.weekly && event.recurring && <small>{t("ui.calendar.recurring")}</small>}
+            {planned && <small>{t("ui.calendar.planned")}</small>}
+            {overlap && agenda.weekly && <p>{t("ui.calendar.overlap")}</p>}
             {day?.active?.occurrence === event.id && (
               <strong>{t("ui.calendar.until", { time: time.format(day.active.deadline) })}</strong>
             )}
@@ -75,9 +94,8 @@ export function MeetingAgenda({ agenda, onOpen, onListen, onOpenCalendar }: {
               </button>
             ))}
             {skipped && <small>{t(`ui.calendar.skipped.${skipped}`)}</small>}
-            {future && event.eligible ? (
-              event.excluded && <small>{t("ui.calendar.excluded")}</small>
-            ) : future && <small>{t("ui.calendar.manual")}</small>}
+            {future && event.excluded && <small>{t("ui.calendar.excluded")}</small>}
+            {future && !event.excluded && (!event.eligible || !day?.automatic) && <small>{t("ui.calendar.manual")}</small>}
           </article>
         );
       })}

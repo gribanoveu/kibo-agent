@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { withoutTopics, monthDays, type Meeting, type MeetingEvent } from "../lib/pages/meetings/meeting";
+import { calendarWeek } from "../lib/pages/meetings/calendar";
 import { localDay } from "../lib/pages/board/board";
 
 // The Meetings page (docs/36): a recording in, its notes and transcript out.
@@ -16,6 +17,7 @@ mock.module("@tauri-apps/plugin-opener", () => ({
 }));
 let scheduledDate: string | null = null;
 let modelAccess = false;
+let overlap = false;
 let autoRecord = false;
 const calendarListeners = new Set<() => void>();
 let calls: { command: string; args?: Record<string, unknown> }[] = [];
@@ -129,7 +131,7 @@ mock.module("@tauri-apps/api/core", () => ({
         events: args?.date === scheduledDate ? Array.from({ length: 5 }, (_, i) => ({
           joinUrl: i === 0 ? "https://corp.ktalk.ru/team" : null,
           allDay: inProgress && i === 2,
-          id: String(i), subject: "Workshop " + i, start, end: start + 3600000, eligible: i === 0,
+          id: String(i), subject: "Workshop " + i, start, end: start + 3600000, eligible: i === 0 || (overlap && i === 1),
           excluded: calls.some((c) => c.command === "meeting_calendar_exclude" && c.args?.id === String(i)),
         })) : [],
       });
@@ -236,6 +238,7 @@ beforeEach(() => {
   opened.length = 0;
   scheduledDate = null;
   modelAccess = false;
+  overlap = false;
   autoRecord = false;
   fragments = [];
   calls = [];
@@ -254,6 +257,17 @@ beforeEach(() => {
     { id: "coreaudio:usb", name: "USB Headset" },
   ];
   access = { microphone: "granted", call: "granted" };
+});
+
+test("the week crosses New Year and clips navigation to the calendar window", () => {
+  const week = calendarWeek("2027-01-02", "2026-12-15");
+  expect(week.days[0].key).toBe("2026-12-28");
+  expect(week.days[6].key).toBe("2027-01-03");
+  expect(week.days.every((d) => d.allowed)).toBe(true);
+  expect(calendarWeek("2027-01-31", "2026-12-15").next.allowed).toBe(false);
+  const first = calendarWeek("2026-11-01", "2026-12-15");
+  expect(first.previous.allowed).toBe(false);
+  expect(first.days.filter((d) => d.allowed).map((d) => d.key)).toEqual(["2026-11-01"]);
 });
 
 describe("the meetings page", () => {
@@ -1153,6 +1167,32 @@ describe("the meetings page", () => {
     fireEvent.click(screen.getByText(/Open transcript ·/));
     await waitFor(() => expect(calls.some((c) => c.command === "meeting_get" && c.args?.id === "m1")).toBe(true));
     expect(calls.some((c) => c.args?.id === "gone")).toBe(false);
+  });
+
+  test("the week opens one event, resolves overlapping recordings and navigates without a network sync", async () => {
+    scheduledDate = localDay(new Date(at(1, 15)));
+    autoRecord = overlap = true;
+    render(<MeetingsPage openPane={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    fireEvent.click(await screen.findByLabelText(/15.*Exchange events/));
+    fireEvent.click(await screen.findByText("Workshop 0"));
+    const sheet = within(await screen.findByRole("complementary", { name: "Meeting schedule" }));
+    await sheet.findByText("Workshop 0");
+    expect(sheet.queryByText("Workshop 1")).toBeNull();
+    expect(sheet.getByText("Auto-recording scheduled")).toBeTruthy();
+    expect(sheet.getByText(/Overlaps another/)).toBeTruthy();
+    fireEvent.click(sheet.getByRole("button", { name: "Skip auto-recording" }));
+    await sheet.findByText("Skipped in auto-recording");
+    fireEvent.click(sheet.getByText("All events for this day"));
+    expect(sheet.getByText("Workshop 4")).toBeTruthy();
+    expect(sheet.queryByText(/Overlaps another/)).toBeNull();
+    expect(sheet.getByText("Auto-recording scheduled")).toBeTruthy();
+    fireEvent.click(sheet.getByLabelText("Next week"));
+    expect(sheet.queryByText("Workshop 0")).toBeNull();
+    fireEvent.click(sheet.getByLabelText("Previous week"));
+    fireEvent.click(await sheet.findByLabelText(/15.*Exchange events/));
+    expect(sheet.getByText("Workshop 0")).toBeTruthy();
+    expect(calls.some((c) => c.command === "meeting_calendar_sync")).toBe(false);
   });
 
   test("an empty archive still shows the selected offline schedule and excludes only one slot", async () => {

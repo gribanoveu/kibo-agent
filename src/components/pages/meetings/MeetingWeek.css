@@ -1,0 +1,74 @@
+.page-sheet:has(.meeting-week) {
+  width: min(600px, 100%);
+}
+.meeting-week {
+  font-size: var(--fs-md);
+}
+.meeting-week-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.meeting-week-nav .btn {
+  margin-left: auto;
+}
+.meeting-week-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin: 12px 0;
+}
+.meeting-week-days button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  background: none;
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.meeting-week-days button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.meeting-week-days strong {
+  color: var(--text);
+  font-size: var(--fs-lg);
+}
+.meeting-week-days span {
+  min-height: 1.3em;
+  font-size: var(--fs-xs);
+  color: var(--accent);
+}
+.meeting-week-days button:hover:enabled {
+  background: var(--bg-hover);
+}
+.meeting-week-days button[aria-current] strong {
+  color: var(--accent);
+}
+.meeting-week-days button[aria-pressed="true"] {
+  background: var(--bg-active);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.meeting-week .meeting-agenda {
+  padding: 0;
+  font-size: var(--fs-md);
+}
+.meeting-week .meeting-agenda article {
+  gap: 6px;
+  padding: 12px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.meeting-week .meeting-agenda small {
+  font-size: var(--fs-sm);
+}
+.meeting-week .meeting-agenda article > strong {
+  font-size: var(--fs-lg);
+}

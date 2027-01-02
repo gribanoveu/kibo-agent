@@ -77,3 +77,21 @@
   max-width: 100%;
   font-size: var(--fs-sm);
 }
+.meeting-agenda-subject {
+  justify-self: start;
+  text-align: start;
+  border: none;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.meeting-agenda-subject:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.meeting-agenda header strong {
+  margin-right: auto;
+}

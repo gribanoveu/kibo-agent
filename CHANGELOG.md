@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-02 Browse the week in Meetings, review auto-recording conflicts and open recordings and transcripts from an event.
+
 - 2027-01-02 Accept invitations without notifying the organizer by default and remove confirmed cancelled meetings from Exchange Mail.
 
 - 2027-01-02 Browse mail contacts, search the Exchange directory, save favorites and write or reply from a contact card.

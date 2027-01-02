@@ -1,22 +1,28 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { localDay } from "../../../lib/pages/board/board";
 import {
-  meetingCalendarDay, meetingCalendarExclude, meetingCalendarSync, onCalendarChanged,
+  calendarWeek, meetingCalendarDay, meetingCalendarExclude, meetingCalendarSync, onCalendarChanged,
   type CalendarDay, type CalendarEvent,
 } from "../../../lib/pages/meetings/calendar";
 import { openExternal } from "../../../lib/window/window";
 import { errorText, t } from "../../../lib/ui/i18n";
 import type { MeetingInfo, RecordingInfo } from "../../../lib/pages/meetings/meeting";
 
-export function useMeetingAgenda(picked: string | null, shift: number, list: MeetingInfo[], recordings: RecordingInfo[]) {
+export function useMeetingAgenda(picked: string | null, shift: number, list: MeetingInfo[], recordings: RecordingInfo[], weekly = false) {
   const [now, setNow] = useState(() => new Date());
   const today = localDay(now);
   const date = picked ?? today;
   const month = new Date(now.getFullYear(), now.getMonth() + shift, 1);
   const first = localDay(month);
-  const query = date + first;
-  const [snapshot, setSnapshot] = useState<{ query: string; day: CalendarDay }>();
-  const day = snapshot?.query === query ? snapshot.day : undefined;
+  const week = calendarWeek(date, today);
+  // Moving within a week reuses its snapshot. Only the month grid needs day markers.
+  const anchor = weekly ? week.days[0].key : date;
+  const query = useMemo(() => weekly
+    ? { keys: calendarWeek(anchor, today).days.filter((d) => d.allowed).map((d) => d.key), marks: undefined }
+    : { keys: [anchor], marks: first }, [weekly, anchor, today, first]);
+  const [snapshot, setSnapshot] = useState<{ query: typeof query; days: Map<string, CalendarDay> }>();
+  const days = snapshot?.query === query ? snapshot.days : undefined;
+  const day = days?.get(date);
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const [expandedDate, expand] = useState<string | null>(null);
@@ -29,9 +35,10 @@ export function useMeetingAgenda(picked: string | null, shift: number, list: Mee
     const read = async () => {
       const current = ++request;
       try {
-        const day = await meetingCalendarDay(date, first);
+        const days = new Map(await Promise.all(query.keys.map(async (key) =>
+          [key, await meetingCalendarDay(key, query.marks)] as const)));
         if (live && current === request) {
-          setSnapshot({ query, day });
+          setSnapshot({ query, days });
           setError(undefined);
         }
       } catch (e) {
@@ -44,7 +51,7 @@ export function useMeetingAgenda(picked: string | null, shift: number, list: Mee
       void read();
     }, (e) => { if (live) setError(errorText(e)); });
     return () => { live = false; stop?.(); };
-  }, [query, date, first]);
+  }, [query]);
 
   // Redraw at local midnight and event boundaries. Only a date change reads another day.
   const events = day?.events;
@@ -81,12 +88,19 @@ export function useMeetingAgenda(picked: string | null, shift: number, list: Mee
   ]);
   const all = events ?? [];
   const upcoming = all.filter((event) => event.end > +now);
-  const expanded = expandedDate === date;
+  const expanded = weekly || expandedDate === date;
+  const planned = (event: CalendarEvent) => day?.automatic && !day.paused && event.eligible &&
+    !event.excluded && !event.allDay && event.start > +now;
+  const scheduled = all.filter((event) => planned(event) || day?.active?.occurrence === event.id);
   const visible = expanded || all.length <= 4 ? all : upcoming.length ? upcoming.slice(0, 4) : all.slice(-4);
   return {
     date, month, day, error, today: today === date, pending, expanded,
-    canExpand: all.length > 4, toggle: () => expand(expanded ? null : date),
+    weekly, week, days, todayKey: today,
+    canExpand: !weekly && all.length > 4, toggle: () => expand(expanded ? null : date),
     rows: visible.map((event) => ({
+      planned: planned(event),
+      overlap: planned(event) && scheduled.some((other) => other.id !== event.id &&
+        other.start < event.end && event.start < other.end),
       fragments: (day?.archive?.[event.id]?.fragments ?? []).flatMap((id) => available.get(id) ?? []),
       skipped: day?.archive?.[event.id]?.skipped,
       event, future: event.start > +now, current: !event.allDay && event.start <= +now && event.end > +now,

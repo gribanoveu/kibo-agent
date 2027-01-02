@@ -9,6 +9,7 @@ import { ErrorNote } from "../../ui/ErrorNote";
 import { Modal } from "../../ui/Modal";
 import { Switch } from "../../ui/Switch";
 import { Dropdown } from "../../ui/Dropdown";
+import { MeetingWeek, type WeekSelection } from "./MeetingWeek";
 import { MeetingAgenda } from "./MeetingAgenda";
 import { useMeetingAgenda } from "../../../hooks/pages/meetings/useMeetingAgenda";
 import { useMeetingCalendar } from "../../../hooks/pages/meetings/useMeetingCalendar";
@@ -89,8 +90,9 @@ export function MeetingsPage({ item }: PageContext) {
   // A meeting, or a recording not yet transcribed — the only copy of its call.
   const [deleting, setDeleting] = useState<{ id: string; title: string; recording: boolean } | null>(null);
   const remembering = useFeatures().isOn("voice-memory");
-  const [voicesOpen, setVoicesOpen] = useState(false);
-  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [sheet, setSheet] = useState<"voices" | "calendar" | WeekSelection>();
+  const openCalendar = () => setSheet("calendar");
+  const closeSheet = () => setSheet(undefined);
   // The month the calendar shows — the previous, the current or the next — and the day picked in it, if any.
   const [shift, setShift] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
@@ -139,10 +141,10 @@ export function MeetingsPage({ item }: PageContext) {
             {t("ui.meet.import")}
           </button>
         )}
-        {!openId && <MeetingCalendar onOpen={() => { setCalendarOpen(!calendarOpen); setVoicesOpen(false); }} />}
+        {!openId && <MeetingCalendar onOpen={() => { setSheet(sheet === "calendar" ? undefined : "calendar"); }} />}
         {meeting && <PlayerBar player={player} seconds={meeting.seconds} />}
         {remembering && (
-          <button type="button" className="btn btn-ghost meetings-voices-toggle" data-sheet-opener aria-pressed={voicesOpen} onClick={() => { setVoicesOpen(!voicesOpen); setCalendarOpen(false); }}>
+          <button type="button" className="btn btn-ghost meetings-voices-toggle" data-sheet-opener aria-pressed={sheet === "voices"} onClick={() => { setSheet(sheet === "voices" ? undefined : "voices"); }}>
             <Users size={14} />
             {t("ui.meet.voices.toggle")}
           </button>
@@ -152,11 +154,15 @@ export function MeetingsPage({ item }: PageContext) {
   );
 
   // Voices change when a speaker is named (the meeting is read again) or a meeting is deleted (the list is).
-  // One sheet at a time: the calendar's settings or the voices.
-  const panel = calendarOpen ? (
-    <CalendarSettings onClose={() => setCalendarOpen(false)} />
-  ) : remembering && voicesOpen ? (
-    <VoicesPanel changed={meeting ?? meetings.list} onClose={() => setVoicesOpen(false)} />
+  const panel = sheet === "calendar" ? (
+    <CalendarSettings onClose={closeSheet} />
+  ) : remembering && sheet === "voices" ? (
+    <VoicesPanel changed={meeting ?? meetings.list} onClose={closeSheet} />
+  ) : typeof sheet === "object" ? (
+    <MeetingWeek selection={sheet} onSelect={setSheet} onClose={closeSheet}
+      list={meetings.list} recordings={meetings.recordings} onOpenCalendar={openCalendar}
+      onOpen={(id) => { closeSheet(); meetings.open(id); }}
+      onListen={(id) => { closeSheet(); preview(id); }} />
   ) : undefined;
 
   return (
@@ -200,7 +206,8 @@ export function MeetingsPage({ item }: PageContext) {
               recordings={meetings.recordings}
               onOpen={meetings.open}
               onListen={preview}
-              onOpenCalendar={() => { setCalendarOpen(true); setVoicesOpen(false); }}
+              onOpenCalendar={openCalendar}
+              onWeek={setSheet}
               shift={shift}
               picked={picked}
               onShift={(by) => setShift(shift + by)}
@@ -620,7 +627,7 @@ function MeetingState({ summarized, writing }: { summarized: boolean; writing: b
 /** One of the three months around today: its days laid out from Monday, the
     ones with a meeting or a recording marked, and the day picked. */
 function MeetingsCalendar({
-  list, recordings, onOpen, onListen, onOpenCalendar,
+  list, recordings, onOpen, onListen, onOpenCalendar, onWeek,
   shift,
   picked,
   onShift,
@@ -631,6 +638,7 @@ function MeetingsCalendar({
   onOpen: (id: string) => void;
   onListen: (id: string) => void;
   onOpenCalendar: () => void;
+  onWeek: (selection: WeekSelection) => void;
   /** Which of the three months is shown: -1, 0 or 1. */
   shift: number;
   picked: string | null;
@@ -706,7 +714,7 @@ function MeetingsCalendar({
           {t("ui.meet.today")}
         </button>
       </div>
-      <MeetingAgenda key={agenda.date} agenda={agenda} onOpen={onOpen} onListen={onListen} onOpenCalendar={onOpenCalendar} />
+      <MeetingAgenda key={agenda.date} agenda={agenda} onWeek={onWeek} onOpen={onOpen} onListen={onListen} onOpenCalendar={onOpenCalendar} />
     </aside>
   );
 }
