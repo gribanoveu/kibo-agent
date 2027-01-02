@@ -10,6 +10,11 @@ pub struct Search {
 }
 
 impl Search {
+    pub fn group(session: String, address: String) -> Result<Self, MailError> {
+        if !valid_address(&address) { return Err(MailError::Search); }
+        Ok(Self { session, query: address, directory: true, offset: 0 })
+    }
+
     pub fn validate(&self) -> Result<(), MailError> {
         let minimum = if self.directory { 3 } else { 2 };
         if !(minimum..=256).contains(&self.query.trim().chars().count())

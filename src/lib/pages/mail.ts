@@ -241,6 +241,9 @@ export type MailHits = {
   next: number | null;
 };
 
+export const mailGroupMembers = (session: string, address: string) =>
+  invoke<MailContact[]>("mail_group_members", { session, address });
+
 export const mailSearch = (session: string, query: string, directory: boolean, offset = 0) =>
   invoke<MailHits>("mail_search", { request: { session, query, directory, offset } });
 

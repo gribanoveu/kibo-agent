@@ -65,3 +65,7 @@
 .mail-contact-card dl { border-top: 1px solid var(--border-soft); user-select: text; }
 .mail-contact-card dd { margin: 0; justify-content: space-between; }
 .mail-contact-card .iconbtn { flex: none; }
+.mail-contact-item { display: flex; align-items: center; gap: 6px; }
+.mail-contact-item .mail-contact-row { min-width: 0; }
+.mail-contact-item .iconbtn { flex: none; color: var(--accent); }
+.mail-contact-item .iconbtn:disabled { color: var(--text-dim); }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-02 Choose recipients from Contacts while composing mail and look up distribution list members where Exchange Web Services is available.
+
 - 2027-01-02 Browse the week in Meetings, review auto-recording conflicts and open recordings and transcripts from an event.
 
 - 2027-01-02 Accept invitations without notifying the organizer by default and remove confirmed cancelled meetings from Exchange Mail.

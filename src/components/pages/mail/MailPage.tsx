@@ -253,12 +253,12 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
   );
   return (
     <Page title={t("ui.page.mail")} bar={bar} sheet={connected && (
-      mail.contacts.open ? <MailContactsSheet mail={mail} /> :
+      mail.contacts.open && !mail.contacts.picker ? <MailContactsSheet mail={mail} /> :
         mail.folderEditor.open ? <MailFoldersSheet folders={mail.folderEditor} /> :
         <MailSettingsSheet settings={mail.settings} periods={periods} />
     )}>
       {connected && <MailMeetingDialog planner={mail.planner} />}
-      {connected && <MailCompose compose={compose} assistant={mail.assistant} />}
+      {connected && <MailCompose mail={mail} compose={compose} assistant={mail.assistant} />}
       <div className="mail-notices">
         {connected && mail.folderEditor.notice && <NoticeBar icon={<CircleCheck size={16} />}
           text={mail.folderEditor.notice} onDismiss={mail.folderEditor.dismiss} dismissLabel={t("ui.common.close")} />}

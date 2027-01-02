@@ -4,19 +4,22 @@ import type { useMailCompose } from "../../../hooks/pages/useMailCompose";
 import { fields } from "../../../lib/pages/mailCompose";
 import { attachmentSize } from "../../../lib/pages/mail";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { Eye, FilePen, Plus, Send, X } from "../../icons";
+import { Users, Eye, FilePen, Plus, Send, X } from "../../icons";
 import { Modal } from "../../ui/Modal";
 import { AssistantResult, type Assistant } from "./MailAssistant";
 import { MailHtml } from "./MailHtml";
 import { MailBodyEditor } from "./MailBodyEditor";
+import type { useMail } from "../../../hooks/pages/useMail";
+import { MailContactsSheet } from "./MailContactsSheet";
 import { Recipients } from "./Recipients";
 import "./MailCompose.css";
 
-export function MailCompose({ compose, assistant }: { compose: ReturnType<typeof useMailCompose>; assistant: Assistant }) {
+export function MailCompose({ mail, compose, assistant }: { mail: ReturnType<typeof useMail>; compose: ReturnType<typeof useMailCompose>; assistant: Assistant }) {
   const t = useT();
   const files = useRef<HTMLInputElement>(null);
   const { draft, review, busy, update, directory } = compose;
   if (!draft) return null;
+  if (mail.contacts.picker && compose.open) return <MailContactsSheet mail={mail} />;
   if (compose.replacing) return <Modal open title={t("ui.mail.draftConflict")} onClose={compose.cancelReplacement}
     footer={<>
       <button type="button" className="btn btn-ghost" onClick={compose.replace}>{t("ui.mail.replaceDraft")}</button>
@@ -44,7 +47,7 @@ export function MailCompose({ compose, assistant }: { compose: ReturnType<typeof
       {draft.mode === "forward" && <p>{t("ui.mail.forwardNote")}</p>}
       {fields.map((key) => <div className="mail-field" key={key}
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) directory.focus(undefined); }}>
-        <Recipients field={key} people={draft.people[key]} review={review}
+        <Recipients contact={review ? undefined : (p) => mail.contacts.pick(key, p)} field={key} people={draft.people[key]} review={review}
           remove={review ? undefined : (p) => update({ people: { ...draft.people, [key]: draft.people[key].filter((person) => person !== p) } })} />
         {!review && <div className="mail-address">
           <input value={draft.input[key]} aria-label={t(`ui.mail.${key}`)} placeholder={draft.people[key].length ? t("ui.mail.addMore") : t(`ui.mail.${key}`) + " · " + t("ui.mail.nameOrAddress")}
@@ -57,6 +60,10 @@ export function MailCompose({ compose, assistant }: { compose: ReturnType<typeof
               }
             }}
             onChange={(e) => update({ input: { ...draft.input, [key]: e.target.value } })} />
+          <button type="button" className="iconbtn" onClick={() => mail.contacts.pick(key)}
+            title={t("ui.mail.contacts")} aria-label={t("ui.mail.pick", { field: t(`ui.mail.${key}`) })}>
+            <Users size={15} />
+          </button>
           <button type="button" className="iconbtn" disabled={!draft.input[key].trim()} onClick={() => compose.add(key)}
             aria-label={t("ui.mail.addPerson", { field: t(`ui.mail.${key}`) })}><Plus size={14} /></button>
         </div>}

@@ -535,6 +535,7 @@ pub fn run() {
             commands::pages::mail::mail_assist,
             commands::pages::mail::mail_inbox,
             commands::pages::mail::mail_search,
+            commands::pages::mail::mail_group_members,
             commands::pages::mail::mail_save_attachment,
             commands::pages::mail::mail_unread,
             commands::pages::mail::mail_settings,

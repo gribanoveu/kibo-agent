@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { FolderEdit, Invitation, InboxSnapshot, LocalDraft, MailRequest, MailSettings } from "../lib/pages/mail";
 
 const defaults: MailSettings = { modelAccess: false, modelAllFolders: false, offline: false, background: false, notifications: false, readMode: "manual", period: "week", signature: "" };
@@ -62,6 +62,10 @@ const snapshot: InboxSnapshot = {
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: async (name: string, args: { request: MailRequest; settings: MailSettings }) => {
+    if (name === "mail_group_members") {
+      if ((args as unknown as { address: string }).address !== "alex@org.com") throw new Error("404");
+      return [{ name: "Group member", address: "member@org.com" }];
+    }
     if (name === "features_list") return [{ id: "board", on: true }, { id: "mail", on: true, toolsOn: true }];
     if (name === "board_change") { tasks.push(args); return []; }
     if (name === "mail_assist") {
@@ -569,6 +573,47 @@ test("the contact sheet enriches only an exact address and starts a separate mes
   fireEvent.click(screen.getByText("Send"));
   await screen.findByText("Message sent");
   expect(submissions[0]).toMatchObject({ to: ["ivan@org.com"], cc: [], bcc: [], source: null });
+});
+
+test("the address book adds multiple contacts and group members to Cc without replacing the draft", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("New message"));
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Draft body" } });
+  fireEvent.click(screen.getByLabelText("Contacts · Cc"));
+  const picker = within(screen.getByRole("dialog", { name: "Contacts · Cc" }));
+  fireEvent.click(picker.getByLabelText("Add ann@org.com"));
+  fireEvent.click(picker.getByText("Alex"));
+  const members = picker.getByText("Distribution list members").closest("button")!;
+  await waitFor(() => expect(members.disabled).toBe(false));
+  fireEvent.click(members);
+  fireEvent.click(await picker.findByLabelText("Add member@org.com"));
+  fireEvent.click(picker.getByText("Done"));
+  const cc = within(screen.getByRole("group", { name: "Cc" }));
+  expect(cc.getByText("Ann")).toBeTruthy();
+  expect(cc.getByText("Group member")).toBeTruthy();
+  expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("Draft body");
+  fireEvent.click(screen.getByLabelText("Contacts · Bcc"));
+  expect(screen.queryByLabelText("Add ann@org.com")).toBeNull();
+  fireEvent.click(screen.getByText("Done"));
+});
+
+test("a missing EWS endpoint leaves the group address usable", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByLabelText("New message"));
+  fireEvent.click(screen.getByLabelText("Contacts · To"));
+  const picker = within(screen.getByRole("dialog", { name: "Contacts · To" }));
+  fireEvent.click(picker.getByText("Ann"));
+  const members = picker.getByText("Distribution list members").closest("button")!;
+  await waitFor(() => expect(members.disabled).toBe(false));
+  fireEvent.click(members);
+  await picker.findByText(/Members unavailable/);
+  fireEvent.click(picker.getByLabelText("Add ann@org.com"));
+  fireEvent.click(picker.getByText("Done"));
+  expect(within(screen.getByRole("group", { name: "To" })).getByText("Ann")).toBeTruthy();
 });
 
 test("directory contacts can be starred and reopened without storing profile details", async () => {

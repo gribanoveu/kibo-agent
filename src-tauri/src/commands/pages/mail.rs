@@ -225,3 +225,20 @@ pub async fn mail_create_meeting(
     })
     .await
 }
+
+#[tauri::command]
+pub async fn mail_group_members(
+    calendar: State<'_, Arc<Calendar>>,
+    session: String,
+    address: String,
+) -> Result<Vec<crate::domain::pages::mail::search::Contact>, UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || {
+        let request = crate::domain::pages::mail::search::Search::group(session, address)?;
+        calendar.search_mail(
+            features::enabled().is_on(Feature::Mail),
+            request,
+            crate::infra::exchange::groups::expand,
+        ).map(|hits| hits.contacts)
+    }).await
+}

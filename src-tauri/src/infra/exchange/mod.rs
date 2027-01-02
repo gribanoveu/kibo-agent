@@ -8,6 +8,7 @@ pub mod attachment;
 mod items;
 mod mail;
 pub mod search;
+pub mod groups;
 mod policy;
 mod store;
 mod timezone;

@@ -45,6 +45,12 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
     return () => { active = false; };
   }, [previewBody]);
 
+  const chosen = new Set(draft ? fields.flatMap((f) => draft.people[f].map((p) => p.address.toLowerCase())) : []);
+  function pick(key: Field, { name, address }: Person) {
+    if (!draft || busy || review || chosen.has(address.toLowerCase())) return;
+    update({ people: { ...draft.people, [key]: [...draft.people[key], { name, address }] } });
+  }
+
   function choose(key: Field, { name, address }: Person) {
     if (!draft || directory.field !== key) return;
     update({ people: { ...draft.people, [key]: [...draft.people[key], { name, address }] },
@@ -264,7 +270,7 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
       discard();
       replacement();
     },
-    preview, waitingPreview, restored, restoreFailed, autosave: autosave.status, resume, saveDraft, savedDraft, canSave, directory, choose, draft, begin, busy, error, open, review, uncertain, sent, update, add, check, send, discard,
+    chosen, pick, preview, waitingPreview, restored, restoreFailed, autosave: autosave.status, resume, saveDraft, savedDraft, canSave, directory, choose, draft, begin, busy, error, open, review, uncertain, sent, update, add, check, send, discard,
     hide: () => {
       if (!locked.current) {
         // An untouched form (including the automatic signature) has no local edits.
