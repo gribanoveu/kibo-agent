@@ -1138,7 +1138,17 @@ describe("a review while it runs", () => {
     expect(screen.getByText(/Running bun test/)).toBeTruthy();
   });
 
-  test("a failed one wears the amber badge and unfolds to the reason", () => {
+  test("the helper status follows the interface language", () => {
+    applyLanguage("russian");
+    try {
+      panel(state([running]));
+      expect(screen.getByText("выполняется")).toBeTruthy();
+    } finally {
+      act(() => applyLanguage("auto", "en-US"));
+    }
+  });
+
+  test("a failed helper unfolds to its reason", () => {
     const failed = { ...running, status: "failed", error: "review: stopped before it answered" } as Block;
     panel(state([failed]));
     expect(document.querySelector(".subagent-card.failed")).toBeTruthy();

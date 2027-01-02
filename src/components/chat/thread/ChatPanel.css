@@ -259,7 +259,7 @@
 
 /* A helper run — a review, an explore — as a card like the background process
    above: what it was asked, what it is doing now, how it stands in the
-   badge's colour — accent while it runs, green settled, amber failed. A click
+   badge's colour — accent while it runs, green settled, muted failed. A click
    unfolds what it has done so far; its run in the Agents tab is a link away. */
 .subagent-card {
   --state: var(--text-faint);
@@ -275,7 +275,7 @@
   --state: var(--green);
 }
 .subagent-card.failed {
-  --state: var(--amber);
+  --state: var(--text-dim);
 }
 .subagent-row {
   display: flex;

@@ -500,8 +500,8 @@ function SubagentCard({
           </span>
         </span>
         <span className="subagent-state">
-          {running && <Loader2 className="tool-run-spin" size={11} aria-hidden />}
-          {block.status}
+          {block.status === "done" && <CircleCheck size={12} aria-hidden />}
+          {t(`ui.agent.${block.status}`)}
         </span>
         <ChevronRight className="subagent-chev" size={13} aria-hidden />
       </button>

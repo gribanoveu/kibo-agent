@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { ChatActivity } from "../types";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ProjectRail } from "../components/window/ProjectRail";
 
@@ -149,4 +150,35 @@ test("a worktree carries the worktree icon and is removable from its menu", () =
   fireEvent.click(screen.getByTitle("Actions for project fix-login"));
   fireEvent.click(screen.getByRole("menuitem", { name: /Delete worktree/ }));
   expect(calls).toEqual(["remove " + worktree.path]);
+});
+
+test("the signal opens its chat even in the current project, then falls back to history", () => {
+  const calls: string[] = [];
+  const view = (activeChat: string, activity: Record<string, ChatActivity>) => (
+    <ProjectRail projects={projects} activeFolder="/app/kibo-agent" activeChat={activeChat} activity={activity}
+      onSelect={(id) => calls.push(id)} onNew={() => {}} onHistory={() => calls.push("history")} onAdd={() => {}} />
+  );
+  const { rerender } = render(view("a", { a: "running", b: "awaitingApproval" }));
+  const tile = screen.getByRole("button", { name: "/app/kibo-agent" });
+  fireEvent.click(tile);
+  rerender(view("b", { a: "failed", b: "awaitingApproval" }));
+  fireEvent.click(tile);
+  rerender(view("b", { a: "failed", b: "running" }));
+  expect(tile.getAttribute("aria-description")).toBe("Failed in background");
+  fireEvent.click(tile);
+  rerender(view("a", { b: "running" }));
+  expect(tile.querySelector(".project-signal.running")).toBeTruthy();
+  fireEvent.click(tile);
+  expect(calls).toEqual(["b", "history", "a", "b"]);
+});
+
+test("folderless signals prefer running work to finished replies and skip archived chats", () => {
+  const selected: string[] = [];
+  render(<ProjectRail projects={[]} activeFolder={null} activeChat={null}
+    activity={{ a: "finished", b: "running", c: "failed" }}
+    folderless={{ chats: [chat("a"), chat("b"), chat("c", true)], active: false }}
+    onSelectFolderless={(id) => selected.push(id)}
+    onSelect={() => {}} onNew={() => {}} onHistory={() => {}} onAdd={() => {}} />);
+  fireEvent.click(screen.getByLabelText("Turn running"));
+  expect(selected).toEqual(["b"]);
 });

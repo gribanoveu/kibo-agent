@@ -1,6 +1,7 @@
 import { usePages } from "../hooks/pages/usePages";
 import { pagesShown } from "../components/pages";
 import { beforeEach, expect, test } from "bun:test";
+import type { ChatActivity } from "../types";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ChatSwitcher } from "../components/chat/ChatSwitcher";
 import type { ChatSummary } from "../lib/chat/savedChats";
@@ -23,7 +24,7 @@ beforeEach(() => {
 
 test("a tab shows the chat, or what its turn is doing, before its title; the close stays beside it", () => {
   localStorage.setItem(key, JSON.stringify(["1", "2", "3", "4"]));
-  const withActivity = (activity: Record<string, "running" | "awaitingApproval" | "finished">) => (
+  const withActivity = (activity: Record<string, ChatActivity>) => (
     <ChatSwitcher mode="agent" column={column} activity={activity} chats={chats} activeChat="1"
       onSelect={() => {}} onNew={() => {}} />
   );
@@ -38,6 +39,9 @@ test("a tab shows the chat, or what its turn is doing, before its title; the clo
   expect(select("Chat 2").querySelector(".chat-tab-icon [aria-label='Turn running']")).toBeTruthy();
   expect(select("Chat 3").querySelector(".chat-tab-icon [aria-label='Approval needed']")).toBeTruthy();
   expect(select("Chat 4").querySelector(".chat-tab-icon [aria-label='Finished in background']")).toBeTruthy();
+  rerender(withActivity({ "2": "failed", "3": "running" }));
+  expect(select("Chat 2").querySelector("[aria-label='Failed in background']")).toBeTruthy();
+  expect(screen.queryByLabelText("Approval needed")).toBeNull();
   expect(screen.getByTitle("Close tab Chat 2").className).toBe("chat-tab-close");
 });
 

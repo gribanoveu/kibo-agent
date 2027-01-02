@@ -303,33 +303,12 @@
   flex: 1;
   min-width: 0;
 }
-.chat .chat-activity {
-  color: var(--text-faint);
-}
 /* The pin is a filing mark like the archive icon, standing at the row's
    right edge — the title flexes, the pin stays put. */
 .chat .chat-pin {
   margin-left: auto;
   color: var(--text-faint);
 }
-.chat .chat-activity-running {
-  color: var(--accent);
-  animation: chat-activity-spin 0.9s linear infinite;
-}
-.chat .chat-activity-awaiting {
-  color: var(--accent);
-}
-@keyframes chat-activity-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .chat .chat-activity-running {
-    animation: none;
-  }
-}
-
 /* The filter at the field's right end: it narrows the same list the typing
    does, and takes the field's height rather than its own padding. */
 .sidebar-search .chip {

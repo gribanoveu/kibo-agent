@@ -1,0 +1,22 @@
+.chat-activity.running {
+  color: var(--accent);
+}
+.chat-activity.awaitingApproval {
+  color: var(--amber);
+}
+.chat-activity.failed {
+  color: var(--red);
+}
+.chat-activity.finished {
+  color: var(--green);
+}
+
+/* Only the tab moves. The same chat can appear in the sidebar and project list. */
+@media (prefers-reduced-motion: no-preference) {
+  .chat-tab-icon .chat-activity.running {
+    animation: chat-activity-spin 1.2s linear infinite;
+  }
+}
+@keyframes chat-activity-spin {
+  to { transform: rotate(360deg); }
+}

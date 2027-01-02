@@ -22,10 +22,13 @@
   border-radius: var(--radius-sm);
 }
 .agent-run.running {
+  --state: var(--accent);
+}
+.agent-run.done {
   --state: var(--green);
 }
 .agent-run.failed {
-  --state: var(--amber);
+  --state: var(--text-dim);
 }
 .agent-head {
   display: flex;
@@ -60,9 +63,6 @@
   height: 7px;
   border-radius: 50%;
   background: var(--state);
-}
-.agent-run.running .agent-dot {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent);
 }
 .agent-title {
   flex: 1;

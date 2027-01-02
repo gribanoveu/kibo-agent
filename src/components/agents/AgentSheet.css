@@ -7,10 +7,13 @@
   gap: 10px;
 }
 .agent-detail.running {
+  --state: var(--accent);
+}
+.agent-detail.done {
   --state: var(--green);
 }
 .agent-detail.failed {
-  --state: var(--amber);
+  --state: var(--text-dim);
 }
 /* The brief, folded: the prompt as written, which can be a whole review's diff. */
 .agent-brief > summary {
@@ -111,10 +114,10 @@
 }
 /* The one under way. */
 .agent-steps li.now b {
-  color: var(--green);
+  color: var(--accent);
 }
 .agent-reason {
-  color: var(--amber);
+  color: var(--text-dim);
   font-size: var(--fs-sm);
 }
 .agent-answer {

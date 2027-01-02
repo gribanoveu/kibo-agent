@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { CircleCheck, Loader2, MessageCircleQuestion, MessageSquare, X } from "../icons";
+import { ChatActivityIcon } from "./ChatActivityIcon";
+import { MessageSquare, X } from "../icons";
 import type { usePages } from "../../hooks/pages/usePages";
 import { useStoredState } from "../../hooks/ui/useStoredState";
 import { t, useT } from "../../lib/ui/i18n";
@@ -27,21 +28,6 @@ type Props = {
       may go, the record stays. The hook keeps what is in flight. */
   onDrop?: (id: string) => void;
 };
-
-/** The chat's own sign, or what its turn is doing, at the tab's left: the
-    right edge belongs to the close button. */
-function ChatIcon({ status }: { status?: ChatActivity }) {
-  switch (status) {
-    case "running":
-      return <Loader2 className="chat-tab-running" size={14} aria-label={t("ui.shell.turn_running")} />;
-    case "awaitingApproval":
-      return <MessageCircleQuestion className="chat-tab-awaiting" size={14} aria-label={t("ui.shell.approval_needed")} />;
-    case "finished":
-      return <CircleCheck size={14} aria-label={t("ui.shell.finished_background")} />;
-    default:
-      return <MessageSquare size={14} aria-hidden />;
-  }
-}
 
 // The sidebar, viewer and docks can all resize independently. Fit the strip
 // inside both the actual chat column and the title bar's free space.
@@ -224,7 +210,7 @@ export function ChatSwitcher({ pageTabs, mode, chats, column, activeChat, activi
                 <button type="button" className="chat-tab-select" title={title} aria-pressed={current}
                   onClick={() => id === active ? pageTabs?.leavePage() : onSelect(id)}>
                   <span className="chat-tab-icon">
-                    <ChatIcon status={activity[id]} />
+                    {activity[id] ? <ChatActivityIcon status={activity[id]} /> : <MessageSquare size={14} aria-hidden />}
                   </span>
                   <span>{title}</span>
                 </button>

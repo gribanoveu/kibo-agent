@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-02 Project, tab and chat indicators now distinguish approval requests, background failures, running work and completed replies. Select a project to open the chat behind its indicator.
+
 - 2027-01-02 Chat shows unsuccessful attempts and line counts in muted colours and highlights the reason when an error stops the turn.
 
 - 2027-01-02 Long agent replies now group earlier comments and tool calls under an expandable work history, keeping the latest message in view.

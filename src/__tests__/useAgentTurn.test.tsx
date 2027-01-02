@@ -2179,6 +2179,41 @@ describe("the queue", () => {
 });
 
 describe("parallel sessions", () => {
+  test("a background failure stays distinct from a successful finish until its chat opens", async () => {
+    let fail: (reason: string) => void = () => {};
+    results.chat_start = () => new Promise((_, reject) => (fail = reject));
+    results.chat_load = { record: { id: "b", title: "B", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
+    const { result } = renderHook(() => useAgentTurn());
+    act(() => void result.current.send("fix it"));
+    const start = () => calls.find((call) => call.command === "chat_start");
+    await waitFor(() => expect(start()?.args.chatId).toBeTruthy());
+    const id = start()!.args.chatId as string;
+    await act(async () => { await result.current.open("b"); });
+    await act(async () => fail("provider unavailable"));
+    await waitFor(() => expect(result.current.chatActivity[id]).toBe("failed"));
+    expect(result.current.chatActivity.b).toBeUndefined();
+    await act(async () => { await result.current.open(id); });
+    expect(result.current.chatActivity[id]).toBeUndefined();
+    expect(result.current.turn.blocks.some((b) => b.kind === "notice" && b.code === "ui.chat.turn_failed")).toBe(true);
+  });
+
+  test("a cancelled background turn leaves no success mark", async () => {
+    let cancel: () => void = () => {};
+    results.chat_start = (args: Record<string, unknown>) => new Promise((resolve) => {
+      cancel = () => resolve({ ...done("")(args), status: "cancelled" });
+    });
+    results.chat_load = { record: { id: "b", title: "B", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
+    const { result } = renderHook(() => useAgentTurn());
+    let sent = Promise.resolve();
+    act(() => { sent = result.current.send("fix it"); });
+    await waitFor(() => expect(result.current.chatId).toBeTruthy());
+    const id = result.current.chatId!;
+    await act(async () => { await result.current.open("b"); });
+    expect(result.current.chatActivity[id]).toBe("running");
+    await act(async () => { cancel(); await sent; });
+    expect(result.current.chatActivity[id]).toBeUndefined();
+  });
+
   test("two chats run, receive events and save their full transcripts independently", async () => {
     results.chat_load = { record: { id: "b", title: "B", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
     const argsByChat = new Map<string, Record<string, unknown>>();
