@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-02 View the week by hour in Meetings, with overlapping events side by side and scheduled recordings marked.
+
 - 2027-01-02 Choose recipients from Contacts while composing mail and look up distribution list members where Exchange Web Services is available.
 
 - 2027-01-02 Browse the week in Meetings, review auto-recording conflicts and open recordings and transcripts from an event.

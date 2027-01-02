@@ -10,7 +10,7 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.meeting-week-nav .btn {
+.meeting-week-nav .iconbtn + .btn {
   margin-left: auto;
 }
 .meeting-week-days {

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { MeetingGrid } from "./MeetingGrid";
 import { useMeetingAgenda } from "../../../hooks/pages/meetings/useMeetingAgenda";
 import type { MeetingInfo, RecordingInfo } from "../../../lib/pages/meetings/meeting";
 import { locale, useT } from "../../../lib/ui/i18n";
@@ -19,6 +21,7 @@ export function MeetingWeek({ selection, onSelect, list, recordings, onOpen, onL
   onClose: () => void;
 }) {
   const t = useT();
+  const [grid, setGrid] = useState(false);
   const agenda = useMeetingAgenda(selection.date, 0, list, recordings, true);
   const { days, previous, next } = agenda.week;
   const weekday = new Intl.DateTimeFormat(locale(), { weekday: "short" });
@@ -38,27 +41,32 @@ export function MeetingWeek({ selection, onSelect, list, recordings, onOpen, onL
             disabled={!next.allowed} onClick={() => onSelect({ date: next.key })}>
             <ChevronRight size={16} />
           </button>
+          <button type="button" className="btn btn-ghost" onClick={() => setGrid(!grid)}>
+            {t(grid ? "ui.calendar.list" : "ui.calendar.grid")}
+          </button>
           <button type="button" className="btn btn-ghost" onClick={() => onSelect({ date: agenda.todayKey })}>
             {t("ui.meet.today")}
           </button>
         </div>
-        <div className="meeting-week-days" role="group" aria-label={t("ui.calendar.week")}>
-          {days.map(({ day, key, allowed }) => {
-            const count = agenda.days?.get(key)?.events.length;
-            return (
-              <button type="button" key={key} disabled={!allowed} aria-pressed={key === selection.date}
-                aria-current={key === agenda.todayKey ? "date" : undefined}
-                aria-label={range.format(day) + (count ? ", " + t("ui.calendar.marked") : "")}
-                onClick={() => onSelect({ date: key })}>
-                {weekday.format(day)}
-                <strong>{day.getDate()}</strong>
-                <span>{count || ""}</span>
-              </button>
-            );
-          })}
-        </div>
-        <MeetingAgenda agenda={agenda} focusId={selection.id} onWeek={onSelect}
-          onOpen={onOpen} onListen={onListen} onOpenCalendar={onOpenCalendar} />
+        {grid ? <MeetingGrid agenda={agenda} onSelect={(next) => { setGrid(false); onSelect(next); }} /> : <>
+          <div className="meeting-week-days" role="group" aria-label={t("ui.calendar.week")}>
+            {days.map(({ day, key, allowed }) => {
+              const count = agenda.days?.get(key)?.events.length;
+              return (
+                <button type="button" key={key} disabled={!allowed} aria-pressed={key === selection.date}
+                  aria-current={key === agenda.todayKey ? "date" : undefined}
+                  aria-label={range.format(day) + (count ? ", " + t("ui.calendar.marked") : "")}
+                  onClick={() => onSelect({ date: key })}>
+                  {weekday.format(day)}
+                  <strong>{day.getDate()}</strong>
+                  <span>{count || ""}</span>
+                </button>
+              );
+            })}
+          </div>
+          <MeetingAgenda agenda={agenda} focusId={selection.id} onWeek={onSelect}
+            onOpen={onOpen} onListen={onListen} onOpenCalendar={onOpenCalendar} />
+        </>}
       </div>
     </PageSheet>
   );

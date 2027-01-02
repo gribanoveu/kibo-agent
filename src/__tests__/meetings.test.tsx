@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { withoutTopics, monthDays, type Meeting, type MeetingEvent } from "../lib/pages/meetings/meeting";
-import { calendarWeek } from "../lib/pages/meetings/calendar";
+import { weekBlocks } from "../lib/pages/meetings/weekLayout";
+import { calendarWeek, type CalendarEvent } from "../lib/pages/meetings/calendar";
 import { localDay } from "../lib/pages/board/board";
 
 // The Meetings page (docs/36): a recording in, its notes and transcript out.
@@ -257,6 +258,17 @@ beforeEach(() => {
     { id: "coreaudio:usb", name: "USB Headset" },
   ];
   access = { microphone: "granted", call: "granted" };
+});
+
+test("the hourly layout clips overnight events and releases lanes at adjacent boundaries", () => {
+  const day = new Date(2027, 0, 4);
+  const event = (start: number, end: number) => ({
+    start: new Date(day).setHours(start), end: new Date(day).setHours(end),
+  } as CalendarEvent);
+  const blocks = weekBlocks(day, [event(-1, 2), event(1, 3), event(3, 5), event(23, 25)]);
+  expect(blocks.map((b) => [b.column, b.columns])).toEqual([[0, 2], [1, 2], [0, 1], [0, 1]]);
+  expect(blocks[0].start).toBe(0);
+  expect(blocks[3].end).toBe(1440);
 });
 
 test("the week crosses New Year and clips navigation to the calendar window", () => {
@@ -1178,6 +1190,9 @@ describe("the meetings page", () => {
     fireEvent.click(await screen.findByText("Workshop 0"));
     const sheet = within(await screen.findByRole("complementary", { name: "Meeting schedule" }));
     await sheet.findByText("Workshop 0");
+    expect(sheet.queryByText("Workshop 1")).toBeNull();
+    fireEvent.click(sheet.getByText("Hourly grid"));
+    fireEvent.click(sheet.getByText("Workshop 0"));
     expect(sheet.queryByText("Workshop 1")).toBeNull();
     expect(sheet.getByText("Auto-recording scheduled")).toBeTruthy();
     expect(sheet.getByText(/Overlaps another/)).toBeTruthy();
