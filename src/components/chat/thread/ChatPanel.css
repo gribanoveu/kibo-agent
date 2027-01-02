@@ -55,6 +55,21 @@
   margin: 2px 0;
 }
 
+.notice.turn-failed {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--red);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.notice.turn-failed > svg {
+  flex: none;
+  margin-top: 0.1em;
+}
+
 /* Older history being folded into a summary: a card as wide as the thread,
    the accent while it runs, amber if it gave up. */
 .compaction-card {
@@ -244,7 +259,7 @@
 
 /* A helper run — a review, an explore — as a card like the background process
    above: what it was asked, what it is doing now, how it stands in the
-   badge's colour — accent while it runs, green settled, amber failed. A click
+   badge's colour — accent while it runs, green settled, muted failed. A click
    unfolds what it has done so far; its run in the Agents tab is a link away. */
 .subagent-card {
   --state: var(--text-faint);
@@ -260,7 +275,7 @@
   --state: var(--green);
 }
 .subagent-card.failed {
-  --state: var(--amber);
+  --state: var(--text-dim);
 }
 .subagent-row {
   display: flex;
@@ -562,6 +577,7 @@ button.turn-processes:hover {
 .tool-run {
   margin: 4px 0 14px;
 }
+.work-summary,
 .tool-run > summary {
   display: flex;
   align-items: center;
@@ -575,6 +591,25 @@ button.turn-processes:hover {
 .tool-run > summary::-webkit-details-marker {
   display: none;
 }
+.work-summary {
+  max-width: 100%;
+  margin: 4px 0 14px;
+  background: transparent;
+  border: none;
+  text-align: left;
+}
+.work-summary,
+.tool-run > summary:has(.tool-run-failed) {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+.work-summary[aria-expanded="true"] .chev {
+  transform: rotate(90deg);
+}
+.work-history > .msg:has(+ .tool-run) {
+  color: var(--text-dim);
+}
+.work-summary:hover,
 .tool-run > summary:hover {
   color: var(--text-dim);
 }
@@ -646,8 +681,8 @@ button.turn-processes:hover {
   }
 }
 .tool-run-failed {
-  flex: none;
-  color: var(--red);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
 }
 .tool-run .chev {
   flex: none;
@@ -762,12 +797,14 @@ button.turn-processes:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* A diff stat in the row: added green, removed muted. */
+/* Keep the editor's diff colours separate from the counts in the thread. */
+.tool-run-stat .add,
 .tool .meta .add {
-  color: var(--green);
+  color: color-mix(in srgb, var(--green) 45%, var(--text-dim));
 }
+.tool-run-stat .del,
 .tool .meta .del {
-  color: var(--text-faint);
+  color: color-mix(in srgb, var(--red) 45%, var(--text-dim));
 }
 /* The opened run as Claude Code Desktop draws it: a bordered group, its rows
    separated, the verb quiet and the target read first. The folded summary
@@ -790,13 +827,10 @@ button.turn-processes:hover {
   color: var(--text-dim);
   font-weight: 400;
 }
-.tool-run .tool-item.failed .tool .name {
-  color: var(--red);
-}
-.tool-run .tool-item:not(.failed) .tool .arg {
+.tool-run .tool .arg {
   color: var(--text);
 }
-.tool-run .tool-item:not(.failed) .tool .arg.as-note {
+.tool-run .tool .arg.as-note {
   color: var(--text-dim);
 }
 /* An explore row, unfolded: its run in the Agents tab, above its answer. */
@@ -1054,12 +1088,6 @@ button.turn-processes:hover {
 .msg + .reasoning,
 .turn > .reasoning {
   margin: 4px 0;
-}
-
-/* A call that failed: still readable, and not pretending to have worked. */
-.tool-item.failed .name,
-.tool-item.failed .arg {
-  color: var(--red);
 }
 
 /* The diff a write would make, shown before it is approved. Same vocabulary as

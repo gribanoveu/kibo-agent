@@ -5,7 +5,6 @@ import {
   Archive,
   ArchiveRestore,
   ChevronRight,
-  CircleCheck,
   CodeXml,
   FolderInput,
   GitBranch,
@@ -15,8 +14,6 @@ import {
   Keyboard,
   Layers,
   LayoutList,
-  Loader2,
-  MessageCircleQuestion,
   MessageSquare,
   MessagesSquare,
   Moon,
@@ -46,6 +43,7 @@ import { errorText, language, t, useT, type MessageKey } from "../../lib/ui/i18n
 import type { ChatGroup, ChatSummary } from "../../lib/chat/savedChats";
 import type { AvailableUpdate, UpdateState } from "../../lib/window/updates";
 import { announcementFor, announcementLines, progressFraction, sizeLabel } from "../../lib/window/updateView";
+import { ChatActivityIcon } from "../chat/ChatActivityIcon";
 import { APP_MODES, type AppMode, type ChatActivity } from "../../types";
 import type { Scheme } from "../../hooks/settings/useTheme";
 import "./Sidebar.css";
@@ -349,12 +347,8 @@ export function Sidebar({
         onClick={() => { onHistory(false); onSelectChat(chat.id, scope); }}
         title={chat.archived ? t("ui.shell.archived_chat") : chat.branchedFrom ? t("ui.shell.branch_of") : undefined}
       >
-        {chatActivity[chat.id] === "running" ? (
-          <Loader2 className="chat-activity chat-activity-running" size={14} aria-label={t("ui.shell.turn_running")} />
-        ) : chatActivity[chat.id] === "awaitingApproval" ? (
-          <MessageCircleQuestion className="chat-activity chat-activity-awaiting" size={14} aria-label={t("ui.shell.approval_needed")} />
-        ) : chatActivity[chat.id] === "finished" ? (
-          <CircleCheck className="chat-activity" size={14} aria-label={t("ui.shell.finished_background")} />
+        {chatActivity[chat.id] ? (
+          <ChatActivityIcon status={chatActivity[chat.id]} />
         ) : chat.archived ? (
           <Archive size={14} />
         ) : chat.branchedFrom ? (

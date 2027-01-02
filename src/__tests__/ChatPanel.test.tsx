@@ -1138,7 +1138,17 @@ describe("a review while it runs", () => {
     expect(screen.getByText(/Running bun test/)).toBeTruthy();
   });
 
-  test("a failed one wears the amber badge and unfolds to the reason", () => {
+  test("the helper status follows the interface language", () => {
+    applyLanguage("russian");
+    try {
+      panel(state([running]));
+      expect(screen.getByText("выполняется")).toBeTruthy();
+    } finally {
+      act(() => applyLanguage("auto", "en-US"));
+    }
+  });
+
+  test("a failed helper unfolds to its reason", () => {
     const failed = { ...running, status: "failed", error: "review: stopped before it answered" } as Block;
     panel(state([failed]));
     expect(document.querySelector(".subagent-card.failed")).toBeTruthy();
@@ -1716,5 +1726,137 @@ describe("the turn under way is the thread's tail", () => {
     expect(screen.getByText("first answer")).toBe(kept);
     expect(inTail(kept)).toBe(false);
     expect(inTail(screen.getByText("second question"))).toBe(true);
+  });
+});
+
+describe("work history across agent comments", () => {
+  const message = (round: number): Block => ({ kind: "message", round, id: "m" + round, text: "step " + round });
+  const call = (round: number): Block => ({
+    kind: "tool", id: "c" + round, round, name: "editFile", arguments: '{"path":"a.rs"}',
+    status: "done", output: "", result: { diff: { linesAdded: 2, linesRemoved: 1, unifiedDiff: "@@ -1 +1 @@\n-a\n+b" } },
+  });
+  const pairs = [message(1), call(1), message(2), call(2)];
+  const live = (blocks: Block[]) => <ChatPanel turn={state(blocks, { status: "running" })} onDecide={() => {}} />;
+
+  test("a restored long answer builds only the summary and final message", () => {
+    const calls = Array.from({ length: 2000 }, (_, i) => call(i));
+    const { container } = panel(state([message(1), ...calls.slice(0, 1000), message(2), ...calls.slice(1000), message(3)]));
+    expect(container.querySelector(".work-summary")?.textContent).toContain("2000 calls");
+    expect(container.querySelector(".tool-run-stat")?.textContent).toBe("+4000 -2000");
+    expect(container.querySelector(".tool-run")).toBeNull();
+    expect(container.querySelectorAll(".msg")).toHaveLength(1);
+    expect(screen.getByText("step 3")).toBeTruthy();
+  });
+
+  test("folds on the next message and keeps a manual expansion through more calls", () => {
+    const { container, rerender } = render(live(pairs));
+    expect(container.querySelector(".work-summary")).toBeNull();
+    rerender(live([...pairs, message(3)]));
+    const summary = screen.getByRole("button", { name: /Work history/ });
+    expect(summary.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(summary);
+    const first = container.querySelector(".tool-run");
+    expect(first).toBeTruthy();
+    rerender(live([...pairs, message(3), call(3), message(4)]));
+    expect(summary.getAttribute("aria-expanded")).toBe("true");
+    expect(summary.textContent).toContain("3 calls");
+    expect(container.querySelector(".tool-run")).toBe(first);
+    expect([...container.querySelectorAll(".msg, .tool-run")].map((el) => el.className))
+      .toEqual(["msg", "tool-run", "msg", "tool-run", "msg", "tool-run", "msg"]);
+    fireEvent.click(summary);
+    expect(container.querySelectorAll(".msg")).toHaveLength(1);
+    expect(container.querySelector(".msg")?.textContent).toBe("step 4");
+  });
+
+  test("an approval or steering note separates the work on its two sides", async () => {
+    const approval: Block = { kind: "approval", id: "a1", round: 1, calls: [
+      { id: "w1", name: "writeFile", arguments: '{"path":"a.rs"}', requiresConfirmation: true },
+    ] };
+    const { container } = panel(state([
+      message(1), call(1), approval, message(2), call(2),
+      { kind: "steer", id: "s1", text: "change direction" }, message(3), call(3), message(4),
+    ]));
+    await settle();
+    expect(container.querySelector(".work-summary")).toBeNull();
+    expect(screen.getByText(/Approval required/)).toBeTruthy();
+    expect(screen.getByText("change direction")).toBeTruthy();
+  });
+
+  test("a single pair stays visible and a live call stays outside the history", () => {
+    const { container, rerender } = render(live([message(1), call(1), message(2)]));
+    expect(container.querySelector(".work-summary")).toBeNull();
+    rerender(live([...pairs, message(3), { kind: "tool", id: "c3", round: 3, name: "readFile",
+      arguments: '{"path":"a.rs"}', status: "running", output: "" }]));
+    expect(container.querySelector(".work-summary")?.textContent).toContain("2 calls");
+    expect(container.querySelector(".tool-run-step")?.textContent).toBe("Reading a.rs…");
+  });
+
+  test("expansion belongs to one chat even when block ids repeat", () => {
+    const chat = (chatId: string) => <ChatPanel chatId={chatId} turn={state([...pairs, message(3)])} onDecide={() => {}} />;
+    const { container, rerender } = render(chat("one"));
+    fireEvent.click(screen.getByRole("button", { name: /Work history/ }));
+    expect(container.querySelectorAll(".msg")).toHaveLength(3);
+    rerender(chat("two"));
+    expect(container.querySelectorAll(".msg")).toHaveLength(1);
+  });
+
+  test("cancellation leaves the last comment and trailing run visible", () => {
+    const { container } = panel(state([...pairs, message(3), call(3)], { status: "cancelled" }));
+    expect(container.querySelector(".work-summary")?.textContent).toContain("2 calls");
+    expect(screen.getByText("step 3")).toBeTruthy();
+    expect(container.querySelectorAll(".tool-run")).toHaveLength(1);
+  });
+
+  for (const reading of ["selection", "focus", "scrolled up", "open run"]) {
+    test("does not collapse while reading with " + reading, () => {
+      const { container, rerender } = render(live(pairs));
+      const first = container.querySelector(".tool-run > summary") as HTMLElement;
+      const selection = window.getSelection()!;
+      if (reading === "selection") selection.selectAllChildren(screen.getByText("step 1"));
+      if (reading === "focus") first.focus();
+      if (reading === "scrolled up") Object.defineProperty(container.querySelector(".thread"), "scrollHeight", { value: 900 });
+      if (reading === "open run") fireEvent.click(first);
+      try {
+        rerender(live([...pairs, message(3)]));
+        expect(container.querySelector(".tool-run > summary")).toBe(first);
+      } finally {
+        selection.removeAllRanges();
+      }
+    });
+  }
+});
+
+describe("unsuccessful calls and a failed turn", () => {
+  const attempt: Block = {
+    kind: "tool", id: "c1", round: 1, name: "runCommand", arguments: '{"command":"bun test"}',
+    status: "done", output: "", result: { exitCode: 1, stderr: "Expected 3, received 4" },
+  };
+  const retry: Block = { ...attempt, id: "c2", round: 2, result: { exitCode: 0 } };
+  const blocks: Block[] = [
+    { kind: "message", id: "m1", round: 1, text: "Check" }, attempt,
+    { kind: "message", id: "m2", round: 2, text: "Retry" }, retry,
+    { kind: "message", id: "m3", round: 3, text: "Done" },
+  ];
+
+  test("a later success keeps the first attempt and its output available", () => {
+    const { container } = panel(state(blocks, { status: "running" }));
+    const summary = screen.getByRole("button", { name: /Work history/ });
+    expect(summary.textContent).toContain("1 unsuccessful attempt");
+    expect(container.querySelector(".turn-failed")).toBeNull();
+    fireEvent.click(summary);
+    openRuns();
+    fireEvent.click(screen.getByText("exit 1"));
+    expect(screen.getByText("Expected 3, received 4")).toBeTruthy();
+    expect(screen.getByText("exit 0")).toBeTruthy();
+  });
+
+  test("only the coded turn failure highlights the reason outside closed history", () => {
+    const { container } = panel(state([...blocks,
+      { kind: "notice", id: "n1", text: "Stopped by user" },
+      { kind: "notice", id: "n2", text: "", code: "ui.chat.turn_failed", params: { reason: "provider unavailable" } },
+    ], { status: "done" }));
+    expect(container.querySelector(".work-summary")?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelectorAll(".turn-failed")).toHaveLength(1);
+    expect(container.querySelector(".turn-failed")?.textContent).toContain("provider unavailable");
   });
 });

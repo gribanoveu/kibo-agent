@@ -47,6 +47,7 @@ import {
   restoredTurn,
   type TurnState,
 } from "../../lib/chatTurnReducer";
+import { unseenOutcome, type UnseenOutcome } from "../../lib/chat/activity";
 import type { ChatActivity } from "../../types";
 import { errorText, isUiError } from "../../lib/ui/i18n";
 
@@ -109,7 +110,7 @@ type Session = {
   writes: Set<Promise<unknown>>;
   writeTail: Promise<unknown>;
   /** Finished while another chat was on screen; cleared when this one opens. */
-  finished: boolean;
+  unseen: UnseenOutcome;
   /**
    * The folder a new chat's first message was typed in, sent with its first
    * start and saves: the backend's active folder may already be the next one
@@ -186,7 +187,7 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   timer: null,
   writes: new Set(),
   writeTail: Promise.resolve(),
-  finished: false,
+  unseen: null,
   folder: null,
   folderless: false,
   chatModel: null,
@@ -332,10 +333,8 @@ export function useAgentTurn({
     (session: Session, update: (state: TurnState) => TurnState) => {
       const before = session.turn.status;
       session.turn = update(session.turn);
-      if (session.turn.status === "running" || session.turn.status === "awaitingApproval") session.finished = false;
-      const ended = before === "running" || before === "awaitingApproval";
-      if (ended && (session.turn.status === "done" || session.turn.status === "cancelled") && session !== active.current) {
-        session.finished = true;
+      if (before !== session.turn.status) {
+        session.unseen = unseenOutcome(before, session.turn, session !== active.current);
       }
       changed(session, before !== session.turn.status);
     },
@@ -756,7 +755,7 @@ export function useAgentTurn({
       }
       // Reopened before the fallback landed: its tab is back, the mark goes.
       session.dropping = false;
-      session.finished = false;
+      session.unseen = null;
       active.current = session;
       redraw();
     },
@@ -1254,7 +1253,7 @@ export function useAgentTurn({
     if (!session.chatId) continue;
     if (session.turn.status === "running" || session.turn.status === "awaitingApproval") {
       chatActivity[session.chatId] = session.turn.status;
-    } else if (session.finished) chatActivity[session.chatId] = "finished";
+    } else if (session.unseen) chatActivity[session.chatId] = session.unseen;
   }
 
   /** A pick made in this chat's chip: the chat speaks through it from the

@@ -45,7 +45,9 @@ import { ChatEmptyState } from "./ChatEmptyState";
 import { KiboPuff } from "./KiboPuff";
 import { FindingCard, ReviewReport } from "../cards/ReviewCard";
 import { findingOf, reviewOf } from "../../../lib/chat/finding";
-import { offerOf, offersOf, type Offer } from "../../../lib/chat/offer";
+import { nearThreadEnd } from "../../../hooks/ui/useFollowBottom";
+import { workHistory, type Run, type Work } from "../../../lib/chat/workHistory";
+import { offersOf, type Offer } from "../../../lib/chat/offer";
 import { OfferCards } from "../cards/OfferCards";
 import { presentedOf } from "../../../lib/pages/artifacts/prototype";
 import { PresentedCard, RestoredCard } from "../cards/PresentedCard";
@@ -55,7 +57,7 @@ import { CopyAction } from "../../ui/CopyAction";
 import { ImageThumbs } from "../cards/ImageThumbs";
 import { McpQuestionCard } from "../cards/McpQuestionCard";
 import { Markdown } from "../../ui/Markdown";
-import { describeActive, describeHelperStep, describeRun, describeTool, diffStatOf, type AgentFocus } from "../../../lib/chat/describeTool";
+import { describeActive, describeHelperStep, describeRun, describeTool, diffStatOf, unsuccessfulAttempt, type AgentFocus } from "../../../lib/chat/describeTool";
 import { highlight, splitLines, type Token } from "../../../lib/ui/highlight";
 import { type AgentInfo, type AgentTokens, agentSpeed, tokensLive, tokensSpent } from "../../../lib/agents/agents";
 import { compactTokens } from "../../../lib/usage";
@@ -245,8 +247,7 @@ function CompactionCard({ block }: { block: Extract<Block, { kind: "compaction" 
   );
 }
 
-/** A diff stat read as colour: added green, removed muted, and a zero
- * removed left unsaid — the row carries the fact, not the arithmetic. */
+/** Keep the signs visible and omit the deletion count when it is zero. */
 function metaStat(meta: string) {
   const stat = /^\+(\d+) -(\d+)$/.exec(meta);
   if (!stat) return meta;
@@ -499,8 +500,8 @@ function SubagentCard({
           </span>
         </span>
         <span className="subagent-state">
-          {running && <Loader2 className="tool-run-spin" size={11} aria-hidden />}
-          {block.status}
+          {block.status === "done" && <CircleCheck size={12} aria-hidden />}
+          {t(`ui.agent.${block.status}`)}
         </span>
         <ChevronRight className="subagent-chev" size={13} aria-hidden />
       </button>
@@ -900,35 +901,6 @@ function workedFooter(groups: Group[], index: number, turn: TurnState, extra?: R
 }
 
 type Tool = Extract<Block, { kind: "tool" }>;
-type Run = { kind: "run"; id: string; blocks: Block[] };
-
-/**
- * An agent's calls and thinking between two things it said, folded into one
- * line — the answer is what the reader came for, the work behind it is a click
- * away. Approvals stay out: they wait for an answer and must be seen. So do a
- * review's findings: they are what the work was for. An offer is drawn after
- * the answer, not here. Thinking with no calls to its name folds too: a line
- * of its own, like a run's.
- */
-function fold(blocks: Block[]): (Block | Run)[] {
-  const out: (Block | Run)[] = [];
-  for (const block of blocks) {
-    if (offerOf(block)) continue;
-    const last = out[out.length - 1];
-    // A helper — a review, an explore — stands alone, running, settled or
-    // failed: it is a run of its own, shown as its own card.
-    const helper = block.kind === "tool" && (block.name === "review" || block.name === "explore");
-    if ((block.kind !== "tool" && block.kind !== "reasoning") || findingOf(block) || helper || presentedOf(block)) {
-      out.push(block);
-    } else if (last?.kind === "run") {
-      last.blocks.push(block);
-    } else {
-      out.push({ kind: "run", id: `run:${block.id}`, blocks: [block] });
-    }
-  }
-  return out;
-}
-
 /** How long one step stays on the folded line before the next may replace it. */
 const STEP_MS = 700;
 
@@ -937,6 +909,82 @@ function activity(run: Run): string {
   const running = run.blocks.filter((b): b is Tool => b.kind === "tool" && b.status === "running").pop();
   const last = running ?? run.blocks[run.blocks.length - 1];
   return last.kind === "tool" ? describeActive(last) : t("ui.chat.thinking");
+}
+
+function RunStats({ tools }: { tools: Tool[] }) {
+  const failed = tools.filter(unsuccessfulAttempt).length;
+  // The run's diff arithmetic, summed beside the summary that folds it —
+  // the "+20 -6" Claude Code shows against the group, not per row only.
+  const stat = tools.reduce(
+    (acc, tool) => {
+      const s = diffStatOf(tool);
+      if (s) {
+        acc.added += s.added;
+        acc.removed += s.removed;
+      }
+      return acc;
+    },
+    { added: 0, removed: 0 },
+  );
+  return (
+    <>
+      {(stat.added > 0 || stat.removed > 0) && (
+        <span className="tool-run-stat">{metaStat(`+${stat.added} -${stat.removed}`)}</span>
+      )}
+      {failed > 0 && <span className="tool-run-failed">{t("ui.chat.failed", { count: failed })}</span>}
+    </>
+  );
+}
+
+function WorkHistory({ work, renderRow }: {
+  work: Work;
+  renderRow: (block: Block | Run) => ReactNode;
+}) {
+  const section = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  // One pair already has its own compact tool line.
+  const end = work.completed >= 4 ? work.completed : 0;
+  const [folded, setFolded] = useState(end);
+  useLayoutEffect(() => {
+    const node = section.current;
+    if (!node || end <= folded || open) return;
+    // A streaming update must not pull the text out from under a reader.
+    const selection = window.getSelection();
+    const thread = node.closest(".thread, .plain-thread");
+    if (
+      (node.contains(document.activeElement) && !document.activeElement?.matches(".work-summary")) ||
+      node.querySelector("details[open]") ||
+      (selection && selection.rangeCount > 0 && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(node)) ||
+      (thread && !nearThreadEnd(thread))
+    ) return;
+    setFolded(end);
+  }, [end, folded, open]);
+
+  const count = open ? end : Math.min(folded, end);
+  const tools = work.rows.slice(0, count).flatMap((row) =>
+    row.kind === "run" ? row.blocks.filter((b): b is Tool => b.kind === "tool") : [],
+  );
+  return (
+    <div className="work-history" ref={section}>
+      {count > 0 && (
+        <button
+          type="button"
+          className="work-summary"
+          aria-expanded={open}
+          onClick={() => {
+            setFolded(end);
+            setOpen(!open);
+          }}
+        >
+          <span className="tool-run-text">{t("ui.chat.work_history")}</span>
+          <span className="tool-run-count">{t("ui.chat.calls", { count: tools.length })}</span>
+          <RunStats tools={tools} />
+          <ChevronRight className="chev" size={12} aria-hidden />
+        </button>
+      )}
+      {work.rows.slice(open ? 0 : count).map(renderRow)}
+    </div>
+  );
 }
 
 function ToolRun({
@@ -951,20 +999,6 @@ function ToolRun({
   onOpenAgent?: OpenAgent;
 }) {
   const tools = run.blocks.filter((b): b is Tool => b.kind === "tool");
-  const failed = tools.filter((t) => t.status === "failed").length;
-  // The run's diff arithmetic, summed beside the summary that folds it —
-  // the "+20 -6" Claude Code shows against the group, not per row only.
-  const stat = tools.reduce(
-    (acc, tool) => {
-      const s = diffStatOf(tool);
-      if (s) {
-        acc.added += s.added;
-        acc.removed += s.removed;
-      }
-      return acc;
-    },
-    { added: 0, removed: 0 },
-  );
   // Held for a moment each, so quick calls do not flicker past unread.
   const step = useSteadyValue(live ? activity(run) : null, STEP_MS);
   // The rows of the run are built when it is opened, and kept once they are: a
@@ -994,10 +1028,7 @@ function ToolRun({
             {t("ui.chat.calls", { count: tools.length })}
           </span>
         )}
-        {(stat.added > 0 || stat.removed > 0) && (
-          <span className="tool-run-stat">{metaStat(`+${stat.added} -${stat.removed}`)}</span>
-        )}
-        {failed > 0 && <span className="tool-run-failed">{t("ui.chat.failed", { count: failed })}</span>}
+        <RunStats tools={tools} />
         <ChevronRight className="chev" size={12} />
       </summary>
       {shown && (
@@ -1235,57 +1266,64 @@ export function Transcript({
   // Keyed by the group's first block, not by its place: the window moves, and an
   // index would make React rebuild every group on each step — the cost the
   // window is here to remove.
-  const groupView = (turnGroup: Group, index: number) => (
-    <div className="turn" key={turnGroup.blocks[0].id}>
-      {/* Only the agent is named: the user's side is said by the bubbles'
-          alignment, as a messenger draws it — a "You" over every own message
-          repeats what the eye already knows. */}
-      {turnGroup.role === "agent" && <div className="role agent">{speaker ?? t("ui.chat.speaker.agent")}</div>}
-      {fold(turnGroup.blocks).map((block, at, items) =>
-        block.kind === "run" ? (
-          <ToolRun
-            key={block.id}
-            run={block}
-            // Only the work at the very end is under way; a run the
-            // agent has already written past is finished.
-            live={turn.status === "running" && index === visible.length - 1 && at === items.length - 1}
-            onOpenProcess={onOpenProcess}
-            onOpenAgent={onOpenAgent}
-          />
-        ) : block.kind === "user" ? (
-          <UserBubble key={block.id} block={block} branchable={branchable} onBranch={onBranch} onRewind={onRewind} />
-        ) : (
-          <Row
-            key={block.id}
-            block={block}
-            streaming={block.id === streamingId}
-            live={turn.status === "running"}
-            onDecide={onDecide}
-            onOpenProcess={onOpenProcess}
-            onPasteCommand={onPasteCommand}
-            onOpenFile={onOpenFile}
-            onFix={onFix}
-            onOpenAgent={onOpenAgent}
-            preview={preview}
-            onAnswer={onAnswerQuestion}
-            onOpenVersion={onOpenVersion}
-            agent={helper.get(block.id)}
-          />
-        ),
-      )}
-      {workedFooter(
-        groups,
-        index + shift,
-        turn,
-        index === visible.length - 1 && (
-          <>
-            <Speed rate={averageSpeed(turn)} prefix="avg " />
-            <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
-          </>
-        ),
-      )}
-    </div>
-  );
+  const groupView = (turnGroup: Group, index: number) => {
+    const rows = workHistory(turnGroup.blocks);
+    const last = turn.status === "running" && index === visible.length - 1 ? rows[rows.length - 1] : undefined;
+    const tail = last?.kind === "work" ? last.rows[last.rows.length - 1] : last;
+    const renderRow = (block: Block | Run) =>
+      block.kind === "run" ? (
+        <ToolRun
+          key={block.id}
+          run={block}
+          // Only the work at the very end is under way; a run the
+          // agent has already written past is finished.
+          live={block === tail}
+          onOpenProcess={onOpenProcess}
+          onOpenAgent={onOpenAgent}
+        />
+      ) : block.kind === "user" ? (
+        <UserBubble key={block.id} block={block} branchable={branchable} onBranch={onBranch} onRewind={onRewind} />
+      ) : (
+        <Row
+          key={block.id}
+          block={block}
+          streaming={block.id === streamingId}
+          live={turn.status === "running"}
+          onDecide={onDecide}
+          onOpenProcess={onOpenProcess}
+          onPasteCommand={onPasteCommand}
+          onOpenFile={onOpenFile}
+          onFix={onFix}
+          onOpenAgent={onOpenAgent}
+          preview={preview}
+          onAnswer={onAnswerQuestion}
+          onOpenVersion={onOpenVersion}
+          agent={helper.get(block.id)}
+        />
+      );
+    return (
+      <div className="turn" key={turnGroup.blocks[0].id}>
+        {/* Only the agent is named: the user's side is said by the bubbles'
+            alignment, as a messenger draws it — a "You" over every own message
+            repeats what the eye already knows. */}
+        {turnGroup.role === "agent" && <div className="role agent">{speaker ?? t("ui.chat.speaker.agent")}</div>}
+        {rows.map((row) => row.kind === "work" ? (
+          <WorkHistory key={JSON.stringify([chatId, row.id])} work={row} renderRow={renderRow} />
+        ) : renderRow(row))}
+        {workedFooter(
+          groups,
+          index + shift,
+          turn,
+          index === visible.length - 1 && (
+            <>
+              <Speed rate={averageSpeed(turn)} prefix="avg " />
+              <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
+            </>
+          ),
+        )}
+      </div>
+    );
+  };
 
   return (
     <>
@@ -1522,7 +1560,8 @@ function renderBlock(
       // one the backend wrote out whole — a record from before the codes — is
       // shown as it was saved.
       return (
-        <p className="notice" key={block.id}>
+        <p className={block.code === "ui.chat.turn_failed" ? "notice turn-failed" : "notice"} key={block.id}>
+          {block.code === "ui.chat.turn_failed" && <CircleX size={15} aria-hidden />}
           {block.code
             ? t(block.code, { ...block.params, ...(block.count !== undefined ? { count: block.count } : {}) })
             : block.text}

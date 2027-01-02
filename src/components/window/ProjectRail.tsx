@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Folder, FolderPlus, GitFork, Plus } from "../icons";
+import { ChatActivityIcon } from "../chat/ChatActivityIcon";
+import { activityLabel, projectActivity } from "../../lib/chat/activity";
 import { ProjectMenu } from "./ProjectMenu";
 import { t } from "../../lib/ui/i18n";
 import type { ChatSummary } from "../../lib/chat/savedChats";
@@ -41,11 +43,8 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
   }, [activeFolder, activeChat, projects]);
 
   const folderlessName = t("ui.shell.folderless_chats");
-  const folderlessStatuses = folderless?.chats.map((c) => activity[c.id]) ?? [];
-  const folderlessStatus = folderlessStatuses.includes("awaitingApproval") ? "awaitingApproval"
-    : folderlessStatuses.includes("running") ? "running" : folderlessStatuses.includes("finished") ? "finished" : null;
-  const folderlessHint = folderlessStatus === "awaitingApproval" ? t("ui.shell.approval_needed")
-    : folderlessStatus === "running" ? t("ui.shell.turn_running") : folderlessStatus === "finished" ? t("ui.shell.finished_background") : "";
+  const folderlessSignal = projectActivity(folderless?.chats ?? [], activity);
+  const folderlessHint = folderlessSignal && t(activityLabel[folderlessSignal.status]);
 
   return (
     <div className="project-rail" role="group" aria-label={t("ui.shell.projects")}>
@@ -54,12 +53,10 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
         if (!path) return null;
         const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
         const current = path === activeFolder;
-        const statuses = chats.map((chat) => activity[chat.id]);
-        const status = statuses.includes("awaitingApproval") ? "awaitingApproval"
-          : statuses.includes("running") ? "running" : statuses.includes("finished") ? "finished" : null;
-        const hint = status === "awaitingApproval" ? t("ui.shell.approval_needed")
-          : status === "running" ? t("ui.shell.turn_running") : status === "finished" ? t("ui.shell.finished_background") : "";
+        const signal = projectActivity(chats, activity);
+        const hint = signal && t(activityLabel[signal.status]);
         const open = () => {
+          if (signal && (!current || signal.id !== activeChat)) return onSelect(signal.id, path);
           if (current) return onHistory(path);
           const previous = last.current.get(path);
           const chat = chats.find((one) => one.id === previous && !one.archived) ?? chats.find((one) => !one.archived);
@@ -70,12 +67,12 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
         return (
           <div className="project-row" key={path}>
             <button type="button" className="project-tile" aria-pressed={current}
-              title={hint ? `${title} · ${hint}` : title} aria-label={path} onClick={open}>
+              title={hint ? `${title} · ${hint}` : title} aria-label={path} aria-description={hint} onClick={open}>
               <span className="project-initials">
                 {worktreeOf ? <GitFork size={14} aria-hidden /> : initials(name)}
               </span>
               <span className="project-name">{name}</span>
-              {status && <span className={`project-signal ${status}`} role="img" aria-label={hint} />}
+              {signal && <ChatActivityIcon status={signal.status} project />}
             </button>
             <button type="button" className="project-new" title={t("ui.shell.new_chat_in", { folder: name })}
               aria-label={t("ui.shell.new_chat_in", { folder: name })} onClick={() => onNew(path)}>
@@ -96,8 +93,11 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
       {folderless && (folderless.chats.length > 0 || folderless.active) && (
         <div className="project-row">
           <button type="button" className="project-tile" aria-pressed={folderless.active}
-            title={folderlessHint ? `${folderlessName} · ${folderlessHint}` : folderlessName} aria-label={folderlessName}
+            title={folderlessHint ? `${folderlessName} · ${folderlessHint}` : folderlessName} aria-label={folderlessName} aria-description={folderlessHint}
             onClick={() => {
+              if (folderlessSignal && folderlessSignal.id !== activeChat && onSelectFolderless) {
+                return onSelectFolderless(folderlessSignal.id);
+              }
               if (folderless.active) onHistoryFolderless?.();
               else {
                 const chat = folderless.chats.find((c) => !c.archived);
@@ -107,7 +107,7 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
             }}>
             <span className="project-initials"><Folder size={14} aria-hidden /></span>
             <span className="project-name">{folderlessName}</span>
-            {folderlessStatus && <span className={`project-signal ${folderlessStatus}`} role="img" aria-label={folderlessHint} />}
+            {folderlessSignal && <ChatActivityIcon status={folderlessSignal.status} project />}
           </button>
           {onNewFolderless && (
             <button type="button" className="project-new" title={t("ui.shell.new_chat_folderless")}

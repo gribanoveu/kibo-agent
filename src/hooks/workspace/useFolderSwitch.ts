@@ -26,7 +26,7 @@ export const turnsIn =
   (activity: Record<string, ChatActivity>, folderOf: (id: string) => string | null): TurnsIn =>
   (folder) =>
     Object.entries(activity)
-      .filter(([id, state]) => state !== "finished" && folderOf(id) === folder)
+      .filter(([id, state]) => (state === "running" || state === "awaitingApproval") && folderOf(id) === folder)
       .map(([id, state]) => ({ id, waiting: state === "awaitingApproval" }));
 
 /**

@@ -119,6 +119,8 @@ describe("Overview", () => {
       />,
     );
     expect(screen.queryByText("cargo test")).toBeNull();
+    expect(screen.getByText("Find the ranking code").closest("button")?.querySelector(".overview-status.running")).toBeTruthy();
+    expect(screen.getByText("bun run dev").closest("button")?.querySelector(".overview-status.running")).toBeTruthy();
     fireEvent.click(screen.getByText("bun run dev"));
     fireEvent.click(screen.getByText("Find the ranking code"));
     expect(opened).toEqual([1, { id: 7, task: "Find the ranking code" }]);

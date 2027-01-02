@@ -206,6 +206,12 @@ describe("the chat list", () => {
     expect(selected).toEqual(["c"]);
   });
 
+  test("a failed background turn has its own mark", () => {
+    sidebar({}, "dark", { a: "failed" });
+    expect(screen.getByLabelText("Failed in background").closest("button")?.textContent).toContain("kept in view");
+    expect(screen.queryByLabelText("Finished in background")).toBeNull();
+  });
+
   describe("pinned chats", () => {
     const rows = (): ChatSummary[] => [
       { id: "a", title: "kept in view", updatedAt: 2, archived: false },

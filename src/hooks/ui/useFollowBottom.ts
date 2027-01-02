@@ -4,6 +4,9 @@ import { useStickToBottom } from "use-stick-to-bottom";
 /** The library's own "at the end" zone: past it the button shows, so a pixel
  *  of drag does not make it flicker. */
 const AT_END_PX = 70;
+export function nearThreadEnd(el: Element): boolean {
+  return el.scrollHeight - el.clientHeight - el.scrollTop <= AT_END_PX;
+}
 /** A pixel of slack: `scrollTop` is fractional on a Retina screen. */
 const SLACK = 2;
 /** How long a position we wrote still reads as ours. Six hundred milliseconds
@@ -172,7 +175,7 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
 
   const announce = useCallback(() => {
     const el = box.current;
-    setAtBottom(!el || el.scrollHeight - el.clientHeight - el.scrollTop <= AT_END_PX);
+    setAtBottom(!el || nearThreadEnd(el));
   }, [setAtBottom]);
 
   const ours = useCallback((top: number) => {
@@ -200,7 +203,7 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
       // A write of ours may go without a scroll event of its own, and the end
       // is the button's to say: it goes when the thread lands there.
       const el = box.current;
-      if (el && el.scrollHeight - el.clientHeight - el.scrollTop <= AT_END_PX) setAtBottom(true);
+      if (el && nearThreadEnd(el)) setAtBottom(true);
     }
     if (state.animation || sampleLeft.current > 0) {
       sampleLeft.current = Math.max(0, sampleLeft.current - 1);

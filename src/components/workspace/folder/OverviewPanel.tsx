@@ -162,7 +162,7 @@ export function OverviewPanel({
                 <button type="button" className="overview-row" title={process.command} onClick={() => onOpenProcess(process.id)}>
                   <TerminalSquare size={14} />
                   <span className="overview-name overview-mono">{process.command}</span>
-                  <span className="overview-status ok">{t("ui.process.running")}</span>
+                  <span className="overview-status running">{t("ui.process.running")}</span>
                 </button>
               </li>
             ))}
@@ -171,7 +171,7 @@ export function OverviewPanel({
                 <button type="button" className="overview-row" title={agent.task} data-sheet-opener onClick={() => onOpenAgent({ id: agent.id, task: agent.task })}>
                   <Telescope size={14} />
                   <span className="overview-name">{briefTitle(agent.task)}</span>
-                  <span className="overview-status ok">{t("ui.process.running")}</span>
+                  <span className="overview-status running">{t("ui.agent.running")}</span>
                 </button>
               </li>
             ))}

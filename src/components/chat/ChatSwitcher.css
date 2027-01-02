@@ -62,21 +62,6 @@
   color: var(--text);
   font-weight: 500;
 }
-.chat-tab-running {
-  color: var(--accent);
-  animation: chat-tab-spin 1.2s linear infinite;
-}
-.chat-tab-awaiting {
-  color: var(--accent);
-}
-@media (prefers-reduced-motion: reduce) {
-  .chat-tab-running {
-    animation: none;
-  }
-}
-@keyframes chat-tab-spin {
-  to { transform: rotate(360deg); }
-}
 .chat-tab button {
   cursor: pointer;
   background: none;

@@ -48,6 +48,7 @@ import {
 import type { KubePin } from "../../lib/pages/kube/kube";
 import { addPrototypeAsset, assetsNote, pointNote, restoreNote, restorePrototype, type Asset, type Pointed } from "../../lib/pages/artifacts/prototype";
 import { changesFrom, rewoundNotice } from "../../lib/rewind";
+import { unseenOutcome, type UnseenOutcome } from "../../lib/chat/activity";
 import type { ChatActivity } from "../../types";
 import { useChatTokens } from "./useChatTokens";
 import { useStoredState } from "../ui/useStoredState";
@@ -119,7 +120,7 @@ type Session = {
   draft: { text: string; seq: number } | null;
   writes: Set<Promise<unknown>>;
   writeTail: Promise<unknown>;
-  finished: boolean;
+  unseen: UnseenOutcome;
   /** The provider and model this chat speaks with — its own pin; `null` until
    * the first save stamps it, and for chats saved before pins existed. */
   chatModel: ChatModel | null;
@@ -161,7 +162,7 @@ const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant"
   draft: null,
   writes: new Set(),
   writeTail: Promise.resolve(),
-  finished: false,
+  unseen: null,
   chatModel: null,
   dropping: false,
 });
@@ -227,10 +228,8 @@ export function usePlainChat(
     (session: Session, update: (state: TurnState) => TurnState) => {
       const before = session.turn.status;
       session.turn = update(session.turn);
-      if (session.turn.status === "running" || session.turn.status === "awaitingApproval") session.finished = false;
-      const ended = before === "running" || before === "awaitingApproval";
-      if (ended && (session.turn.status === "done" || session.turn.status === "cancelled") && session !== active.current) {
-        session.finished = true;
+      if (before !== session.turn.status) {
+        session.unseen = unseenOutcome(before, session.turn, session !== active.current);
       }
       changed(session, before !== session.turn.status);
     },
@@ -329,7 +328,8 @@ export function usePlainChat(
   const failed = useCallback(
     (session: Session, e: unknown) => {
       session.stopRequested = false;
-      session.error = errorText(e);
+      // The transcript carries the reason. Reserve the separate error line
+      // for operations without a notice, such as a refused resume.
       stopListening(session);
       setTurn(session, (state) => appendNotice(endTurn(state), { code: "ui.chat.turn_failed", params: { reason: errorText(e) } }));
     },
@@ -399,7 +399,7 @@ export function usePlainChat(
       }
       // Reopened before the fallback landed: its tab is back, the mark goes.
       session.dropping = false;
-      session.finished = false;
+      session.unseen = null;
       active.current = session;
       setOpenId(session.chatId);
       redraw();
@@ -792,7 +792,7 @@ export function usePlainChat(
     if (!session.chatId) continue;
     if (session.turn.status === "running" || session.turn.status === "awaitingApproval") {
       chatActivity[session.chatId] = session.turn.status;
-    } else if (session.finished) chatActivity[session.chatId] = "finished";
+    } else if (session.unseen) chatActivity[session.chatId] = session.unseen;
   }
 
   return {

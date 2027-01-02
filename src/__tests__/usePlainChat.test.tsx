@@ -215,6 +215,23 @@ describe("a turn in a role", () => {
     });
     expect(result.current.turn.status).toBe("awaitingApproval");
     expect(result.current.turn.checkpoint).toEqual(card.value);
+    results.plain_chat_resume = { status: "done", value: { text: "done", history: [], todos: [] } };
+    await act(async () => { await result.current.decide([{ id: "c1", approved: true }]); });
+    expect(result.current.chatActivity[waiting]).toBeUndefined();
+  });
+
+  test("a failed reply in another chat is marked until opened", async () => {
+    let rejectReply: (reason: string) => void = () => {};
+    results.plain_chat_send = () => new Promise((_, reject) => (rejectReply = reject));
+    const { result } = renderHook(() => usePlainChat());
+    act(() => void result.current.send("hi"));
+    await waitFor(() => expect(called("plain_chat_send")).toHaveLength(1));
+    const first = called("plain_chat_send")[0].args.chatId as string;
+    act(() => { result.current.newChat(); });
+    await act(async () => rejectReply("no provider"));
+    await waitFor(() => expect(result.current.chatActivity[first]).toBe("failed"));
+    await act(async () => { await result.current.open(first); });
+    expect(result.current.chatActivity[first]).toBeUndefined();
   });
 
   test("two replies run independently, including background completion and stop", async () => {
@@ -315,6 +332,7 @@ describe("a turn in a role", () => {
     });
     const notice = result.current.turn.blocks.find((b) => b.kind === "notice") as { text: string } | undefined;
     expect(notice?.text).toBe("The turn failed: no provider");
+    expect(result.current.error).toBeNull();
     expect(result.current.busy).toBe(false);
   });
 });

@@ -75,16 +75,6 @@
 .project-signal {
   flex: none;
   margin-left: auto;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.project-signal.running {
-  background: var(--green);
-}
-.project-signal.finished {
-  background: var(--text-faint);
 }
 .compact-sidebar .project-rail {
   align-items: center;
@@ -112,7 +102,8 @@
   position: absolute;
   right: -2px;
   top: -2px;
-  box-shadow: 0 0 0 2px var(--bg-box);
+  background: var(--bg-box);
+  border-radius: 50%;
 }
 .project-row {
   display: flex;

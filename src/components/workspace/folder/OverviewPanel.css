@@ -144,6 +144,9 @@
 /* A server that is simply working says it with its dot, not with a green line
    beside a green dot: the label stays the column's quiet grey. A warning keeps
    its word in colour — it is the one status worth stopping on. */
+.overview-status.running::before {
+  background: var(--accent);
+}
 .overview-status.ok::before {
   background: var(--green);
 }

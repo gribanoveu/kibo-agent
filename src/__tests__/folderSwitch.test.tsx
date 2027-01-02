@@ -175,8 +175,8 @@ describe("switching folders", () => {
 
 describe("the turns of a folder", () => {
   test("a working or waiting chat counts in the folder it is listed under; a finished one nowhere", () => {
-    const folders: Record<string, string> = { a: "/work/kibo", b: "/work/kibo", c: "/work/other", d: "/work/kibo" };
-    const of = turnsIn({ a: "running", b: "awaitingApproval", c: "running", d: "finished" }, (id) => folders[id] ?? null);
+    const folders: Record<string, string> = { a: "/work/kibo", b: "/work/kibo", c: "/work/other", d: "/work/kibo", e: "/work/kibo" };
+    const of = turnsIn({ a: "running", b: "awaitingApproval", c: "running", d: "finished", e: "failed" }, (id) => folders[id] ?? null);
     expect(of("/work/kibo")).toEqual([
       { id: "a", waiting: false },
       { id: "b", waiting: true },
