@@ -41,10 +41,20 @@ pub struct MailSettings {
     pub read_mode: ReadMode,
     pub period: Period,
     pub signature: String,
+    pub favorites: Vec<search::Favorite>,
 }
 
 impl MailSettings {
     pub fn validate(&self) -> Result<(), MailError> {
+        let mut seen = std::collections::HashSet::new();
+        if self.favorites.len() > 500 || self.favorites.iter().any(|person| {
+            !outgoing::valid_address(&person.address)
+                || !seen.insert(person.address.to_ascii_lowercase())
+                || person.name.chars().count() > 512
+                || person.name.chars().any(char::is_control)
+        }) {
+            return Err(MailError::Favorites);
+        }
         if self.signature.encode_utf16().count() > 2000 || self.signature.contains('\0') {
             return Err(MailError::Signature);
         }
@@ -379,6 +389,8 @@ pub enum MailError {
     Search,
     #[error("Check your signature for unsupported characters and use up to 2,000 characters.")]
     Signature,
+    #[error("Check the email address and keep up to 500 favorite contacts.")]
+    Favorites,
     #[error("Formatted mail is unavailable. The plain text is still available.")]
     Html,
     #[error("Mail assistant unavailable. Check your model settings and try again.")]
@@ -453,6 +465,7 @@ impl UiText for MailError {
             Self::DraftUnconfirmed => "mail.draftUnconfirmed",
             Self::DraftConflict => "mail.draftConflict",
             Self::Search => "mail.search",
+            Self::Favorites => "mail.favorites",
             Self::Signature => "mail.signature",
             Self::Html => "mail.html",
             Self::Assistant => "mail.assistant",
@@ -496,6 +509,7 @@ impl MailError {
             Self::DraftUnconfirmed,
             Self::DraftConflict,
             Self::Search,
+            Self::Favorites,
             Self::Signature,
             Self::Html,
             Self::Assistant,

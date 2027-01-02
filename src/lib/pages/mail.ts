@@ -32,7 +32,7 @@ export const mailUnread = () => invoke<number | null>("mail_unread");
 export const onMailChanged = (changed: (signal: MailSignal) => void) =>
   listen<MailSignal>("mail:changed", (event) => changed(event.payload));
 
-export type MailSettings = { modelAccess: boolean; modelAllFolders: boolean; offline: boolean; background: boolean; notifications: boolean; readMode: ReadMode; period: Period; signature: string };
+export type MailSettings = { favorites?: import("./mailCompose").Person[]; modelAccess: boolean; modelAllFolders: boolean; offline: boolean; background: boolean; notifications: boolean; readMode: ReadMode; period: Period; signature: string };
 export const mailSettings = () => invoke<MailSettings | null>("mail_settings");
 export const saveMailSettings = (session: string, settings: MailSettings) =>
   invoke<void>("mail_settings_save", { session, settings });
@@ -227,9 +227,17 @@ function conversationTree(messages: MailMessage[]) {
   return rows;
 }
 
+export type MailContact = import("./mailCompose").Person & {
+  title?: string;
+  company?: string;
+  office?: string;
+  phone?: string;
+  mobile?: string;
+};
+
 export type MailHits = {
   messages: MailBatch["messages"];
-  contacts: import("./mailCompose").Person[];
+  contacts: MailContact[];
   next: number | null;
 };
 

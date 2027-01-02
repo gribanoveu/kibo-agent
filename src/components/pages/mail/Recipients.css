@@ -28,3 +28,16 @@
 .mail-people-scroll bdi { display: block; }
 .mail-people-scroll bdi:first-child { color: var(--text); }
 .mail-people-scroll button { flex: none; font-size: var(--fs-sm); }
+.mail-people-scroll .mail-person-details {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.mail-person-details:hover bdi:first-child { color: var(--accent); }

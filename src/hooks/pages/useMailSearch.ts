@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { mailSearch, normalizeMail, type MailMessage } from "../../lib/pages/mail";
-import { fields, type Field, type People, type Person } from "../../lib/pages/mailCompose";
+import { mailSearch, normalizeMail, type MailMessage, type MailContact } from "../../lib/pages/mail";
+import { fields, type Field, type People } from "../../lib/pages/mailCompose";
 import { errorText } from "../../lib/ui/i18n";
 
 export function useMailboxSearch(session: string | undefined, input: string) {
@@ -51,10 +51,8 @@ export function useMailboxSearch(session: string | undefined, input: string) {
     more: next !== null, loadMore: () => next !== null && run(next) };
 }
 
-export function useMailDirectory(session: string | undefined, input: Record<Field, string> | undefined, people?: People) {
-  const [field, focus] = useState<Field>();
-  const [result, setResult] = useState<{ query: string; contacts: Person[]; failed?: boolean }>();
-  const query = (field && input?.[field]?.trim()) || "";
+export function useDirectoryQuery(session: string | undefined, query: string) {
+  const [result, setResult] = useState<{ query: string; session: string; contacts: MailContact[]; failed?: boolean }>();
   const length = Array.from(query).length;
   const active = !!session && length >= 3 && length <= 256 && !/[,;<>\r\n]/.test(query);
   useEffect(() => {
@@ -64,16 +62,23 @@ export function useMailDirectory(session: string | undefined, input: Record<Fiel
     const timer = window.setTimeout(async () => {
       try {
         const { contacts } = await mailSearch(session, query, true);
-        if (live) setResult({ query, contacts });
+        if (live) setResult({ session, query, contacts });
       } catch {
-        if (live) setResult({ query, contacts: [], failed: true });
+        if (live) setResult({ session, query, contacts: [], failed: true });
       }
     }, 350);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [session, query, active, field]);
+  }, [session, query, active]);
 
-  const existing = new Set(active && result && people ? fields.flatMap((f) => people[f].map((p) => p.address.toLowerCase())) : []);
-  const matches = result?.query === query ? result : undefined;
-  return { field: active ? field : undefined, focus, busy: !matches, failed: matches?.failed,
-    contacts: matches?.contacts.filter((p) => !existing.has(p.address.toLowerCase())) ?? [] };
+  const matches = active && result?.session === session && result?.query === query ? result : undefined;
+  return { active, busy: active && !matches, failed: matches?.failed, contacts: matches?.contacts ?? [] };
+}
+
+export function useMailDirectory(session: string | undefined, input: Record<Field, string> | undefined, people?: People) {
+  const [field, focus] = useState<Field>();
+  const query = (field && input?.[field]?.trim()) || "";
+  const { active, busy, failed, contacts } = useDirectoryQuery(session, query);
+  const existing = new Set(active && people ? fields.flatMap((f) => people[f].map((p) => p.address.toLowerCase())) : []);
+  return { field: active ? field : undefined, focus, busy, failed,
+    contacts: contacts.filter((p) => !existing.has(p.address.toLowerCase())) };
 }

@@ -1,0 +1,67 @@
+.mail-contacts {
+  color: var(--text);
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+  padding-bottom: 16px;
+}
+.mail-contact-search, .mail-contact-heading, .mail-contact-actions, .mail-contact-row, .mail-contact-card dd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mail-contact-search {
+  padding: 0 8px;
+  min-height: var(--control);
+  background: var(--bg-field);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  color: var(--text-dim);
+}
+.mail-contact-search:focus-within { border-color: var(--border-box-focus); }
+.mail-contact-search input {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+}
+.mail-contacts p, .mail-contacts section h3, .mail-contact-card dt {
+  margin: 14px 0 5px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.mail-contacts section h3 { font-weight: 500; }
+.mail-contact-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5em;
+  height: 2.5em;
+  border-radius: 50%;
+  font-weight: 500;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.mail-contact-row {
+  width: 100%;
+  border-radius: var(--radius-md);
+  padding: 8px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.mail-contact-row:hover { background: var(--bg-hover); }
+.mail-contact-row bdi { display: block; }
+.mail-contact-row bdi + bdi { margin-top: 3px; font-size: var(--fs-sm); color: var(--text-dim); }
+.mail-contact-heading { padding-top: 6px; font-size: var(--fs-lg); }
+.mail-contact-heading h3 { flex: 1; margin: 0; font-size: inherit; font-weight: 500; }
+.mail-contact-heading button[aria-pressed=true] svg { color: var(--accent); fill: currentColor; }
+.mail-contact-actions { flex-wrap: wrap; margin: 18px 0; }
+.mail-contact-card dl { border-top: 1px solid var(--border-soft); user-select: text; }
+.mail-contact-card dd { margin: 0; justify-content: space-between; }
+.mail-contact-card .iconbtn { flex: none; }

@@ -106,7 +106,7 @@ mock.module("@tauri-apps/api/core", () => ({
       searches.push(search);
       if (fail) throw { code: "mail.search" };
       return search.directory
-        ? { contacts: [{ name: "Петров Иван", address: "ivan@example.org" }], messages: [], next: null }
+        ? { contacts: [{ name: "Петров Иван", address: search.query === "ivan@org.com" ? "IVAN@org.com" : "ivan@example.org", title: "Engineer", office: "401" }], messages: [], next: null }
         : { contacts: [], messages: [{ id: "hit" + search.offset, subject: search.offset ? "Earlier" : "Archive",
             text: "Server result", sender: "alex@org.com", read: false, truncated: true,
             searchFolder: "sent", received: 123000, canReply: !search.offset,
@@ -115,7 +115,7 @@ mock.module("@tauri-apps/api/core", () => ({
     if (name === "mail_cached") {
       cacheReads++;
       return { cachedAt: 123000, session: "cached", folder: "in", partial: false, folders: [], removed: [],
-        messages: [{ id: "1", subject: "Cached agenda", sender: "Alex", text: "Offline body", read: false }] };
+        messages: [{ id: "1", subject: "Cached agenda", sender: "Alex <alex@org.com>", text: "Offline body", read: false }] };
     }
     if (name === "mail_unread") return badge;
     if (name === "mail_save_draft") {
@@ -545,6 +545,58 @@ test("a task needs review and an explicit board action", async () => {
   }
 });
 
+test("the contact sheet enriches only an exact address and starts a separate message", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  fireEvent.click(screen.getByTitle("ann@org.com"));
+  await waitFor(() => expect(searches).toHaveLength(1));
+  expect(screen.queryByText("Engineer")).toBeNull();
+  fireEvent.click(screen.getByTitle("ivan@org.com"));
+  await screen.findByText("Engineer");
+  expect(screen.getByText("401")).toBeTruthy();
+  fireEvent.click(screen.getByText("New email"));
+  expect((screen.getByLabelText("Subject") as HTMLInputElement).value).toBe("");
+  fireEvent.click(screen.getByText("Review message"));
+  expect(submissions).toHaveLength(0);
+  fireEvent.click(screen.getByText("Send"));
+  await screen.findByText("Message sent");
+  expect(submissions[0]).toMatchObject({ to: ["ivan@org.com"], cc: [], bcc: [], source: null });
+});
+
+test("directory contacts can be starred and reopened without storing profile details", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await screen.findByText("Planning");
+  fireEvent.click(screen.getByTitle("Contacts"));
+  expect(screen.getByText("From messages in this folder")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Name or email address"), { target: { value: "Пет" } });
+  fireEvent.click(await screen.findByText("Петров Иван"));
+  fireEvent.click(screen.getByLabelText("Add to favorites"));
+  await screen.findByLabelText("Remove from favorites");
+  expect(settings).toEqual({ ...defaults, favorites: [{ name: "Петров Иван", address: "ivan@example.org" }] });
+  fireEvent.click(screen.getByText("Back to list"));
+  expect(screen.getByText("Favorites")).toBeTruthy();
+  fireEvent.click(screen.getByText("Петров Иван"));
+  fireEvent.click(screen.getByLabelText("Remove from favorites"));
+  await waitFor(() => expect(settings.favorites).toEqual([]));
+});
+
+test("writing from an expanded recipient keeps an existing draft until confirmed", async () => {
+  connected = true;
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  fireEvent.click(screen.getByLabelText("New message"));
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Keep me" } });
+  fireEvent.click(screen.getByLabelText("Close"));
+  fireEvent.click(screen.getByText("Cc"));
+  fireEvent.click(screen.getByText("ann@org.com"));
+  fireEvent.click(screen.getByText("New email"));
+  fireEvent.click(screen.getByText("Continue writing"));
+  expect(screen.getByDisplayValue("Keep me")).toBeTruthy();
+  expect(submissions).toHaveLength(0);
+});
+
 test("reply to one recipient from Cc and review without submitting", async () => {
   connected = true;
   render(<MailPage openPage={() => {}} />);
@@ -775,6 +827,7 @@ test("Reply uses Reply-To only, while clicking the author targets their actual a
   render(<MailPage openPage={() => {}} />);
   await openMessage("Planning");
   for (const [label, address] of [["Reply", "reply@org.com"], ["Reply to alex@org.com", "alex@org.com"]]) {
+    if (address === "alex@org.com") fireEvent.click(screen.getByLabelText("Open contact alex@org.com"));
     fireEvent.click(screen.getByRole("button", { name: label }));
     fireEvent.click(screen.getByRole("button", { name: "Review message" }));
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -1371,8 +1424,10 @@ test("three-second marking requires uninterrupted foreground viewing of the same
     page.rerender(<MailPage visible openPage={() => {}} />);
     expect(clock.size).toBe(1);
     expect(requests.map((r) => r.kind)).toEqual(["open", "html", "html", "html"]);
+    fireEvent.click(screen.getByTitle("ann@org.com"));
     await act(async () => { for (const tick of clock.values()) tick(); });
     await screen.findByLabelText("Mark as unread");
+    expect((screen.getByLabelText("Reply to ann@org.com") as HTMLButtonElement).disabled).toBe(false);
     expect(requests.at(-1)).toEqual({ kind: "setRead", session: "test", id: "1", read: true });
     expect(clock.size).toBe(0);
   } finally {
@@ -1453,6 +1508,13 @@ test("offline inbox is opt-in and read-only until a successful refresh", async (
   }
   expect(requests.some((r) => r.kind === "html")).toBe(false);
   expect(cacheReads).toBe(1);
+  fireEvent.click(screen.getByLabelText("Open contact alex@org.com"));
+  expect((screen.getByText("New email") as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByText("Searching directory…")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Copy email address"));
+  await screen.findByTitle("Copied");
+  expect(searches).toHaveLength(0);
+  fireEvent.click(document.querySelector(".page-sheet-close")!);
   fireEvent.click(screen.getByTitle("Refresh folder"));
   await waitFor(() => expect(reads).toBe(3));
   expect(screen.getAllByText("Offline body")).toHaveLength(2);

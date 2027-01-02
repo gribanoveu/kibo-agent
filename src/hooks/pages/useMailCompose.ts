@@ -45,9 +45,9 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
     return () => { active = false; };
   }, [previewBody]);
 
-  function choose(key: Field, person: Person) {
+  function choose(key: Field, { name, address }: Person) {
     if (!draft || directory.field !== key) return;
-    update({ people: { ...draft.people, [key]: [...draft.people[key], person] },
+    update({ people: { ...draft.people, [key]: [...draft.people[key], { name, address }] },
       input: { ...draft.input, [key]: "" } });
   }
 
@@ -100,7 +100,7 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
 
   function begin(mode: Mode, message?: MailMessage, person?: Person, suggestion = "") {
     if (!session || locked.current) return;
-    if (draft && mode === "compose") {
+    if (draft && mode === "compose" && !person) {
       setAnnounceRecovery(false);
       setReplacement(undefined);
       show(true);
@@ -133,7 +133,7 @@ export function useMailCompose(session?: string, signature = "", copy?: LocalDra
     const next: Draft = { mode, source, input: { to: "", cc: "", bcc: "" }, people: initialPeople(mode, message, own, person), unknownSelf: mode === "replyAll" && !own.length,
       subject: initialSubject(mode, message), body: suggestion + (signature.trim() ? "\n\n" + signature.trim() : ""), files: [] };
     setDraft(next);
-    if (suggestion) autosave.schedule(next);
+    if (suggestion || (mode === "compose" && person)) autosave.schedule(next);
     show(true);
   }
 

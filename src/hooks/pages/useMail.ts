@@ -4,6 +4,7 @@ import { reportFrontendError } from "../../lib/window/frontendLog";
 import { matchesMailFetch, mailThreads, folderOptions, mailCached, mailInbox, mailSaveAttachment, onMailChanged, mergeMail, type InboxSnapshot, type MailAttachment, type MailMessage, type MailRequest, type Period } from "../../lib/pages/mail";
 import { errorText, isUiError, t } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
+import { useMailContacts } from "./useMailContacts";
 import { useMailAssistant } from "./useMailAssistant";
 import { useFeatures } from "./catalog/useFeatures";
 import { useMailFolders } from "./useMailFolders";
@@ -19,6 +20,7 @@ export function useMail(visible = true) {
   const [extended, setExtended] = useState(false);
   const [snapshot, setSnapshot] = useState<InboxSnapshot>();
   const settings = useMailSettings(snapshot?.session);
+  const contacts = useMailContacts(snapshot, settings);
   const cached = snapshot?.cachedAt !== undefined;
   const offline = useRef(false);
   offline.current = !!settings.value?.offline;
@@ -293,11 +295,11 @@ export function useMail(visible = true) {
   // A fresh Open replaces the session. Never invalidate a draft, selection,
   // search, or an extended history while the user is working with it.
   useEffect(() => {
-    if (compose.draft || !inboxChanged || !watching || !visible || locked || checked || selected || settings.draft ||
+    if (contacts.open || compose.draft || !inboxChanged || !watching || !visible || locked || checked || selected || settings.draft ||
         query || unread || flaggedOnly || expanded.size || extended || error) return;
     setInboxChanged(false);
     void request({ kind: "open", folder: inbox, period });
-  }, [compose.draft, inboxChanged, watching, visible, locked, checked, selected, settings.draft, query, unread, flaggedOnly,
+  }, [contacts.open, compose.draft, inboxChanged, watching, visible, locked, checked, selected, settings.draft, query, unread, flaggedOnly,
       expanded, extended, error, inbox, period, request]);
 
   useEffect(() => {
@@ -389,6 +391,7 @@ export function useMail(visible = true) {
     void request({ kind: "open", folder, period: range });
   }
 
+  const canReplyToContact = !!reader && contacts.sourceId === reader.id && (!search.active || !!reader.canReply);
   const activeHtml = formatted && formatted.session === session && formatted.id === reader?.id && !search.active ? formatted : undefined;
   // The reader greets a click with a spinner: opening a message fetches its
   // formatted body, and the plain preview stays in reserve when that takes long.
@@ -396,11 +399,18 @@ export function useMail(visible = true) {
     (!!reader && !!session && !cached && !search.active && !compose.open && !compose.busy &&
       !(attempted.current?.session === session && attempted.current.id === reader.id)));
   return {
+    contacts,
+    canReplyToContact,
+    writeContact: (reply: boolean) => {
+      if (!contacts.person || (reply && !canReplyToContact)) return;
+      contacts.close();
+      compose.begin(reply ? "reply" : "compose", reply ? reader : undefined, contacts.person);
+    },
     sessionLocked,
     assistant, planner, folderEditor, sourceFolder, openSource, canReply: !search.active || !!reader?.canReply,
     meeting, liveInbox, drafts, inDrafts: inDrafts && !search.active, search, searchAll, exitSearch: () => { select(undefined); search.reset(); },
     cached, unreachable: cached && unreachable, cachedAt: snapshot?.cachedAt, cacheFailed: snapshot?.cacheFailed,
-    canConfigure: !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.open,
+    canConfigure: !settings.saving && !search.active && !!snapshot && !pending && !compose.busy && !checked && !compose.open,
     inboxChanged: inboxChanged && !search.active, settings, compose, canCompose: !search.busy && !!snapshot && !cached && !pending && !compose.busy && !checked,
     threads, expanded, toggleThread, parent, openParent,
     formatted: activeHtml, openingHtml,

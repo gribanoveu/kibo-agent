@@ -31,8 +31,8 @@ export function recipients(raw = ""): Person[] {
 
 export function initialPeople(mode: Mode, message?: MailMessage, own: string[] = [], person?: Person): People {
   const people: People = { to: [], cc: [], bcc: [] };
+  if (person) return { ...people, to: [{ name: person.name, address: person.address }] };
   if (!message || mode === "forward" || mode === "compose") return people;
-  if (person) return { ...people, to: [person] };
   const seen = new Set(own.map((address) => address.toLowerCase()));
   function add(field: Field, raw?: string) {
     for (const p of recipients(raw)) {

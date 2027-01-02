@@ -12,6 +12,7 @@ import { NoticeBar } from "../../ui/NoticeBar";
 import { Page, PageEmpty } from "../../ui/Page";
 import { recipients, type Person } from "../../../lib/pages/mailCompose";
 import { Recipients } from "./Recipients";
+import { MailContactsSheet } from "./MailContactsSheet";
 import { MailFoldersSheet } from "./MailFoldersSheet";
 import { MailMeetingDialog } from "./MailMeetingDialog";
 import { MailSettingsSheet } from "./MailSettingsSheet";
@@ -81,7 +82,7 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
   const to = useMemo(() => recipients(message.recipient), [message.recipient]);
   const cc = useMemo(() => recipients(message.cc), [message.cc]);
   const disabled = !mail.canReply || !mail.canCompose;
-  const reply = disabled ? undefined : (p: Person) => void mail.compose.begin("reply", message, p);
+  const contact = (p: Person) => mail.contacts.view(p, mail.inDrafts ? undefined : message.id);
   const flagAction = t(message.flagged ? "ui.mail.unflag" : "ui.mail.flag");
   const action = t(message.read ? "ui.mail.markUnread" : "ui.mail.markRead");
   const format = t(mail.pending === "html" ? "ui.mail.fetching" : mail.formatted ? "ui.mail.plain" : "ui.mail.html");
@@ -139,22 +140,23 @@ function Reader({ message, mail }: { message: MailMessage; mail: Mail }) {
         {t("ui.mail.parent", { name: senderParts(mail.parent.sender).name || t("ui.mail.noSender") })}
       </button>}
       <div className="mail-meta">
-        <span className="mail-avatar" aria-hidden>{Array.from(sender.name)[0]?.toLocaleUpperCase() || <MailIcon size={16} />}</span>
-        <div>
-          {reply && author?.address.includes("@") ?
-            <button type="button" className="mail-author" title={t("ui.mail.replyPerson", { name: author.address })}
-              aria-label={t("ui.mail.replyPerson", { name: author.address })} onClick={() => reply(author)}>
-              <strong>{author.name}</strong>
-            </button> : <strong>{sender.name || t("ui.mail.noSender")}</strong>}
-          {sender.address && <div>{sender.address}</div>}
-        </div>
+        {author?.address.includes("@") ?
+          <button type="button" className="mail-author" title={t("ui.mail.contactOpen", { address: author.address })}
+            aria-label={t("ui.mail.contactOpen", { address: author.address })} onClick={() => contact(author)}>
+            <span className="mail-avatar" aria-hidden>{Array.from(author.name)[0]?.toLocaleUpperCase()}</span>
+            <span><strong>{author.name}</strong>{author.name !== author.address && <bdi>{author.address}</bdi>}</span>
+          </button> :
+          <div className="mail-author">
+            <span className="mail-avatar" aria-hidden>{Array.from(sender.name)[0]?.toLocaleUpperCase() || <MailIcon size={16} />}</span>
+            <strong>{sender.name || t("ui.mail.noSender")}</strong>
+          </div>}
         {message.received !== null && <time>{new Date(message.received).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" })}</time>}
       </div>
       {mail.liveInbox && message.invitation && <MailInvitation invitation={message.invitation}
         title={title} meeting={mail.meeting} disabled={disabled} />}
-      <Recipients field="to" people={to} reply={reply} />
-      <Recipients field="cc" people={cc} reply={reply} />
-      {mail.inDrafts && <Recipients field="bcc" people={recipients(message.bcc)} />}
+      <Recipients field="to" people={to} contact={contact} />
+      <Recipients field="cc" people={cc} contact={contact} />
+      {mail.inDrafts && <Recipients field="bcc" people={recipients(message.bcc)} contact={contact} />}
       {mail.inDrafts && !message.editableDraft && <p className="mail-note">{t("ui.mail.readOnlyDraft")}</p>}
       {!!files?.length && (
         <section className="mail-files" aria-label={t("ui.mail.attachments")}>
@@ -243,13 +245,16 @@ export function MailPage({ openPage, visible }: Pick<PageContext, "openPage" | "
         disabled={mail.sessionLocked || !!checked || search.busy || !connected} onClick={search.active ? mail.searchAll : () => mail.open()}>
         {refreshing ? <Loader2 className="mail-spin" size={15} /> : <RefreshCw size={15} />}
       </button>
+      <button type="button" className="iconbtn" title={t("ui.mail.contacts")} aria-label={t("ui.mail.contacts")}
+        disabled={!mail.folder || search.busy} onClick={mail.contacts.list}><Users size={15} /></button>
       <button type="button" className="iconbtn" title={t("ui.mail.settings")} aria-label={t("ui.mail.settings")}
         disabled={!mail.canConfigure} onClick={mail.settings.show}><Settings2 size={15} /></button>
     </div>
   );
   return (
     <Page title={t("ui.page.mail")} bar={bar} sheet={connected && (
-      mail.folderEditor.open ? <MailFoldersSheet folders={mail.folderEditor} /> :
+      mail.contacts.open ? <MailContactsSheet mail={mail} /> :
+        mail.folderEditor.open ? <MailFoldersSheet folders={mail.folderEditor} /> :
         <MailSettingsSheet settings={mail.settings} periods={periods} />
     )}>
       {connected && <MailMeetingDialog planner={mail.planner} />}

@@ -23,10 +23,21 @@ impl Search {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Favorite {
+    pub name: String,
+    pub address: String,
+}
+
+#[derive(Default, Serialize)]
 pub struct Contact {
     pub name: String,
     pub address: String,
+    pub title: String,
+    pub company: String,
+    pub office: String,
+    pub phone: String,
+    pub mobile: String,
 }
 
 impl Contact {
@@ -44,6 +55,7 @@ impl Contact {
             }
             .into(),
             address: address.into(),
+            ..Default::default()
         })
     }
 }

@@ -6,11 +6,11 @@ import "./Recipients.css";
 
 const collapsedLimit = 8;
 
-export function Recipients({ field, people, remove, reply, review }: {
+export function Recipients({ field, people, remove, contact, review }: {
   field: Field;
   people: Person[];
   remove?: (person: Person) => void;
-  reply?: (person: Person) => void;
+  contact?: (person: Person) => void;
   review?: boolean;
 }) {
   const t = useT();
@@ -28,7 +28,7 @@ export function Recipients({ field, people, remove, reply, review }: {
         </button>
         <div className="mail-people-list">
           {!expanded && visible.map((p, i) => <span className="mail-person" key={i}>
-            <button type="button" title={p.address} onClick={() => expand(true)}>
+            <button type="button" title={p.address} onClick={() => contact && p.address.includes("@") ? contact(p) : expand(true)}>
               <bdi>{review ? p.address : p.name}</bdi>
             </button>
             {remove && <button type="button" aria-label={t("ui.mail.remove", { name: p.address })} onClick={() => remove(p)}><X size={12} /></button>}
@@ -44,9 +44,11 @@ export function Recipients({ field, people, remove, reply, review }: {
         <div className="mail-people-scroll">
           {!visible.length && <span>{t("ui.mail.noMatches")}</span>}
           {visible.map((p, i) => <div key={i}>
-            <span><bdi>{p.name}</bdi>{p.name !== p.address && <bdi>{p.address}</bdi>}</span>
-            {reply && p.address.includes("@") && <button type="button" className="btn btn-ghost"
-              aria-label={t("ui.mail.replyPerson", { name: p.address })} onClick={() => reply(p)}>{t("ui.mail.reply")}</button>}
+            {contact && p.address.includes("@") ?
+              <button type="button" className="mail-person-details" onClick={() => contact(p)}>
+                <bdi>{p.name}</bdi>{p.name !== p.address && <bdi>{p.address}</bdi>}
+              </button> :
+              <span><bdi>{p.name}</bdi>{p.name !== p.address && <bdi>{p.address}</bdi>}</span>}
             {remove && <button type="button" className="iconbtn" aria-label={t("ui.mail.remove", { name: p.address })} onClick={() => remove(p)}><X size={13} /></button>}
           </div>)}
         </div>

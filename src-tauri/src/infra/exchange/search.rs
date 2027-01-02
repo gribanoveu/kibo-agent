@@ -65,7 +65,7 @@ fn response(bytes: &[u8], search: &Search) -> Result<Hits> {
     for result in results {
         let props = result.require(0xf0f)?;
         if search.directory {
-            let Some(contact) = Contact::new(
+            let Some(mut contact) = Contact::new(
                 props.value(0x1005).unwrap_or_default(),
                 props.value(0x100f).unwrap_or_default(),
             ) else {
@@ -76,6 +76,13 @@ fn response(bytes: &[u8], search: &Search) -> Result<Hits> {
                 .iter()
                 .any(|c| c.address.eq_ignore_ascii_case(&contact.address))
             {
+                // GAL code page 16. Optional details vary by directory and account.
+                let detail = |token| props.value(token).unwrap_or_default().trim().to_owned();
+                contact.phone = detail(0x1006);
+                contact.office = detail(0x1007);
+                contact.title = detail(0x1008);
+                contact.company = detail(0x1009);
+                contact.mobile = detail(0x100e);
                 hits.contacts.push(contact);
             }
             if hits.contacts.len() == 8 {
@@ -159,6 +166,11 @@ mod tests {
         for email in ["a@example.org", "A@example.org", "x", "a@b\r\nTo: other"] {
             b.extend([0x4e, 0x4f, 0, 16]);
             field(&mut b, 5, "Петров Иван");
+            field(&mut b, 6, "101");
+            field(&mut b, 7, " 401 ");
+            field(&mut b, 8, "Developer");
+            field(&mut b, 9, "Company");
+            field(&mut b, 14, "+123");
             field(&mut b, 15, email);
             b.extend([1, 1, 0, 15]);
         }
@@ -166,6 +178,12 @@ mod tests {
         let hits = response(&b, &query(true)).unwrap();
         assert_eq!(hits.contacts.len(), 1);
         assert_eq!(hits.contacts[0].name, "Петров Иван");
+        let person = &hits.contacts[0];
+        assert_eq!(person.title, "Developer");
+        assert_eq!(person.company, "Company");
+        assert_eq!(person.office, "401");
+        assert_eq!(person.phone, "101");
+        assert_eq!(person.mobile, "+123");
         assert!(hits.messages.is_empty());
     }
 

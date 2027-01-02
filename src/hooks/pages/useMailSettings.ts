@@ -20,15 +20,15 @@ export function useMailSettings(session?: string) {
     return () => { generation.current++; };
   }, [session, connected]);
 
-  async function save() {
-    if (!session || !draft || saving) return;
+  async function persist(value?: MailSettings) {
+    if (!session || !value || saving) return;
     const current = generation.current;
     setSaving(true);
     setError("");
     try {
-      await saveMailSettings(session, draft);
+      await saveMailSettings(session, value);
       if (current !== generation.current) return;
-      profile.setValue(draft);
+      profile.setValue(value);
       edit(undefined);
     } catch (reason) {
       if (current === generation.current) setError(errorText(reason));
@@ -38,7 +38,11 @@ export function useMailSettings(session?: string) {
   }
 
   return {
-    value: profile.value, connected, retry: () => retry((n) => n + 1), loadError: profile.error, saving, error, draft, edit, save,
+    value: profile.value, connected, retry: () => retry((n) => n + 1), loadError: profile.error, saving, error, draft, edit, save: () => persist(draft),
+    saveFavorites: (favorites: MailSettings["favorites"]) => {
+      if (profile.value && !draft) return persist({ ...profile.value, favorites });
+    },
+    clearError: () => setError(""),
     setModelAccess: (modelAccess: boolean) => {
       if (draft) edit({ ...draft, modelAccess, modelAllFolders: modelAccess && draft.modelAllFolders });
     },

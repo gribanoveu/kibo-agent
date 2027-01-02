@@ -907,7 +907,16 @@ mod tests {
         c.connect(login(), true).unwrap();
         assert_eq!(c.mail_settings(true).unwrap().read_mode, ReadMode::Manual);
         let session = c.mail_inbox(&MailReader, true, MailRequest::Open { folder: None, period: Default::default() }).unwrap().session;
-        let settings = MailSettings { signature: "Regards".into(), period: Period::Month, read_mode: ReadMode::Delayed, ..Default::default() };
+        let person = crate::domain::pages::mail::search::Favorite {
+            name: "Alex".into(), address: "alex@example.org".into(),
+        };
+        let settings = MailSettings {
+            signature: "Regards".into(), period: Period::Month, read_mode: ReadMode::Delayed,
+            favorites: vec![person.clone()], ..Default::default()
+        };
+        let mut duplicate = settings.clone();
+        duplicate.favorites.push(person);
+        assert!(duplicate.validate().is_err());
         assert!(c.save_mail_settings(false, &session, settings.clone()).is_err());
         assert!(c.save_mail_settings(true, "stale", settings.clone()).is_err());
         assert!(c.save_mail_settings(true, &session, MailSettings { signature: "x".repeat(2001), ..Default::default() }).is_err());

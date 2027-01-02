@@ -190,7 +190,9 @@
 .mail-reader-tools { gap: 2px; margin-left: auto; }
 .mail-reader h2 { font-size: var(--fs-lg); font-weight: 600; line-height: 1.4; margin: 12px 0 0; }
 .mail-meta { flex-wrap: wrap; padding: 10px 0 0; gap: 4px 10px; }
-.mail-meta > div { min-width: 0; flex: 1 1 12em; display: grid; gap: 3px; }
+.mail-author { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 14em; }
+.mail-author > span:last-child { display: grid; min-width: 0; gap: 3px; }
+.mail-author .mail-avatar { flex: none; }
 .mail-meta time { margin-left: auto; font-size: var(--fs-xs); }
 .mail-meta strong { color: var(--text); font-weight: 500; font-size: var(--fs-md); }
 .mail-avatar {
@@ -270,8 +272,8 @@
 .mail-file small { font-size: var(--fs-xs); }
 .mail-file:not(:disabled):hover { background: var(--bg-hover); color: var(--accent); }
 .mail-file:disabled { cursor: default; }
-.mail-author { border: 0; padding: 0; background: transparent; cursor: pointer; font: inherit; text-align: left; }
-.mail-author:hover strong { color: var(--accent); }
+button.mail-author { color: inherit; overflow-wrap: anywhere; border: 0; padding: 0; background: transparent; cursor: pointer; font: inherit; text-align: left; }
+button.mail-author:hover strong { color: var(--accent); }
 .mail-move { display: flex; align-items: center; gap: 2px; flex: none; }
 .mail-count { margin-right: auto; font-size: var(--fs-sm); color: var(--text); }
 .mail-row[role="checkbox"] { grid-template-columns: 19px minmax(0, 1fr) auto; }
