@@ -158,11 +158,12 @@ impl CalendarSource for ActiveSync {
         let mut send = |cmd: &str, b: &[u8]| post(cmd, b, &account.policy_key);
         // Rebuild older snapshots once, including unchanged recurring invitations.
         // The service restores local settings and exclusions before publication.
-        if !account.cache.links_loaded {
+        if !account.cache.links_loaded || !account.cache.uids_loaded {
             account.cache = Cache::default();
         }
         refresh_cache(&mut account.cache, &mut send)?;
         account.cache.links_loaded = true;
+        account.cache.uids_loaded = true;
         Ok(())
     }
 }

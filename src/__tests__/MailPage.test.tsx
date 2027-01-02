@@ -26,6 +26,7 @@ let assistGate: Promise<string> | undefined;
 const drafts: unknown[] = [];
 const meetings: unknown[] = [];
 const replies: unknown[] = [];
+const removals: unknown[] = [];
 const invite: Invitation = { start: 1800000000000, end: 1800003600000, organizer: "Alex <alex@org.com>",
   location: "Room 41", allDay: false, responseRequested: true, occurrence: false, series: false };
 let invitation: Invitation | undefined;
@@ -95,6 +96,11 @@ mock.module("@tauri-apps/api/core", () => ({
     if (name === "mail_create_meeting") {
       meetings.push(args.request);
       return fail ? "unconfirmed" : "personal";
+    }
+    if (name === "mail_remove_cancelled") {
+      removals.push(args);
+      if (replyFailure) throw { code: replyFailure };
+      return "removed";
     }
     if (name === "mail_respond") {
       replies.push(args.request);
@@ -258,6 +264,7 @@ afterEach(async () => {
   tasks.length = 0;
   drafts.length = 0;
   replies.length = 0;
+  removals.length = 0;
   meetings.length = 0;
   invitation = undefined;
   replyFailure = "";
@@ -1714,6 +1721,45 @@ test("reply and forward drafts cannot silently lose their server source", async 
   expect(screen.queryByText("Save to Exchange")).toBeNull();
 });
 
+test("accepting defaults to a calendar-only update even when the organizer requested mail", async () => {
+  connected = true;
+  invitation = invite;
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  fireEvent.click(screen.getByText("Accept"));
+  expect(screen.getByRole("switch", { name: "Notify organizer" }).getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(screen.getByText("Update calendar"));
+  await screen.findByText(/Meeting accepted/);
+  expect(replies).toEqual([{ session: "test", id: "1", attendance: "accept", notify: false }]);
+});
+
+test("cancelled meetings need confirmation and never send a meeting response", async () => {
+  connected = true;
+  invitation = { ...invite, cancelled: true, removable: true };
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  expect(screen.queryByText("Accept")).toBeNull();
+  fireEvent.click(screen.getByText("Remove from calendar"));
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(removals).toHaveLength(0);
+  fireEvent.click(screen.getByText("Remove from calendar"));
+  fireEvent.click(screen.getByRole("dialog").querySelector(".mail-invite-delete")!);
+  await screen.findByText("Removed from calendar");
+  expect(removals).toEqual([{ session: "test", id: "1" }]);
+  expect(replies).toHaveLength(0);
+  expect(screen.queryByText("Remove from calendar")).toBeNull();
+});
+
+test("a cancelled exception cannot delete the master or respond to the invitation", async () => {
+  connected = true;
+  invitation = { ...invite, cancelled: true, occurrence: true, series: true };
+  render(<MailPage openPage={() => {}} />);
+  await openMessage("Planning");
+  expect(screen.getByText(/One occurrence was cancelled/)).toBeTruthy();
+  expect(screen.queryByText("Remove entire series from calendar")).toBeNull();
+  expect(screen.queryByText("Decline")).toBeNull();
+});
+
 test("meeting responses require confirmation and the organizer is notified only when selected", async () => {
   connected = true;
   invitation = { ...invite, series: true };
@@ -1725,6 +1771,7 @@ test("meeting responses require confirmation and the organizer is notified only 
   fireEvent.click(screen.getByText("Cancel"));
   expect(replies).toHaveLength(0);
   fireEvent.click(screen.getByText("Accept"));
+  fireEvent.click(screen.getByRole("switch", { name: "Notify organizer" }));
   fireEvent.click(screen.getByText("Send response"));
   await screen.findByText(/Meeting accepted/);
   expect(replies).toEqual([{ session: "test", id: "1", attendance: "accept", notify: true }]);

@@ -351,6 +351,7 @@ impl Calendar {
             cursor.attachments.remove(id);
             cursor.editable_drafts.remove(id);
             cursor.invitations.remove(id);
+            cursor.cancellations.remove(id);
         }
         let now = chrono::Utc::now().timestamp_millis();
         for message in &mut batch.messages {
@@ -361,7 +362,11 @@ impl Calendar {
                 message.invitation = None;
             }
             if let Some(invite) = &message.invitation {
-                if !invite.occurrence && cursor.ids.contains(&message.id) {
+                cursor.invitations.remove(&message.id);
+                cursor.cancellations.remove(&message.id);
+                if let Some(cancel) = &invite.cancellation {
+                    cursor.cancellations.insert(message.id.clone(), cancel.clone());
+                } else if !invite.cancelled && !invite.occurrence && cursor.ids.contains(&message.id) {
                     cursor.invitations.insert(message.id.clone(), invite.response_requested);
                 }
             }

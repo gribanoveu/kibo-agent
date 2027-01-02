@@ -23,6 +23,38 @@ pub enum Delivery {
     Unconfirmed,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct Cancellation {
+    pub uid: String,
+    pub start: i64,
+    pub series: bool,
+}
+
+#[derive(serde::Serialize, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum Removal {
+    Removed,
+    Missing,
+    Unmatched,
+}
+
+impl Cancellation {
+    pub fn target(&self, cache: &crate::domain::pages::calendar::Cache) -> Result<String, Removal> {
+        let mut matches = cache.entries.iter().filter(|(_, entry)| {
+            entry.participation.uid.as_deref() == Some(self.uid.as_str())
+        });
+        let (id, entry) = matches.next().ok_or(Removal::Missing)?;
+        // MeetingStatus 7 is a cancelled meeting received as an attendee.
+        // Never delete an organizer's copy, a live event or a series for one occurrence.
+        if matches.next().is_some() || entry.participation.status != Some(7)
+            || entry.rule.is_some() != self.series || entry.start.and_utc().timestamp_millis() != self.start
+        {
+            return Err(Removal::Unmatched);
+        }
+        Ok(id.clone())
+    }
+}
+
 pub struct Created {
     pub cursor: String,
     pub id: String,

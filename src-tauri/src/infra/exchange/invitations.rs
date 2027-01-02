@@ -3,16 +3,52 @@
 use super::{field, version_16, versioned_transport, wbxml, Node, HEADER};
 use crate::domain::pages::{
     calendar::{Account, CalendarError},
-    mail::{Attendance, Invitation, MailError, MeetingReply},
+    mail::{meeting::Cancellation, Attendance, Invitation, MailError, MeetingReply},
 };
+use base64::Engine;
 use std::sync::atomic::AtomicBool;
 
+// MS-ASEMAIL 4.3. Never normalize an exception's identifier into its master.
+fn cancellation_uid(meeting: &Node) -> Option<String> {
+    if let Ok(value) = meeting.value(0x234) {
+        if value.len() > 4096 {
+            return None;
+        }
+        let bytes = super::STANDARD.decode(value).ok()?;
+        if bytes.get(..16)?
+            != [
+                4, 0, 0, 0, 130, 0, 224, 0, 116, 197, 183, 16, 26, 130, 224, 8,
+            ]
+            || bytes.get(16..20)? != [0; 4]
+        {
+            return None;
+        }
+        let size = u32::from_le_bytes(bytes.get(36..40)?.try_into().ok()?) as usize;
+        let data = bytes.get(40..)?;
+        if data.len() != size || data.is_empty() {
+            return None;
+        }
+        if data.starts_with(b"vCal-Uid") {
+            let uid = data
+                .strip_prefix(b"vCal-Uid\x01\0\0\0")?
+                .strip_suffix(&[0])?;
+            let uid = std::str::from_utf8(uid).ok()?;
+            return (!uid.is_empty() && !uid.chars().any(char::is_control)).then(|| uid.to_owned());
+        }
+        use std::fmt::Write;
+        let mut uid = String::new();
+        for byte in bytes {
+            write!(uid, "{byte:02X}").ok()?;
+        }
+        return Some(uid);
+    }
+    meeting.value(0x428).ok().map(str::to_owned)
+}
+
 pub(super) fn parse(data: &Node) -> Option<Invitation> {
-    if !data
-        .value(0x213)
-        .ok()?
-        .eq_ignore_ascii_case("IPM.Schedule.Meeting.Request")
-    {
+    let class = data.value(0x213).ok()?;
+    let cancelled = class.eq_ignore_ascii_case("IPM.Schedule.Meeting.Canceled");
+    if !cancelled && !class.eq_ignore_ascii_case("IPM.Schedule.Meeting.Request") {
         return None;
     }
     let meeting = data.get(0x222)?;
@@ -27,16 +63,26 @@ pub(super) fn parse(data: &Node) -> Option<Invitation> {
         return None;
     }
     let instance = meeting.get(0x21f).map(|n| n.text.as_str()).unwrap_or("0");
+    let series = instance == "1" || meeting.get(0x227).is_some();
+    let occurrence = !matches!(instance, "0" | "1") || meeting.get(0x224).is_some();
+    let cancellation = if cancelled && !occurrence && (!series || instance == "1") {
+        cancellation_uid(meeting).map(|uid| Cancellation { uid, start, series })
+    } else {
+        None
+    };
     Some(Invitation {
+        cancelled,
+        removable: cancellation.is_some(),
+        cancellation,
         start,
         end,
         organizer: meeting.value(0x223).unwrap_or_default().into(),
         location: meeting.value(0x221).unwrap_or_default().into(),
         response_requested: meeting.get(0x226).is_none_or(|n| n.text == "1"),
         all_day: meeting.value(0x21a) == Ok("1"),
-        series: instance == "1" || meeting.get(0x227).is_some(),
+        series,
         // Never answer for an entire series when the request describes an exception.
-        occurrence: !matches!(instance, "0" | "1") || meeting.get(0x224).is_some(),
+        occurrence,
     })
 }
 
@@ -109,6 +155,50 @@ pub fn respond(
     confirm(&bytes, &reply.id)
 }
 
+fn delete_request(folder: &str, key: &str, id: &str) -> Vec<u8> {
+    let mut b = HEADER.to_vec();
+    b.extend([0x45, 0x5c, 0x4f]);
+    field(&mut b, 11, key);
+    field(&mut b, 18, folder);
+    field(&mut b, 19, "0");
+    b.extend([0x56, 0x49]); // Commands / Delete
+    field(&mut b, 13, id);
+    b.extend([1, 1, 1, 1, 1]);
+    b
+}
+
+fn deleted(bytes: &[u8], folder: &str, key: &str) -> super::Result<String> {
+    let root = wbxml::decode(bytes)?;
+    let c = super::collection(&root, folder)?;
+    let next = c.value(11)?;
+    // MS-ASCMD 2.2.3.42.2: only failed deletions appear under Responses.
+    if next == key || c.get(6).is_some_and(|r| !r.children.is_empty()) || c.get(22).is_some() {
+        return Err(super::BAD);
+    }
+    Ok(next.to_owned())
+}
+
+pub fn remove_cancelled(
+    account: &Account,
+    token: &AtomicBool,
+    id: &str,
+) -> Result<String, MailError> {
+    let cache = &account.cache;
+    if account.policy_key.is_empty()
+        || cache.folder.is_empty()
+        || cache.cursor.is_empty()
+        || cache.cursor == "0"
+        || id.is_empty()
+    {
+        return Err(MailError::Detached);
+    }
+    let post = super::transport(&account.credentials, &account.device, token, 65536)?;
+    let bytes = delete_request(&cache.folder, &cache.cursor, id);
+    post("Sync", &bytes, &account.policy_key)
+        .and_then(|bytes| deleted(&bytes, &cache.folder, &cache.cursor))
+        .map_err(|_| MailError::RemovalUnconfirmed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,14 +226,69 @@ mod tests {
             ..Default::default()
         });
         assert!(parse(&data).unwrap().occurrence);
-        for class in [
-            "IPM.Note",
-            "IPM.Schedule.Meeting.Canceled",
-            "IPM.Schedule.Meeting.Resp.Pos",
-        ] {
+        data.children[0].text = "IPM.Schedule.Meeting.Canceled".into();
+        let cancel = parse(&data).unwrap();
+        assert!(cancel.cancelled && cancel.occurrence && !cancel.removable);
+        for class in ["IPM.Note", "IPM.Schedule.Meeting.Resp.Pos"] {
             data.children[0].text = class.into();
             assert!(parse(&data).is_none());
         }
+    }
+
+    #[test]
+    fn cancellation_ids_preserve_vcal_case_and_reject_individual_exceptions() {
+        let mut bytes = vec![
+            4, 0, 0, 0, 130, 0, 224, 0, 116, 197, 183, 16, 26, 130, 224, 8,
+        ];
+        bytes.resize(36, 0);
+        let data = b"vCal-Uid\x01\0\0\0Event-ABC\0";
+        bytes.extend((data.len() as u32).to_le_bytes());
+        bytes.extend(data);
+        let uid = |b: &[u8]| {
+            cancellation_uid(&Node {
+                children: vec![Node {
+                    tag: 0x234,
+                    text: super::super::STANDARD.encode(b),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })
+        };
+        assert_eq!(uid(&bytes).as_deref(), Some("Event-ABC"));
+        bytes[16] = 7;
+        assert!(uid(&bytes).is_none());
+        bytes[16] = 0;
+        bytes[40] = 42;
+        assert!(uid(&bytes)
+            .unwrap()
+            .starts_with("040000008200E00074C5B7101A82E008"));
+        bytes.pop();
+        assert!(uid(&bytes).is_none());
+    }
+
+    #[test]
+    fn sync_delete_needs_a_new_key_and_no_failed_deletes() {
+        let request = wbxml::decode(&delete_request("calendar", "key", "calendar-item")).unwrap();
+        let c = request.require(28).unwrap().require(15).unwrap();
+        assert_eq!(c.value(18), Ok("calendar"));
+        assert_eq!(
+            c.require(22).unwrap().require(9).unwrap().value(13),
+            Ok("calendar-item")
+        );
+        let mut b = HEADER.to_vec();
+        b.extend([0x45, 0x5c, 0x4f]);
+        field(&mut b, 11, "next");
+        field(&mut b, 18, "calendar");
+        field(&mut b, 14, "1");
+        let mut good = b.clone();
+        good.extend([1, 1, 1]);
+        assert_eq!(deleted(&good, "calendar", "key").unwrap(), "next");
+        assert!(deleted(&good, "calendar", "next").is_err());
+        assert!(deleted(&good, "other", "key").is_err());
+        b.extend([0x46, 0x49]);
+        field(&mut b, 14, "8");
+        b.extend([1, 1, 1, 1, 1]);
+        assert!(deleted(&b, "calendar", "key").is_err());
     }
 
     #[test]

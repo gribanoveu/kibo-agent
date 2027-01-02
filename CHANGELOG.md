@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-02 Accept invitations without notifying the organizer by default and remove confirmed cancelled meetings from Exchange Mail.
+
 - 2027-01-02 Browse mail contacts, search the Exchange directory, save favorites and write or reply from a contact card.
 
 - 2027-01-01 Keep the previous message folded in the mail reader and show Kibo at work while the assistant writes.

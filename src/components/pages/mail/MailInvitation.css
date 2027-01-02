@@ -33,3 +33,5 @@
   color: var(--text);
   justify-content: space-between;
 }
+.btn.mail-invite-delete { color: var(--red); border: 1px solid var(--red); background: transparent; }
+.btn.mail-invite-delete:enabled:hover { background: color-mix(in srgb, var(--red) 12%, transparent); }

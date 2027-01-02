@@ -1,7 +1,7 @@
 use super::{revoked, Account, Arc, AtomicBool, Calendar, Ordering, Utc};
 use crate::domain::pages::mail::{
-    meeting::{Created, Delivery, Meeting},
-    MailError,
+    meeting::{Created, Delivery, Meeting, Removal},
+    MailCursor, MailError,
 };
 
 impl Calendar {
@@ -15,19 +15,88 @@ impl Calendar {
             return Err(MailError::Disabled);
         }
         meeting.validate(Utc::now().timestamp_millis())?;
+        self.write_calendar(
+            &meeting.session,
+            |_| Ok(()),
+            |account, token, ()| {
+                let created = create(account, token, &meeting)?;
+                account.cache.cursor = created.cursor;
+                account.cache.entries.insert(created.id, created.entry);
+                Ok(created.delivery)
+            },
+        )
+    }
+
+    pub fn remove_cancelled(
+        &self,
+        enabled: bool,
+        session: &str,
+        message: &str,
+        remove: impl FnOnce(&Account, &AtomicBool, &str) -> Result<String, MailError>,
+    ) -> Result<Removal, MailError> {
+        if !enabled {
+            return Err(MailError::Disabled);
+        }
+        let authorize = |cursor: &MailCursor| {
+            if !cursor.inbox || !cursor.ids.contains(message) {
+                return Err(MailError::Invitation);
+            }
+            cursor
+                .cancellations
+                .get(message)
+                .cloned()
+                .ok_or(MailError::Invitation)
+        };
+        let result = self.write_calendar(session, authorize, |account, token, cancellation| {
+            // Reserve the SyncKey across the refresh and delete. The letter
+            // alone cannot establish that the current event is cancelled.
+            self.source.refresh(account, token)?;
+            account.cache.updated = Utc::now().timestamp_millis();
+            let id = match cancellation.target(&account.cache) {
+                Ok(id) => id,
+                Err(outcome) => return Ok(outcome),
+            };
+            if token.load(Ordering::Acquire) {
+                return Err(MailError::Detached);
+            }
+            account.cache.cursor = remove(account, token, &id)?;
+            account.cache.entries.remove(&id);
+            Ok(Removal::Removed)
+        });
+        if matches!(
+            result,
+            Ok(Removal::Removed) | Err(MailError::RemovalUnconfirmed)
+        ) {
+            if let Some(cursor) = self
+                .lock()
+                .mail_cursor
+                .as_mut()
+                .filter(|c| c.session == session)
+            {
+                cursor.cancellations.remove(message);
+            }
+        }
+        result
+    }
+
+    fn write_calendar<A, T>(
+        &self,
+        session: &str,
+        authorize: impl FnOnce(&MailCursor) -> Result<A, MailError>,
+        write: impl FnOnce(&mut Account, &AtomicBool, A) -> Result<T, MailError>,
+    ) -> Result<T, MailError> {
         let token = Arc::new(AtomicBool::new(false));
-        let device = {
+        let (device, grant) = {
             let mut state = self.lock();
             if !state.enabled || revoked(state.issue) {
                 return Err(MailError::Access);
             }
-            if state
+            let cursor = state
                 .mail_cursor
                 .as_ref()
-                .is_none_or(|c| c.session != meeting.session)
-            {
-                return Err(MailError::Detached);
-            }
+                .filter(|c| c.session == session)
+                .ok_or(MailError::Detached)?;
+            let grant = authorize(cursor)?;
             if state.active.is_some() || state.mail_request.is_some() || !state.synced {
                 return Err(MailError::MeetingBusy);
             }
@@ -37,17 +106,17 @@ impl Calendar {
                 .ok_or(MailError::Detached)?
                 .0
                 .clone();
-            // The Add consumes the calendar SyncKey. Reserve it until publication.
+            // The write consumes the calendar SyncKey. Reserve it until publication.
             state.active = Some(token.clone());
             state.mail_request = Some(token.clone());
-            device
+            (device, grant)
         };
         let result = (|| {
-            let account = self.store.load()?.ok_or(MailError::Detached)?;
+            let mut account = self.store.load()?.ok_or(MailError::Detached)?;
             if account.device != device || token.load(Ordering::Acquire) {
                 return Err(MailError::Detached);
             }
-            create(&account, &token, &meeting).map(|created| (account, created))
+            write(&mut account, &token, grant).map(|output| (account, output))
         })();
         let mut state = self.lock();
         if !state
@@ -55,7 +124,7 @@ impl Calendar {
             .as_ref()
             .is_some_and(|t| Arc::ptr_eq(t, &token))
         {
-            return result.map(|(_, created)| created.delivery);
+            return result.map(|(_, output)| output);
         }
         state.active = None;
         if state
@@ -66,30 +135,31 @@ impl Calendar {
             state.mail_request = None;
         }
         if std::mem::take(&mut state.refresh_after_sync)
-            || matches!(result, Ok(_) | Err(MailError::MeetingUnconfirmed))
+            || matches!(
+                result,
+                Ok(_) | Err(MailError::MeetingUnconfirmed | MailError::RemovalUnconfirmed)
+            )
         {
             state.next = 0;
         }
-        let delivery = result.map(|(mut account, created)| {
+        let outcome = result.map(|(mut account, output)| {
             if let Some((_, current)) = &state.snapshot {
                 account.cache.excluded.clone_from(&current.excluded);
                 account.cache.schedule.clone_from(&current.schedule);
                 account.cache.mail.clone_from(&current.mail);
             }
-            account.cache.cursor = created.cursor;
-            account.cache.entries.insert(created.id, created.entry);
-            // A local failure after a confirmed write must never prompt a second Add.
+            // A failed local save must never prompt a duplicate write.
             if let Err(error) = self.store.save(&account) {
                 state.issue = Some(error);
                 state.synced = false;
             } else {
                 state.snapshot = Some((device, Arc::new(std::mem::take(&mut account.cache))));
             }
-            created.delivery
+            output
         });
         drop(state);
         self.changed();
-        delivery
+        outcome
     }
 }
 
@@ -101,6 +171,82 @@ mod tests {
         calendar::{CalendarStore, Entry},
         mail::MailCursor,
     };
+
+    #[test]
+    fn cancellation_takes_only_a_unique_cancelled_attendee_event_from_the_live_inbox() {
+        use crate::domain::pages::mail::meeting::Cancellation;
+        let store = Arc::new(Memory::default());
+        let start = Utc::now().naive_utc();
+        let calendar = calendar(store.clone(), move |account| {
+            account.cache.entries.insert(
+                "calendar-id".into(),
+                Entry {
+                    subject: "Planning".into(),
+                    start,
+                    end: start + chrono::Duration::minutes(30),
+                    participation: crate::domain::pages::calendar::Participation {
+                        status: Some(7),
+                        uid: Some("uid".into()),
+                        ..Default::default()
+                    },
+                    zone: None,
+                    rule: None,
+                    exceptions: vec![],
+                },
+            );
+            Ok(())
+        });
+        calendar.connect(login(), true).unwrap();
+        let mut cancel = Cancellation {
+            uid: "uid".into(),
+            start: start.and_utc().timestamp_millis(),
+            series: false,
+        };
+        let mut account = store.load().unwrap().unwrap();
+        for status in [3, 5, 1] {
+            account
+                .cache
+                .entries
+                .get_mut("calendar-id")
+                .unwrap()
+                .participation
+                .status = Some(status);
+            assert_eq!(cancel.target(&account.cache), Err(Removal::Unmatched));
+        }
+        account
+            .cache
+            .entries
+            .get_mut("calendar-id")
+            .unwrap()
+            .participation
+            .status = Some(7);
+        cancel.series = true;
+        assert_eq!(cancel.target(&account.cache), Err(Removal::Unmatched));
+        cancel.series = false;
+        calendar.lock().mail_cursor = Some(MailCursor {
+            session: "live".into(),
+            inbox: true,
+            ids: ["mail-id".into()].into(),
+            cancellations: [("mail-id".into(), cancel)].into(),
+            ..Default::default()
+        });
+        for (session, id) in [("stale", "mail-id"), ("live", "calendar-id")] {
+            assert!(calendar
+                .remove_cancelled(true, session, id, |_, _, _| panic!())
+                .is_err());
+        }
+        let result = calendar.remove_cancelled(true, "live", "mail-id", |_, _, id| {
+            assert_eq!(id, "calendar-id");
+            Ok("new-key".into())
+        });
+        assert_eq!(result.unwrap(), Removal::Removed);
+        let account = store.load().unwrap().unwrap();
+        assert_eq!(account.cache.cursor, "new-key");
+        assert!(account.cache.entries.is_empty());
+        assert!(calendar
+            .remove_cancelled(true, "live", "mail-id", |_, _, _| panic!())
+            .is_err());
+    }
 
     #[test]
     fn only_a_live_session_can_advance_the_calendar_cursor() {

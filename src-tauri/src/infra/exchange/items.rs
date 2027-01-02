@@ -51,6 +51,7 @@ fn participation(n: &Node, hidden: bool) -> Result<Participation> {
             })
     };
     Ok(Participation {
+        uid: n.value(0x428).ok().map(str::to_owned),
         clear_join_url: hidden || (join_url.is_none() && body.is_some()),
         join_url,
         status: optional(0x418)?,

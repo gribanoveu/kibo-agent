@@ -245,6 +245,8 @@ export const mailSearch = (session: string, query: string, directory: boolean, o
   invoke<MailHits>("mail_search", { request: { session, query, directory, offset } });
 
 export type Invitation = {
+  cancelled?: boolean;
+  removable?: boolean;
   start: number;
   end: number;
   organizer: string;
@@ -256,6 +258,9 @@ export type Invitation = {
 };
 export type Attendance = "accept" | "tentative" | "decline";
 export type MeetingReply = { session: string; id: string; attendance: Attendance; notify: boolean };
+export type Removal = "removed" | "missing" | "unmatched";
+export const mailRemoveCancelled = (session: string, id: string) =>
+  invoke<Removal>("mail_remove_cancelled", { session, id });
 export const mailRespond = (request: MeetingReply) => invoke<void>("mail_respond", { request });
 
 export type NewMeeting = {

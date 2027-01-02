@@ -128,6 +128,7 @@ pub struct MailCursor {
     // Search handles never grant access to Sync, MoveItems or meeting responses.
     pub search_hits: std::sync::Arc<std::collections::HashMap<String, search::SearchSource>>,
     pub inbox: bool,
+    pub cancellations: std::collections::HashMap<String, meeting::Cancellation>,
     pub invitations: std::collections::HashMap<String, bool>,
     pub drafts: Option<String>,
     pub draft_version: Option<&'static str>,
@@ -251,6 +252,12 @@ impl Attachment {
 #[derive(Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Invitation {
+    #[serde(default)]
+    pub cancelled: bool,
+    #[serde(default)]
+    pub removable: bool,
+    #[serde(skip)]
+    pub cancellation: Option<meeting::Cancellation>,
     pub start: i64,
     pub end: i64,
     pub organizer: String,
@@ -363,6 +370,8 @@ pub enum MailError {
     MeetingBusy,
     #[error("Exchange did not confirm the event. Check your calendar before trying again. Invitations were not sent.")]
     MeetingUnconfirmed,
+    #[error("Exchange did not confirm removal. Refresh the calendar before trying again.")]
+    RemovalUnconfirmed,
     #[error("Enter a different folder name of up to 255 characters.")]
     FolderName,
     #[error("A folder with this name already exists here.")]
@@ -450,6 +459,7 @@ impl UiText for MailError {
             Self::MeetingInput => "mail.meetingInput",
             Self::MeetingOrganizer => "mail.meetingOrganizer",
             Self::MeetingBusy => "mail.meetingBusy",
+            Self::RemovalUnconfirmed => "mail.removalUnconfirmed",
             Self::MeetingUnconfirmed => "mail.meetingUnconfirmed",
             Self::FolderName => "mail.folderName",
             Self::FolderExists => "mail.folderExists",
@@ -494,6 +504,7 @@ impl MailError {
             Self::MeetingInput,
             Self::MeetingOrganizer,
             Self::MeetingBusy,
+            Self::RemovalUnconfirmed,
             Self::MeetingUnconfirmed,
             Self::FolderName,
             Self::FolderExists,

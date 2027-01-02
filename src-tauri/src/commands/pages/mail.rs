@@ -196,6 +196,21 @@ pub async fn mail_respond(
 }
 
 #[tauri::command]
+pub async fn mail_remove_cancelled(
+    calendar: State<'_, Arc<Calendar>>,
+    session: String,
+    id: String,
+) -> Result<crate::domain::pages::mail::meeting::Removal, UiError> {
+    let calendar = calendar.inner().clone();
+    blocking(move || calendar.remove_cancelled(
+        features::enabled().is_on(Feature::Mail),
+        &session,
+        &id,
+        crate::infra::exchange::invitations::remove_cancelled,
+    )).await
+}
+
+#[tauri::command]
 pub async fn mail_create_meeting(
     calendar: State<'_, Arc<Calendar>>,
     request: crate::domain::pages::mail::meeting::Meeting,

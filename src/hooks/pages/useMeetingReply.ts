@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { mailRespond, type Attendance, type MailMessage, type MeetingReply } from "../../lib/pages/mail";
+import { mailRemoveCancelled, mailRespond, type Removal, type Attendance, type MailMessage, type MeetingReply } from "../../lib/pages/mail";
 import { errorText, isUiError } from "../../lib/ui/i18n";
 
-type Outcome = { attendance: Attendance; notify: boolean } | { error: string };
+type Proposal = MeetingReply | { session: string; id: string; remove: true };
+type Outcome = { removal: Removal } | { attendance: Attendance; notify: boolean } | { error: string };
 
 export function useMeetingReply(session?: string, message?: MailMessage) {
-  const [proposal, setProposal] = useState<MeetingReply>();
+  const [proposal, setProposal] = useState<Proposal>();
   const [outcomes, setOutcomes] = useState(new Map<string, Outcome>());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,10 +27,14 @@ export function useMeetingReply(session?: string, message?: MailMessage) {
     setError("");
   }, [session, id]);
 
-  function choose(attendance: Attendance) {
+  function choose(attendance: Attendance | "remove") {
     if (!session || !id || !invitation || invitation.occurrence || outcome || sending.current) return;
     setError("");
-    setProposal({ session, id, attendance, notify: invitation.responseRequested });
+    if (attendance === "remove") {
+      if (invitation.cancelled && invitation.removable) setProposal({ session, id, remove: true });
+    } else if (!invitation.cancelled) {
+      setProposal({ session, id, attendance, notify: attendance !== "accept" && invitation.responseRequested });
+    }
   }
 
   async function submit() {
@@ -39,13 +44,19 @@ export function useMeetingReply(session?: string, message?: MailMessage) {
     setBusy(true);
     setError("");
     try {
-      await mailRespond(proposal);
+      let result: Outcome;
+      if ("remove" in proposal) {
+        result = { removal: await mailRemoveCancelled(proposal.session, proposal.id) };
+      } else {
+        await mailRespond(proposal);
+        result = proposal;
+      }
       if (current !== generation.current) return;
-      setOutcomes((previous) => new Map(previous).set(id, proposal));
+      setOutcomes((previous) => new Map(previous).set(id, result));
       setProposal(undefined);
     } catch (reason) {
       if (current !== generation.current) return;
-      if (isUiError(reason) && ["mail.replyUnconfirmed", "mail.invitation"].includes(reason.code)) {
+      if (isUiError(reason) && ["mail.removalUnconfirmed", "mail.replyUnconfirmed", "mail.invitation"].includes(reason.code)) {
         const error = errorText(reason);
         setOutcomes((previous) => new Map(previous).set(id, { error }));
         setProposal(undefined);
@@ -63,7 +74,7 @@ export function useMeetingReply(session?: string, message?: MailMessage) {
   return { choose, proposal, outcome, error, busy, submit,
     close: () => { if (!sending.current) setProposal(undefined); },
     notify: (notify: boolean) => {
-      if (proposal && invitation?.responseRequested && !sending.current) {
+      if (proposal && "notify" in proposal && invitation?.responseRequested && !sending.current) {
         setError("");
         setProposal({ ...proposal, notify });
       }

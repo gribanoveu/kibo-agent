@@ -127,6 +127,8 @@ pub struct Cache {
     pub excluded: BTreeSet<String>,
     #[serde(default)]
     pub links_loaded: bool,
+    #[serde(default)]
+    pub uids_loaded: bool,
     pub folder: String,
     pub cursor: String,
     pub updated: i64,
@@ -135,6 +137,7 @@ pub struct Cache {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Participation {
+    pub uid: Option<String>,
     pub join_url: Option<String>,
     #[serde(default)]
     pub clear_join_url: bool,
