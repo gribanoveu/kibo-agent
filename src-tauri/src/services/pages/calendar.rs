@@ -31,6 +31,8 @@ struct State {
     mail_request: Option<Arc<AtomicBool>>,
     watch: inbox::Watch,
     offline_session: Option<String>,
+    // Only the interactive calendar receives this grant. A reconnect drops it.
+    create_session: Option<String>,
     mail_cursor: Option<crate::domain::pages::mail::MailCursor>,
     issue: Option<Error>,
     next: i64,
@@ -272,18 +274,22 @@ impl Calendar {
         let first = month
             .map(|m| Self::checked_date(Some(m))?.with_day(1).ok_or(Error::Range))
             .transpose()?;
-        let (snapshot, issue, syncing, synced) = {
+        let (snapshot, issue, syncing, synced, create_session) = {
             let state = self.lock();
             (
                 state.snapshot.clone(),
                 state.issue,
                 state.active.is_some(),
                 state.synced,
+                state.create_session.clone(),
             )
         };
         let mut day = match snapshot {
             Some((device, cache)) => {
                 let mut day = cache.day(&device, date);
+                if synced && !revoked(issue) {
+                    day.create_session = create_session;
+                }
                 for (id, marker) in &cache.owned {
                     let Some(entry) = cache.entries.get(id) else { continue; };
                     if entry.start <= Utc::now().naive_utc() || !entry.exceptions.is_empty()
@@ -407,6 +413,7 @@ impl Calendar {
             }
             self.store.save(&account)?;
             state.synced = true;
+            state.create_session.get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
             state.next = next;
             state.snapshot = Some((
                 account.device.clone(),

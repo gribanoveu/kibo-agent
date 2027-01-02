@@ -4,7 +4,7 @@ import {
   calendarWeek, meetingCalendarDay, meetingCalendarExclude, meetingCalendarSync, onCalendarChanged,
   type CalendarDay, type CalendarEvent,
 } from "../../../lib/pages/meetings/calendar";
-import { weekBlocks } from "../../../lib/pages/meetings/weekLayout";
+import { freeSlots, weekBlocks } from "../../../lib/pages/meetings/weekLayout";
 import { openExternal } from "../../../lib/window/window";
 import { errorText, t } from "../../../lib/ui/i18n";
 import type { MeetingInfo, RecordingInfo } from "../../../lib/pages/meetings/meeting";
@@ -61,6 +61,11 @@ export function useMeetingAgenda(picked: string | null, shift: number, list: Mee
     const tick = () => setNow(new Date());
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
     let next = midnight.getTime();
+    if (weekly) {
+      // Retire elapsed slots without reading the server.
+      const boundary = new Date(now);
+      next = Math.min(next, boundary.setMinutes(now.getMinutes() < 30 ? 30 : 60, 0, 0));
+    }
     for (const event of events ?? []) {
       if (event.start > +now) next = Math.min(next, event.start);
       if (event.end > +now) next = Math.min(next, event.end);
@@ -71,7 +76,7 @@ export function useMeetingAgenda(picked: string | null, shift: number, list: Mee
       window.clearTimeout(timer);
       window.removeEventListener("focus", tick);
     };
-  }, [events, now]);
+  }, [events, now, weekly]);
 
   async function run(action: () => Promise<void>) {
     if (pending) return;
@@ -97,8 +102,12 @@ export function useMeetingAgenda(picked: string | null, shift: number, list: Mee
     const source = days?.get(key);
     const events = source?.events ?? [];
     const blocks = weekBlocks(date, events).map((block) => ({ ...block, planned: planned(block.event, source) }));
-    return { day: date, key, allowed, blocks, allDay: events.filter((event) => event.allDay) };
+    const slots = source?.createSession && !source.incomplete && source.createSession === day?.createSession
+      ? freeSlots(date, events, +now) : [];
+    return { day: date, key, allowed, slots, blocks, allDay: events.filter((event) => event.allDay) };
   }) : [];
+  const availableSlots = columns.find(({ key }) => key === date)?.slots;
+  const suggested = availableSlots?.find((slot) => slot.minute >= 540) ?? availableSlots?.[0];
   const firstSlot = Math.min(1440, ...columns.map((col) => col.blocks[0]?.start ?? 1440));
   const hasAllDay = columns.some((col) => col.allDay.length);
   const scheduled = all.filter((event) => planned(event) || day?.active?.occurrence === event.id);
@@ -107,7 +116,7 @@ export function useMeetingAgenda(picked: string | null, shift: number, list: Mee
     date, month, day, error, today: today === date, pending, expanded,
     weekly, week, days, todayKey: today,
     grid: {
-      columns, start: firstSlot === 1440 ? 540 : firstSlot, hasAllDay,
+      columns, suggested, start: firstSlot === 1440 ? 540 : firstSlot, hasAllDay,
       empty: !hasAllDay && firstSlot === 1440,
       incomplete: days && [...days.values()].some((day) => day.incomplete),
     },

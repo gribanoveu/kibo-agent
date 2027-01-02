@@ -202,6 +202,8 @@ pub struct Occurrence {
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarDay {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub create_session: Option<String>,
     pub managed: BTreeMap<String, String>,
     pub model_access: bool,
     pub delay_minutes: u8,

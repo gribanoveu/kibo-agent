@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { withoutTopics, monthDays, type Meeting, type MeetingEvent } from "../lib/pages/meetings/meeting";
-import { weekBlocks } from "../lib/pages/meetings/weekLayout";
+import { freeSlots, weekBlocks } from "../lib/pages/meetings/weekLayout";
 import { calendarWeek, type CalendarEvent } from "../lib/pages/meetings/calendar";
 import { localDay } from "../lib/pages/board/board";
 
@@ -123,6 +123,7 @@ mock.module("@tauri-apps/api/core", () => ({
       m.documents = (m.documents ?? []).filter((d) => d.topic !== args!.topic);
       return Promise.resolve(structuredClone(m));
     }
+    if (command === "mail_create_meeting") return Promise.resolve("personal");
     if (command === "meeting_calendar_edit") return Promise.resolve({
       subject: "Workshop 0", session: args?.revision, start: Date.parse(at(1, 15)),
       end: Date.parse(at(1, 15)) + 3600000, attendees: ["guest@org.com"], body: "", location: "",
@@ -132,6 +133,7 @@ mock.module("@tauri-apps/api/core", () => ({
     if (command === "meeting_calendar_day") {
       const start = inProgress ? Date.now() - 60000 : Date.parse(at(1, 15));
       return Promise.resolve({
+        createSession: managed ? "calendar-session" : undefined,
         managed: managed ? { "0": "revision" } : {},
         archive: { "0": { fragments, skipped: null } },
         connected: !!scheduledDate, marked: scheduledDate ? [scheduledDate] : [],
@@ -278,6 +280,17 @@ test("the hourly layout clips overnight events and releases lanes at adjacent bo
   expect(blocks.map((b) => [b.column, b.columns])).toEqual([[0, 2], [1, 2], [0, 1], [0, 1]]);
   expect(blocks[0].start).toBe(0);
   expect(blocks[3].end).toBe(1440);
+});
+
+test("free half hours exclude elapsed and occupied time, including overnight appointments", () => {
+  const day = new Date(2027, 0, 4);
+  const event = (start: number, end: number) => ({
+    start: new Date(day).setMinutes(start), end: new Date(day).setMinutes(end),
+  } as CalendarEvent);
+  const slots = freeSlots(day, [event(-60, 30), event(60, 75)], +day - 1000);
+  expect(slots.slice(0, 2).map((s) => s.minute)).toEqual([30, 90]);
+  expect(freeSlots(day, [], +day)[0].minute).toBe(30);
+  expect(freeSlots(day, [], new Date(day).setHours(24))).toHaveLength(0);
 });
 
 test("the week crosses New Year and clips navigation to the calendar window", () => {
@@ -1188,6 +1201,34 @@ describe("the meetings page", () => {
     fireEvent.click(screen.getByText(/Open transcript ·/));
     await waitFor(() => expect(calls.some((c) => c.command === "meeting_get" && c.args?.id === "m1")).toBe(true));
     expect(calls.some((c) => c.args?.id === "gone")).toBe(false);
+  });
+
+  test("the calendar prefills a free slot and waits for confirmation without opening mail", async () => {
+    scheduledDate = localDay(new Date(at(1, 15)));
+    managed = true;
+    render(<MeetingsPage openPane={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    fireEvent.click(await screen.findByLabelText(/15.*Exchange events/));
+    fireEvent.click(await screen.findByText("Workshop 0"));
+    const sheet = within(await screen.findByRole("complementary", { name: "Meeting schedule" }));
+    const time = () => (screen.getByLabelText("Start (HH:MM)") as HTMLInputElement).value;
+    fireEvent.click(await sheet.findByLabelText("New meeting"));
+    expect(time()).toBe("09:00");
+    fireEvent.click(screen.getByText("Cancel"));
+    fireEvent.click(sheet.getByText("Hourly grid"));
+    const slot = sheet.getByLabelText(/New meeting · [^·]*15[^·]* · 0?1:30 PM/);
+    expect(sheet.queryByLabelText(/New meeting · [^·]*15[^·]* · 12:30 PM/)).toBeNull();
+    fireEvent.click(slot);
+    expect(time()).toBe("13:30");
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Free slot" } });
+    fireEvent.click(screen.getByText("Review meeting"));
+    expect(calls.some((c) => c.command === "mail_create_meeting")).toBe(false);
+    fireEvent.click(screen.getByText("Add to calendar"));
+    await screen.findByText("Personal event added to your calendar.");
+    expect(calls.find((c) => c.command === "mail_create_meeting")?.args).toMatchObject({
+      request: { session: "calendar-session", subject: "Free slot", start: new Date(at(1, 15)).setHours(13, 30) },
+    });
+    expect(calls.some((c) => c.command === "mail_inbox")).toBe(false);
   });
 
   test("an organizer explicitly reviews changes and cancellations of a whole series", async () => {

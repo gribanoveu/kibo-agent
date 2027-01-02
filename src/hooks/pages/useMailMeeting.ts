@@ -5,9 +5,9 @@ import { errorText, isUiError, t } from "../../lib/ui/i18n";
 
 type Frequency = "once" | NonNullable<NewMeeting["repeat"]>["frequency"];
 
-function initial(meeting?: NewMeeting) {
-  const next = new Date(meeting?.start ?? Date.now());
-  if (!meeting) next.setMinutes(next.getMinutes() < 30 ? 30 : 60, 0, 0);
+function initial(meeting?: NewMeeting, slot?: number) {
+  const next = new Date(meeting?.start ?? slot ?? Date.now());
+  if (!meeting && slot === undefined) next.setMinutes(next.getMinutes() < 30 ? 30 : 60, 0, 0);
   const two = (n: number) => String(n).padStart(2, "0");
   const frequency: Frequency = meeting?.repeat?.frequency ?? "once";
   return {
@@ -135,6 +135,10 @@ export function useMailMeeting(session?: string) {
       if (session && !fields) setFields({ ...initial(), subject, body });
     },
     begin: () => { if (session && !fields) setFields(initial()); },
+    at: (slot: number) => {
+      if (!session || fields || busy || mode !== "create" || slot <= Date.now()) return;
+      setFields(initial(undefined, slot));
+    },
     change: (patch: Partial<Fields>) => {
       if (fields && !proposal) setFields({ ...fields, ...patch });
       setError("");

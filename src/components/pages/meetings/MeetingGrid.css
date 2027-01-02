@@ -91,3 +91,20 @@
 @media (max-width: 720px) {
   .meeting-grid-head, .meeting-grid-body { min-width: 96em; }
 }
+.meeting-grid .meeting-grid-slot {
+  position: absolute;
+  top: calc(var(--start) * 100% / 1440);
+  height: calc(100% / 48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0;
+  color: var(--accent);
+  border-radius: var(--radius-sm);
+  opacity: 0;
+}
+.meeting-grid .meeting-grid-slot:hover:enabled {
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}

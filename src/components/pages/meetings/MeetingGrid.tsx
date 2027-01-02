@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { useMeetingAgenda } from "../../../hooks/pages/meetings/useMeetingAgenda";
-import { Mic } from "../../icons";
+import { Mic, Plus } from "../../icons";
 import { locale, useT } from "../../../lib/ui/i18n";
 import type { WeekSelection } from "./MeetingWeek";
 import "./MeetingGrid.css";
 
-export function MeetingGrid({ agenda, onSelect }: {
+export function MeetingGrid({ agenda, onSelect, onCreate }: {
+  onCreate?: (at: number) => void;
   agenda: ReturnType<typeof useMeetingAgenda>;
   onSelect: (selection: WeekSelection) => void;
 }) {
@@ -51,7 +52,16 @@ export function MeetingGrid({ agenda, onSelect }: {
         <div className="meeting-grid-hours">
           {Array.from({ length: 24 }, (_, i) => <span key={i}>{String(i).padStart(2, "0") + ":00"}</span>)}
         </div>
-        {columns.map(({ key, day, allowed, blocks }) => <div className="meeting-grid-day" key={key} aria-disabled={!allowed}>
+        {columns.map(({ key, day, allowed, blocks, slots }) => <div className="meeting-grid-day" key={key} aria-disabled={!allowed}>
+          {/* Pointer shortcuts to the same date and time fields as the keyboard-accessible header action. */}
+          {onCreate && slots.map(({ at, minute }) => {
+            const label = t("ui.mail.newMeeting") + " · " + date.format(day) + " · " + clock.format(at);
+            return <button type="button" className="meeting-grid-slot" key={at} tabIndex={-1}
+              aria-label={label} title={label} style={{ "--start": minute } as CSSProperties}
+              onClick={() => onCreate(at)}>
+              <Plus size={12} />{clock.format(at)}
+            </button>;
+          })}
           {blocks.map(({ event, start, end, column, columns, planned }) => {
             const subject = event.subject || t("ui.calendar.untitled");
             const when = clock.format(event.start) + " – " + clock.format(event.end);

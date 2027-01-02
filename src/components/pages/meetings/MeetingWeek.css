@@ -72,3 +72,6 @@
 .meeting-week .meeting-agenda article > strong {
   font-size: var(--fs-lg);
 }
+@media (max-width: 500px) {
+  .meeting-week-create span { display: none; }
+}

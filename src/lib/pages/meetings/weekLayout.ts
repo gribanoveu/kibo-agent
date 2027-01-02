@@ -37,3 +37,17 @@ export function weekBlocks(day: Date, events: CalendarEvent[]) {
   finish(blocks.length);
   return blocks;
 }
+
+// Timed appointments block the actual interval, not the minimum visual height.
+// The all-day ribbon stays independent of the clock grid.
+export function freeSlots(day: Date, events: CalendarEvent[], now: number) {
+  const slots: { minute: number; at: number }[] = [];
+  for (let minute = 0; minute < 1440; minute += 30) {
+    const local = new Date(day);
+    const at = local.setHours(Math.floor(minute / 60), minute % 60, 0, 0);
+    if (at <= now || local.getHours() * 60 + local.getMinutes() !== minute) continue;
+    if (events.some((e) => !e.allDay && e.end > at && e.start < at + 1_800_000)) continue;
+    slots.push({ minute, at });
+  }
+  return slots;
+}

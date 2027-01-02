@@ -6,7 +6,7 @@ import { MeetingGrid } from "./MeetingGrid";
 import { useMeetingAgenda } from "../../../hooks/pages/meetings/useMeetingAgenda";
 import type { MeetingInfo, RecordingInfo } from "../../../lib/pages/meetings/meeting";
 import { locale, useT } from "../../../lib/ui/i18n";
-import { Calendar, ChevronLeft, ChevronRight } from "../../icons";
+import { Calendar, ChevronLeft, ChevronRight, Plus } from "../../icons";
 import { PageSheet } from "../../ui/Page";
 import { MeetingAgenda } from "./MeetingAgenda";
 import "./MeetingWeek.css";
@@ -24,17 +24,22 @@ export function MeetingWeek({ selection, onSelect, list, recordings, onOpen, onL
   onClose: () => void;
 }) {
   const t = useT();
-  const planner = useMailMeeting();
   const mailEnabled = useFeatures().isOn("mail");
   const [grid, setGrid] = useState(false);
   const agenda = useMeetingAgenda(selection.date, 0, list, recordings, true);
+  const planner = useMailMeeting(mailEnabled ? agenda.day?.createSession : undefined);
+  const suggested = agenda.grid.suggested;
   const { days, previous, next } = agenda.week;
   const weekday = new Intl.DateTimeFormat(locale(), { weekday: "short" });
   const range = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", year: "numeric" });
   const short = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short" });
   const title = t("ui.calendar.schedule");
   return (
-    <PageSheet icon={Calendar} title={title} label={title} onClose={onClose}>
+    <PageSheet icon={Calendar} title={title} label={title} onClose={onClose}
+      actions={mailEnabled && suggested && <button className="btn btn-ghost meeting-week-create" type="button"
+        title={t("ui.mail.newMeeting")} aria-label={t("ui.mail.newMeeting")} onClick={() => planner.at(suggested.at)}>
+        <Plus size={14} /><span>{t("ui.mail.newMeeting")}</span>
+      </button>}>
       <div className="meeting-week">
         <div className="meeting-week-nav">
           <button type="button" className="iconbtn" aria-label={t("ui.calendar.prevWeek")}
@@ -53,7 +58,7 @@ export function MeetingWeek({ selection, onSelect, list, recordings, onOpen, onL
             {t("ui.meet.today")}
           </button>
         </div>
-        {grid ? <MeetingGrid agenda={agenda} onSelect={(next) => { setGrid(false); onSelect(next); }} /> : <>
+        {grid ? <MeetingGrid agenda={agenda} onCreate={mailEnabled ? planner.at : undefined} onSelect={(next) => { setGrid(false); onSelect(next); }} /> : <>
           <div className="meeting-week-days" role="group" aria-label={t("ui.calendar.week")}>
             {days.map(({ day, key, allowed }) => {
               const count = agenda.days?.get(key)?.events.length;

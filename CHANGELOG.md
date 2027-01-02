@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2027-01-02 Start a meeting invitation from a free half hour in the weekly calendar without opening Mail.
+
 - 2027-01-02 Create daily or weekly Exchange meetings and reschedule, edit or cancel upcoming meetings created on this device in Kibo.
 
 - 2027-01-02 View the week by hour in Meetings, with overlapping events side by side and scheduled recordings marked.

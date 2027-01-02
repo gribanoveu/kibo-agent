@@ -15,9 +15,19 @@ impl Calendar {
             return Err(MailError::Disabled);
         }
         meeting.validate(Utc::now().timestamp_millis())?;
-        self.write_calendar(
-            &meeting.session,
-            |_| Ok(()),
+        self.reserve_calendar(
+            |state| {
+                let from_mail = state
+                    .mail_cursor
+                    .as_ref()
+                    .is_some_and(|c| c.session == meeting.session);
+                let from_calendar = state.create_session.as_ref() == Some(&meeting.session);
+                if from_mail || from_calendar {
+                    Ok(())
+                } else {
+                    Err(MailError::Detached)
+                }
+            },
             |account, token, ()| {
                 let created = create(account, token, &meeting)?;
                 if let Some(uid) = created.entry.participation.uid.clone() {
@@ -380,6 +390,51 @@ mod tests {
     }
 
     #[test]
+    fn calendar_creation_needs_no_inbox_but_cannot_follow_a_reconnect() {
+        let calendar = calendar(Arc::new(Memory::default()), |_| Ok(()));
+        calendar.connect(login(), true).unwrap();
+        let session = calendar.day(None, None).unwrap().create_session.unwrap();
+        let start = Utc::now().timestamp_millis() + 60_000;
+        let draft = || Meeting {
+            session: session.clone(),
+            subject: "Plan".into(),
+            start,
+            end: start + 1_800_000,
+            repeat: None,
+            body: String::new(),
+            location: String::new(),
+            attendees: vec![],
+        };
+        assert!(calendar.lock().mail_cursor.is_none());
+        assert!(matches!(
+            calendar.create_meeting(true, draft(), |_, _, _| Err(MailError::Network)),
+            Err(MailError::Network)
+        ));
+        calendar.disconnect().unwrap();
+        calendar.connect(login(), true).unwrap();
+        assert!(matches!(
+            calendar.create_meeting(true, draft(), |_, _, _| panic!()),
+            Err(MailError::Detached)
+        ));
+    }
+
+    // A confirmed calendar write wakes the worker for an immediate refresh.
+    // Wait until it has published a new deadline before taking the next SyncKey.
+    fn wait_for_refresh(calendar: &Calendar) {
+        use std::time::{Duration, Instant};
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let state = calendar.lock();
+            if state.next > 0 && state.active.is_none() {
+                return;
+            }
+            drop(state);
+            assert!(Instant::now() < deadline, "calendar refresh did not finish");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
     fn only_a_live_session_can_advance_the_calendar_cursor() {
         let store = Arc::new(Memory::default());
         let calendar = calendar(store.clone(), |_| Ok(()));
@@ -426,6 +481,7 @@ mod tests {
             })
         });
         assert_eq!(result.unwrap(), Delivery::Personal);
+        wait_for_refresh(&calendar);
         let account = store.load().unwrap().unwrap();
         assert_eq!(account.cache.cursor, "new");
         assert_eq!(account.cache.entries["event"].subject, "Test");
@@ -470,6 +526,7 @@ mod tests {
                 },
             )
             .unwrap();
+        wait_for_refresh(&calendar);
         assert!(calendar
             .edit_meeting(true, revision, |_, _, _| panic!())
             .is_err());
