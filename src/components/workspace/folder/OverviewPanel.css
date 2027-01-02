@@ -39,6 +39,8 @@
   font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--text-dim);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
 }
 .overview-count {
   font-weight: 400;
@@ -183,12 +185,15 @@
   margin-left: 0;
 }
 /* The used count reads as a number beside the heading, not as the card's
-   headline: the heading is what the column is scanned by. */
+   headline: the heading is what the column is scanned by. It sits in the
+   heading's line, so it takes its capitals back off — 245k, not 245K. */
 .overview-ctx-used {
   margin-left: auto;
   font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--text-dim);
+  letter-spacing: normal;
+  text-transform: none;
 }
 /* The bar in the row is a short pill beside the numbers, not the card's full
    width bar. */
